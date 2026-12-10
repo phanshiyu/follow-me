@@ -13,6 +13,8 @@
   "platformAutomerge": false,
   "rebaseWhen": "behind-base-branch",
   "minimumReleaseAge": "3 days",
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 0,
   "internalChecksFilter": "strict",
   "lockFileMaintenance": {
     "enabled": true,
@@ -43,6 +45,18 @@
       "matchCurrentVersion": "<1.0.0",
       "matchUpdateTypes": ["minor"],
       "automerge": false
+    },
+    {
+      "description": "Vite, Vitest and its browser runner pin each other exactly, so they update in one pull request or the lock file cannot be solved",
+      "matchPackageNames": [
+        "vite",
+        "vitest",
+        "@vitest/**",
+        "@vitejs/**",
+        "vitest-browser-react",
+        "playwright"
+      ],
+      "groupName": "vite and test tools"
     },
     {
       "description": "Packages the built web UI bundles into the published tarball; keep in step with scripts/bundled-changed.ts",

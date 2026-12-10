@@ -18,6 +18,7 @@ Renovate opens the pull requests (`renovate.json`). It waits three days after a 
 
 - Merge themselves once CI is green: minor and patch updates, pins, action digests, and the weekly lock file refresh. Renovate merges them, not GitHub's auto-merge, because there is no required check on `main` (see the settings below).
 - Wait for a person: major updates, and minor updates of anything below version 1.0.
+- No limit on how many pull requests it opens at once or per hour, so a week's updates all arrive in the Monday window. Vite, Vitest and its browser runner pin each other's exact versions, so they come in one pull request.
 - Action versions in the workflows are pinned to a commit, with the version in a comment, so a moved tag cannot change what runs.
 
 ## How a release goes out
