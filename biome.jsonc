@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -46,6 +46,14 @@
   "css": {
     "parser": {
       "tailwindDirectives": true
+    }
+  },
+  // Biome 2.6 began formatting Markdown. Off: it inserts a blank line inside the skill's YAML
+  // frontmatter, pads the skill files (whose size is budgeted in docs/token-budget.md), and
+  // rewraps prose and tables in docs that are written by hand.
+  "markdown": {
+    "formatter": {
+      "enabled": false
     }
   }
 }

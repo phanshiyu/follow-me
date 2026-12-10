@@ -4,7 +4,7 @@ inputs:
   node-version:
     description: Node version
     required: false
-    default: '24'
+    default: "24"
 runs:
   using: composite
   steps:
