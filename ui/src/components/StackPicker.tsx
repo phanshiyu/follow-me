@@ -1,4 +1,5 @@
 import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -9,58 +10,87 @@ import {
 import { cn } from "@/lib/utils";
 import { titleOf } from "../lib/commit.ts";
 import { badgesOf } from "../lib/stack.ts";
-import { scrollToCommit, usePage } from "../page.tsx";
-import { useReview } from "../store.tsx";
+import { scrollToCommit, useCurrent, usePage } from "../page.tsx";
+import { usePlacements, useReview } from "../store.tsx";
+import { TitleText } from "./CommitSection.tsx";
+import { Tip } from "./Gate.tsx";
 
-/** "Commit 3 of 8 · Guard add ▾" with Prev and Next; the menu lists every commit in full. */
+/**
+ * "Commit 3 of 8 · Guard add ▾" with Prev and Next; the menu lists every commit in full. Compact,
+ * beside the open index that already names the commit, it is only "3/8".
+ */
 export function StackPicker({
   open,
   onOpenChange,
+  compact = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  compact?: boolean;
 }) {
   const { state } = useReview();
-  const { current, isViewed, resolved } = usePage();
+  const { isViewed, resolved } = usePage();
+  const current = useCurrent();
+  const placements = usePlacements();
+  const picked = useRef(false);
   const total = state.commits.length;
   const here = state.commits[current];
   return (
     <div className="flex min-w-0 items-center gap-0.5">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Previous commit"
-        disabled={current === 0}
-        onClick={() => scrollToCommit(current - 1)}
-      >
-        <ChevronLeftIcon />
-      </Button>
+      <Tip tip="Previous commit (k)">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Previous commit"
+          disabled={current === 0}
+          onClick={() => scrollToCommit(current - 1)}
+        >
+          <ChevronLeftIcon />
+        </Button>
+      </Tip>
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="min-w-0 max-w-[480px] gap-1.5">
-            <span className="hidden min-w-0 truncate min-[900px]:inline">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Commit ${current + 1} of ${total}${here === undefined ? "" : ` · ${titleOf(here.message)}`}`}
+            className="min-w-0 max-w-[300px] gap-1.5 xl:max-w-[480px]"
+          >
+            <span className={cn("hidden min-w-0 truncate", !compact && "min-[900px]:inline")}>
               Commit {current + 1} of {total}
               {here === undefined ? "" : ` · ${titleOf(here.message)}`}
             </span>
-            <span className="min-[900px]:hidden">
+            <span className={cn("tabular-nums", !compact && "min-[900px]:hidden")}>
               {current + 1}/{total}
             </span>
             <ChevronDownIcon />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="center" className="max-h-[70vh] w-[440px]">
+        <DropdownMenuContent
+          align="center"
+          className="max-h-[70vh] w-[min(440px,calc(100vw-24px))]"
+          // A picked commit took focus to its heading; closing must not pull it back here.
+          onCloseAutoFocus={(event) => {
+            if (!picked.current) return;
+            picked.current = false;
+            event.preventDefault();
+          }}
+        >
           {state.commits.map((commit) => {
-            const badges = badgesOf(commit, state.comments, state.concerns, resolved);
+            const badges = badgesOf(commit, state.comments, state.concerns, resolved, placements);
             return (
               <DropdownMenuItem
                 key={commit.index}
                 className={cn("items-start gap-2", commit.index === current && "bg-muted/60")}
-                onSelect={() => scrollToCommit(commit.index)}
+                onSelect={() => {
+                  picked.current = true;
+                  scrollToCommit(commit.index);
+                }}
               >
                 <span className="w-5 shrink-0 text-right text-muted-foreground tabular-nums">
                   {commit.index + 1}
                 </span>
-                <span className="min-w-0 flex-1 whitespace-normal">{titleOf(commit.message)}</span>
+                <TitleText className="flex-1 whitespace-normal" title={titleOf(commit.message)} />
                 <span className="flex shrink-0 items-center gap-1.5 text-xs">
                   {badges.open > 0 ? (
                     <span
@@ -90,15 +120,17 @@ export function StackPicker({
           })}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Next commit"
-        disabled={current >= total - 1}
-        onClick={() => scrollToCommit(current + 1)}
-      >
-        <ChevronRightIcon />
-      </Button>
+      <Tip tip="Next commit (j)">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Next commit"
+          disabled={current >= total - 1}
+          onClick={() => scrollToCommit(current + 1)}
+        >
+          <ChevronRightIcon />
+        </Button>
+      </Tip>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { aComment, aReportItem, aState } from "../test/factories.ts";
-import { isIncluded, locationOf, markdownOf, sourceOf, splitAnswer } from "./report.ts";
+import { isIncluded, locationOf, markdownOf, quoteOf, sourceOf, splitAnswer } from "./report.ts";
 
 test("a location names the original branch's lines and the side they are on", () => {
   expect(locationOf(aReportItem())).toBe("src/lib.js:4-5 (new)");
@@ -42,4 +42,30 @@ test("copy all puts each body under its location", () => {
   expect(markdownOf([aReportItem(), aReportItem({ path: null, body: "Overall fine." })])).toBe(
     "**src/lib.js:4-5 (new)**\n\n**major**\n\nGuard both arguments in one call.\n\n---\n\n**General**\n\nOverall fine.\n",
   );
+});
+
+test("a quote of this version's rows keeps their diff marks; an earlier one is the snapshot", () => {
+  const state = aState({
+    comments: [
+      aComment({
+        anchor: JSON.parse(
+          JSON.stringify({
+            kind: "hunk",
+            unit: "h_7da8387be1bf",
+            commit: 1,
+            changes: [2],
+            offsets: [2, 3],
+          }),
+        ),
+      }),
+    ],
+  });
+  const [said] = state.comments;
+  expect(quoteOf(said ?? null, state)).toEqual([
+    { at: 2, op: " ", text: "export function add(a, b) {" },
+    { at: 3, op: "+", text: "  assertNumber(a);" },
+  ]);
+  const earlier = aComment({ id: JSON.parse('"c_old000"') });
+  expect(quoteOf(earlier, state)).toEqual([{ at: 0, op: " ", text: "  assertNumber(a);" }]);
+  expect(quoteOf(null, state)).toEqual([]);
 });

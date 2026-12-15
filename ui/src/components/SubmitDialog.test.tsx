@@ -1,0 +1,98 @@
+import { expect, test } from "vitest";
+import { page, userEvent } from "vitest/browser";
+import { aComment, aGuardedState, aState } from "../test/factories.ts";
+import { renderReview } from "../test/render.tsx";
+
+const concern = (id: string, text: string) => ({
+  id,
+  unit: "h_7da8387be1bf",
+  severity: "major",
+  kind: "missing-test",
+  text,
+  lines: [2],
+});
+
+/** Commit 2 carries two agent concerns, and the reviewer flagged once and asked once. */
+function reviewed() {
+  const state = aGuardedState({
+    comments: [
+      aComment({ id: JSON.parse('"c_aaaaaa"'), kind: undefined, body: "Guard both at once" }),
+      aComment({
+        id: JSON.parse('"c_bbbbbb"'),
+        body: "Why here?",
+        anchor: { kind: "message", commit: 5 },
+      }),
+    ],
+  });
+  return {
+    ...state,
+    commits: state.commits.map((c) =>
+      c.index === 1
+        ? JSON.parse(
+            JSON.stringify({
+              ...c,
+              concerns: [
+                concern("k_00000001", "No test covers add('1', 2)."),
+                concern("k_00000002", "mul is left unguarded."),
+              ],
+            }),
+          )
+        : c,
+    ),
+  };
+}
+
+const dialog = () => page.getByRole("dialog");
+
+test("the dialog sums up the review and decides each concern on its own", async () => {
+  const { server } = await renderReview(reviewed());
+  server.on("POST", /^\/api\/concerns\//, () => ({}));
+  await page.getByRole("button", { name: "Submit review" }).click();
+  await expect.element(dialog().getByRole("button", { name: /^1 Flags/ })).toBeVisible();
+  await expect.element(dialog().getByRole("button", { name: /^1 Questions/ })).toBeVisible();
+  await expect.element(dialog().getByRole("button", { name: /^8 of 8 Unviewed/ })).toBeVisible();
+  await expect.element(dialog().getByText("2 agent concerns undecided")).toBeVisible();
+
+  await dialog().getByRole("button", { name: "Dismiss: mul is left unguarded." }).click();
+  expect(server.calls.filter((c) => c.method === "POST").map((c) => [c.path, c.body])).toEqual([
+    ["/api/concerns/k_00000002", { decision: "dismissed" }],
+  ]);
+});
+
+test("a figure or a concern closes the dialog and goes to what it names", async () => {
+  await renderReview(reviewed());
+  await page.getByRole("button", { name: "Submit review" }).click();
+  await dialog()
+    .getByRole("button", { name: /^1 Questions/ })
+    .click();
+  await expect.element(dialog()).not.toBeInTheDocument();
+  await expect.poll(() => document.activeElement?.closest("section")?.id ?? null).toBe("commit-6");
+
+  await page.getByRole("button", { name: "Submit review" }).click();
+  await dialog()
+    .getByRole("button", { name: /^mul is left unguarded/ })
+    .click();
+  await expect.element(dialog()).not.toBeInTheDocument();
+  await expect
+    .poll(() => {
+      const card = document.querySelector('[data-thread-id="k_00000002"]');
+      const box = card?.getBoundingClientRect();
+      return box !== undefined && box.top >= 0 && box.bottom <= window.innerHeight;
+    })
+    .toBe(true);
+});
+
+test("with nothing flagged the dialog says the branch looks good, and the shortcut submits", async () => {
+  const { server } = await renderReview(aState());
+  server.on("POST", "/api/submit", () => ({}));
+  await userEvent.keyboard("{Meta>}{Shift>}{Enter}{/Shift}{/Meta}");
+  await expect
+    .element(
+      dialog().getByText("Nothing flagged. Submitting tells your agent the branch looks good."),
+    )
+    .toBeVisible();
+  await userEvent.keyboard("{Meta>}{Shift>}{Enter}{/Shift}{/Meta}");
+  await expect.poll(() => location.pathname.endsWith("/report")).toBe(true);
+  expect(server.calls.some((c) => c.method === "POST" && c.path === "/api/submit")).toBe(true);
+  history.replaceState(null, "", "/");
+});

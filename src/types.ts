@@ -394,6 +394,8 @@ export type Comment = {
   readonly refs?: readonly CodeRef[];
   /** The offer of the plan this reviewer's question accepts; only one comment accepts an offer. */
   readonly offer?: OfferId;
+  /** When the reviewer last changed the words; the server sets it on a PUT that changes the body. */
+  readonly editedAt?: string;
 };
 
 /** The reviewer's verdict on one of the agent's concerns; severity overrides the agent's. */
@@ -421,7 +423,7 @@ export type Review = {
   readonly endedAt: string;
   readonly comments: readonly Comment[];
   readonly concerns?: readonly ConcernDecision[];
-  /** Questions from earlier versions the reviewer marked resolved during this review. */
+  /** Threads the reviewer marked resolved during this review, of this version or an earlier one. */
   readonly resolved?: readonly CommentId[];
   /** Items the reviewer left out of the hand-off to the merge request. */
   readonly excluded?: Excluded;
@@ -628,6 +630,14 @@ export type ServerRecord = {
 };
 
 /** One row of GET /api/sessions and of the index page. */
+/**
+ * Whether an agent is listening to a hosted session right now: it holds a long poll of api/events
+ * or a stream it opened without `presence=1`, or did so within the last few seconds. `since` is the
+ * ISO time this last changed. The page reads it from api/state and from `agent` frames on its own
+ * stream, which only a stream opened with `presence=1` receives, so an agent's stream never does.
+ */
+export type AgentPresence = { readonly listening: boolean; readonly since: string };
+
 export type HostedSummary = {
   readonly id: SessionId;
   readonly url: string;

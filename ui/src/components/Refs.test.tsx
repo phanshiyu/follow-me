@@ -170,11 +170,12 @@ test("hovering a chip whose code is off screen glances at it without leaving the
 
 const bar = () => page.getByRole("toolbar", { name: "Agent's walkthrough" });
 
-test("Enter on a reply with several refs steps through them with . and , and Esc ends it", async () => {
+test("Walk through on a reply with several refs steps through them with . and , and Esc ends it", async () => {
   await renderReview(answered());
   await goToCommit(/^2 · Guard add/);
-  await expect.element(page.getByText("3 places · press Enter to step through")).toBeVisible();
-  document.querySelector<HTMLElement>('[data-refs="r_aaaaaa"]')?.focus();
+  const walk = page.getByRole("button", { name: "Walk through 3 places" });
+  await expect.element(walk).toBeVisible();
+  walk.element().focus();
   await userEvent.keyboard("{Enter}");
   await expect.element(bar()).toMatchTextContent(/1 of 3.*lib\.js:4-5.*guards a and b\./);
   await expect.poll(() => tint(2, HUNK, 3)).toBe("strong");
@@ -266,8 +267,26 @@ test("a reply with one ref is no walkthrough", async () => {
     }),
   );
   await goToCommit(/^2 · Guard add/);
-  await expect.element(page.getByText(/to step through/)).not.toBeInTheDocument();
+  await expect.element(page.getByText(/Walk through/)).not.toBeInTheDocument();
   await chip(1).click();
   await expect.element(page.getByRole("button", { name: "Back to the reply" })).toBeVisible();
   await expect.element(bar()).not.toBeInTheDocument();
+});
+
+test("a pinned peek stays open when focus moves elsewhere, and a click outside closes it", async () => {
+  const old = aRef({ tip: JSON.parse(`"${"9".repeat(40)}"`) });
+  await renderReview(
+    aGuardedState({
+      comments: [aComment({ replies: [aReply({ body: "See `src/lib.js:4-5`.", refs: [old] })] })],
+    }),
+  );
+  await chip(1).click();
+  const peek = page.getByRole("dialog", { name: "Ref 1 at src/lib.js:4-5" });
+  await expect.element(peek).toBeVisible();
+  // Something else on the page takes focus, as the code row can just after the click.
+  page.getByRole("button", { name: "Reply" }).element().focus();
+  await new Promise((r) => setTimeout(r, 300));
+  await expect.element(peek).toBeVisible();
+  await page.getByRole("banner").click({ position: { x: 5, y: 5 } });
+  await expect.element(peek).not.toBeInTheDocument();
 });

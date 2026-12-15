@@ -4,7 +4,7 @@
 import { sectionOf, titleOf } from "./commit.ts";
 import { percentOf, type Tally } from "./coverage.ts";
 import type { Notice } from "./unread.ts";
-import type { ProjectedCommit, Section } from "./wire.ts";
+import type { PreviousVersion, ProjectedCommit, Section } from "./wire.ts";
 
 export type Group = {
   /** null for commits of a plan without sections, or for a run of commits that has none. */
@@ -59,11 +59,41 @@ export function describeEntry(commit: ProjectedCommit, marks: Marks): string {
   return parts.join(" · ");
 }
 
+/** "3 of 8 viewed", or "All 8 viewed" once nothing is left. */
+export function viewedOf(marks: readonly Marks[]): string {
+  const viewed = marks.filter((m) => m.viewed).length;
+  return viewed === marks.length && viewed > 0
+    ? `All ${viewed} viewed`
+    : `${viewed} of ${marks.length} viewed`;
+}
+
+/**
+ * "5 of 7 viewed · 2 open threads · 1 concern undecided", each later part only when there are any:
+ * where the review stands at its end.
+ */
+export function standingOf(marks: readonly Marks[]): string {
+  return [viewedOf(marks), ...stillOpen(marks)].join(" · ");
+}
+
+/** "2 open threads · 1 concern undecided", or what to say when nothing is: once all is viewed. */
+export function leftOf(marks: readonly Marks[]): string {
+  const open = stillOpen(marks);
+  return open.length === 0 ? "Nothing left open. Submit when you're ready." : open.join(" · ");
+}
+
+function stillOpen(marks: readonly Marks[]): string[] {
+  const open = marks.reduce((sum, m) => sum + m.open, 0);
+  const undecided = marks.reduce((sum, m) => sum + m.undecided, 0);
+  const parts: string[] = [];
+  if (open > 0) parts.push(count(open, "open thread", "open threads"));
+  if (undecided > 0) parts.push(count(undecided, "concern undecided", "concerns undecided"));
+  return parts;
+}
+
 /** "3 of 8 viewed · 2 open threads", the open part only when there are any. */
 export function progressOf(marks: readonly Marks[]): string {
-  const viewed = marks.filter((m) => m.viewed).length;
   const open = marks.reduce((sum, m) => sum + m.open, 0);
-  const line = `${viewed} of ${marks.length} viewed`;
+  const line = viewedOf(marks);
   return open === 0 ? line : `${line} · ${count(open, "open thread", "open threads")}`;
 }
 
@@ -89,4 +119,29 @@ export function indexOpenAtStart(saved: ReadonlySet<string>, width: number): boo
   if (saved.has("open")) return true;
   if (saved.has("closed")) return false;
   return width >= INDEX_OPEN_FROM_PX;
+}
+
+/**
+ * What the agent's new plan version says to the reviewer's earlier questions, or null when it
+ * answered none: "v2 answers your question", "v3 answers 1 of your 2 questions".
+ */
+export function answersLine(version: number, answered: number, asked: number): string | null {
+  if (answered === 0) return null;
+  if (asked === 1) return answered === 1 ? `v${version} answers your question` : null;
+  return `v${version} answers ${answered} of your ${asked} questions`;
+}
+
+/** The first earlier question the new version answered, in the order they were asked. */
+export function firstAnswered(previous: PreviousVersion | null): string | null {
+  if (previous === null) return null;
+  const answered = new Set(
+    previous.responses.filter((r) => r.status === "answered").map((r) => r.comment),
+  );
+  return previous.comments.find((c) => c.kind === "question" && answered.has(c.id))?.id ?? null;
+}
+
+/** The commit to read next: the first one not marked Viewed, or null when all are. */
+export function continueAt(marks: readonly Marks[]): number | null {
+  const at = marks.findIndex((m) => !m.viewed);
+  return at < 0 ? null : at;
 }

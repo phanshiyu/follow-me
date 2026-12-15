@@ -1,11 +1,16 @@
 import { expect, test } from "vitest";
-import { aCommit } from "../test/factories.ts";
+import { aComment, aCommit } from "../test/factories.ts";
 import {
+  answersLine,
+  continueAt,
   describeEntry,
+  firstAnswered,
   groupsOf,
   indexOpenAtStart,
+  leftOf,
   type Marks,
   progressOf,
+  standingOf,
   unreadByCommit,
 } from "./outline.ts";
 import type { Notice } from "./unread.ts";
@@ -46,6 +51,19 @@ test("the progress line counts viewed commits and open threads across the branch
       { ...none, open: 1 },
     ]),
   ).toBe("1 of 2 viewed · 2 open threads");
+  expect(progressOf([{ ...none, viewed: true }])).toBe("All 1 viewed");
+});
+
+test("the standing at the end adds undecided concerns", () => {
+  expect(
+    standingOf([
+      { ...none, viewed: true, open: 2 },
+      { ...none, undecided: 1 },
+    ]),
+  ).toBe("1 of 2 viewed · 2 open threads · 1 concern undecided");
+  expect(standingOf([{ ...none, viewed: true }])).toBe("All 1 viewed");
+  expect(leftOf([{ ...none, viewed: true, open: 1 }])).toBe("1 open thread");
+  expect(leftOf([{ ...none, viewed: true }])).toBe("Nothing left open. Submit when you're ready.");
 });
 
 test("unread replies count on the commit their thread sits in; plan notices do not", () => {
@@ -69,4 +87,36 @@ test("the index opens by itself on a wide viewport until the reviewer chooses", 
   expect(indexOpenAtStart(new Set(), 1279)).toBe(false);
   expect(indexOpenAtStart(new Set(["closed"]), 1600)).toBe(false);
   expect(indexOpenAtStart(new Set(["open"]), 900)).toBe(true);
+});
+
+test("the answers line speaks to one question plainly and counts several", () => {
+  expect(answersLine(2, 0, 0)).toBeNull();
+  expect(answersLine(2, 1, 1)).toBe("v2 answers your question");
+  expect(answersLine(2, 0, 1)).toBeNull();
+  expect(answersLine(3, 1, 2)).toBe("v3 answers 1 of your 2 questions");
+  expect(answersLine(3, 0, 2)).toBeNull();
+});
+
+test("the first answered question is the first asked that the new version answered", () => {
+  const ask = (id: string) => aComment({ id: JSON.parse(`"${id}"`) });
+  const previous = {
+    version: JSON.parse("1"),
+    comments: [
+      ask("c_aaaaaa"),
+      ask("c_bbbbbb"),
+      aComment({ id: JSON.parse('"c_cccccc"'), kind: undefined }),
+    ],
+    responses: [
+      { comment: JSON.parse('"c_cccccc"'), status: "answered" as const, note: "" },
+      { comment: JSON.parse('"c_bbbbbb"'), status: "answered" as const, note: "" },
+      { comment: JSON.parse('"c_aaaaaa"'), status: "deferred" as const, note: "" },
+    ],
+  };
+  expect(firstAnswered(previous)).toBe("c_bbbbbb");
+  expect(firstAnswered(null)).toBeNull();
+});
+
+test("continue goes to the first commit not viewed, and nowhere once all are", () => {
+  expect(continueAt([{ ...none, viewed: true }, none, none])).toBe(1);
+  expect(continueAt([{ ...none, viewed: true }])).toBeNull();
 });

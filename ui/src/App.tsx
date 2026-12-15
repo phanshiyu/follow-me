@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Handoff } from "./components/Handoff.tsx";
+import { ErrorCard, Loading } from "./components/Loading.tsx";
 import { ReviewPage } from "./components/ReviewPage.tsx";
 import { api } from "./lib/api.ts";
 import { useRoute } from "./lib/route.ts";
@@ -20,19 +21,13 @@ export function App() {
   }, []);
   if (failure !== null) {
     return (
-      <main className="mx-auto max-w-xl p-10 text-sm">
-        <h1 className="mb-2 font-semibold text-lg">This review is not available</h1>
-        <p className="text-muted-foreground">{failure}</p>
-        <p className="mt-4">
-          <a className="underline" href="/">
-            All sessions
-          </a>
-        </p>
-      </main>
+      <ErrorCard
+        title="This review isn't available"
+        detail={`It finished, or follow-me stopped serving it (${failure}).`}
+      />
     );
   }
-  if (state === null)
-    return <main className="p-10 text-muted-foreground text-sm">Loading the review…</main>;
+  if (state === null) return <Loading />;
   return (
     <ReviewProvider initial={state}>
       {route === "report" ? <Handoff /> : <ReviewPage />}

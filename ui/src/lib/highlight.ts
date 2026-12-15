@@ -1,7 +1,12 @@
 // Syntax highlighting: which Prism grammar a path takes, and a hunk body cut into coloured spans per
 // row. The tokenizer is passed in, so this module stays pure; prism.ts loads Prism itself.
 
-export type Span = { text: string; readonly tone: string | null };
+export type Span = {
+  text: string;
+  readonly tone: string | null;
+  /** Part of what an intraline diff marks as changed against the paired row. */
+  readonly changed?: boolean;
+};
 type Token = { readonly type: string; readonly content: unknown; readonly alias?: unknown };
 type BodyLine = { readonly op: " " | "+" | "-"; readonly text: string };
 
@@ -146,4 +151,145 @@ export function highlightBody(
   const after = side((line) => line.op !== "-");
   if (before === null || after === null) return null;
   return body.map((line, i) => (line.op === "-" ? before.get(i) : after.get(i)) ?? []);
+}
+
+/** [start, end) character offsets into a row's text. */
+export type Range = readonly [number, number];
+
+/** Words, runs of space, and single punctuation marks: the units an intraline diff compares. */
+function wordsOf(text: string): string[] {
+  return text.match(/\w+|\s+|[^\w\s]/g) ?? [];
+}
+
+/** Longer rows than this are compared whole; the table would cost more than the marks are worth. */
+const MAX_WORDS = 400;
+/** Below this share of code in common the rows are a rewrite, and marks would only be noise. */
+const MIN_SHARED = 0.4;
+
+/** Which words of each side the longest common subsequence leaves out. */
+function unshared(a: readonly string[], b: readonly string[]): [boolean[], boolean[]] {
+  const width = b.length + 1;
+  const table = new Uint16Array((a.length + 1) * width);
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    for (let j = b.length - 1; j >= 0; j -= 1) {
+      table[i * width + j] =
+        a[i] === b[j]
+          ? (table[(i + 1) * width + j + 1] ?? 0) + 1
+          : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
+    }
+  }
+  const outA = a.map(() => true);
+  const outB = b.map(() => true);
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      outA[i] = false;
+      outB[j] = false;
+      i += 1;
+      j += 1;
+    } else if ((table[(i + 1) * width + j] ?? 0) >= (table[i * width + j + 1] ?? 0)) i += 1;
+    else j += 1;
+  }
+  return [outA, outB];
+}
+
+/**
+ * The changed words as ranges, trimmed of space. Two that only space or one mark keep apart join,
+ * so `text/plain` reads as one change rather than two.
+ */
+function rangesOf(words: readonly string[], out: readonly boolean[]): Range[] {
+  const text = words.join("");
+  const ranges: [number, number][] = [];
+  let at = 0;
+  words.forEach((word, k) => {
+    const end = at + word.length;
+    if (out[k] === true) {
+      const last = ranges.at(-1);
+      const gap = last === undefined ? null : text.slice(last[1], at).trim();
+      if (last !== undefined && gap !== null && gap.length <= 1 && !/\w/.test(gap)) last[1] = end;
+      else ranges.push([at, end]);
+    }
+    at = end;
+  });
+  return ranges.flatMap(([start, end]): Range[] => {
+    const piece = text.slice(start, end);
+    const lead = piece.length - piece.trimStart().length;
+    const trail = piece.length - piece.trimEnd().length;
+    return piece.trim() === "" ? [] : [[start + lead, end - trail]];
+  });
+}
+
+/**
+ * What changed inside a removed row and the added row that replaces it, word by word. null when
+ * the rows are equal, too long, or share less than 40% of their code: a rewrite reads better
+ * whole than speckled.
+ */
+export function intraline(
+  before: string,
+  after: string,
+): { readonly before: Range[]; readonly after: Range[] } | null {
+  if (before === after) return null;
+  const a = wordsOf(before);
+  const b = wordsOf(after);
+  if (a.length > MAX_WORDS || b.length > MAX_WORDS || a.length + b.length === 0) return null;
+  const [outA, outB] = unshared(a, b);
+  // Shared code counts in characters without space, so common punctuation alone is not alike.
+  const size = (words: readonly string[], keep: (k: number) => boolean) =>
+    words.reduce((n, word, k) => n + (keep(k) ? word.replace(/\s/g, "").length : 0), 0);
+  const shared = size(a, (k) => outA[k] === false);
+  const total = size(a, () => true) + size(b, () => true);
+  if (total === 0 || (2 * shared) / total < MIN_SHARED) return null;
+  return { before: rangesOf(a, outA), after: rangesOf(b, outB) };
+}
+
+/**
+ * Removed rows paired with the added rows that replace them: within each run of removals followed
+ * by additions, the first removal with the first addition and so on. Rows are in display order.
+ */
+export function pairChanges(
+  rows: readonly { readonly index: number; readonly op: " " | "+" | "-" | null }[],
+): [number, number][] {
+  const pairs: [number, number][] = [];
+  let removed: number[] = [];
+  let added: number[] = [];
+  const flush = () => {
+    removed.forEach((r, k) => {
+      const a = added[k];
+      if (a !== undefined) pairs.push([r, a]);
+    });
+    removed = [];
+    added = [];
+  };
+  for (const row of rows) {
+    if (row.op === "-") {
+      if (added.length > 0) flush();
+      removed.push(row.index);
+    } else if (row.op === "+" && removed.length > 0) added.push(row.index);
+    else flush();
+  }
+  flush();
+  return pairs;
+}
+
+/** A row's spans cut at the changed ranges, the changed pieces marked. Tones are kept. */
+export function markChanged(spans: readonly Span[], ranges: readonly Range[]): Span[] {
+  const out: Span[] = [];
+  let at = 0;
+  for (const span of spans) {
+    const end = at + span.text.length;
+    let from = at;
+    const cuts = ranges
+      .flat()
+      .filter((c) => c > at && c < end)
+      .concat(end);
+    for (const cut of cuts) {
+      const text = span.text.slice(from - at, cut - at);
+      const changed = ranges.some(([s, e]) => from >= s && from < e);
+      if (text !== "") out.push(changed ? { ...span, text, changed } : { ...span, text });
+      from = cut;
+    }
+    at = end;
+  }
+  return out;
 }

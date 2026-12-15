@@ -7,10 +7,12 @@ import {
   useMemo,
   useState,
 } from "react";
+import { announce } from "./lib/announce.ts";
 import { commitKey } from "./lib/commit.ts";
 import type { BoxKind } from "./lib/compose.ts";
 import type { PageCoverage } from "./lib/coverage.ts";
 import type { Spot } from "./lib/history.ts";
+import { flash } from "./lib/jump.ts";
 import { indexOpenAtStart } from "./lib/outline.ts";
 import type { Pick } from "./lib/selection.ts";
 import { loadSet, saveSet } from "./lib/storage.ts";
@@ -22,8 +24,6 @@ export type PagePick = Pick & { readonly commit: number; readonly unit: UnitId }
 import { useCoverageData, useReview } from "./store.tsx";
 
 type Page = {
-  /** The commit at the top of the viewport. */
-  readonly current: number;
   isViewed(commit: ProjectedCommit): boolean;
   setViewed(commit: ProjectedCommit, viewed: boolean): void;
   isFileViewed(commit: ProjectedCommit, path: string): boolean;
@@ -60,6 +60,16 @@ type Page = {
 
 const PageContext = createContext<Page | null>(null);
 
+/**
+ * The commit at the reading line, in its own context: it changes on scroll, and only the few
+ * places that show it (the picker, the index, the overview) should render again when it does.
+ */
+const CurrentContext = createContext(0);
+
+export function useCurrent(): number {
+  return useContext(CurrentContext);
+}
+
 export function usePage(): Page {
   const page = useContext(PageContext);
   if (page === null) throw new Error("usePage outside PageProvider");
@@ -72,21 +82,141 @@ export function useCoverage(): PageCoverage | null {
   return usePage().coverageOn ? data : null;
 }
 
+/** The page header bar's own height. Banners under it add to the chrome; see chromePx. */
 export const HEADER_PX = 44;
 
-export function scrollToCommit(index: number): void {
-  document.getElementById(`commit-${index + 1}`)?.scrollIntoView({ block: "start" });
+/**
+ * How much of the viewport's top the sticky chrome covers: the header bar and any banner under it.
+ * ReviewPage keeps the same figure in the --chrome-h CSS variable for the sticky offsets.
+ */
+export function chromePx(): number {
+  const chrome = document.querySelector<HTMLElement>("[data-chrome]");
+  return chrome === null ? HEADER_PX : chrome.getBoundingClientRect().height;
+}
+
+export type WriteGate = {
+  /** False once the review ended or while the server is away: nothing written would be kept. */
+  readonly canWrite: boolean;
+  /** Why the write controls are off, for their tooltip; null while they work. */
+  readonly reason: string | null;
+};
+
+/** Whether the page can save anything now, and why not when it cannot. */
+export function useWriteGate(): WriteGate {
+  const { ended, reconnecting } = useReview();
+  return useMemo(() => {
+    if (ended)
+      return { canWrite: false, reason: "This review has ended, so nothing more can be saved." };
+    if (reconnecting)
+      return {
+        canWrite: false,
+        reason: "Reconnecting to follow-me. Your drafts are kept; try again in a moment.",
+      };
+    return { canWrite: true, reason: null };
+  }, [ended, reconnecting]);
+}
+
+/** The commit's heading: stream A's h2#commit-N-heading once it lands, else the title h2. */
+function headingOf(index: number): HTMLElement | null {
+  return (
+    document.getElementById(`commit-${index + 1}-heading`) ??
+    document.getElementById(`commit-${index + 1}-title`)
+  );
+}
+
+/** A short ring on the commit's number, so the eye finds where a jump landed. */
+function markArrival(index: number): void {
+  const badge = document.querySelector(`#commit-${index + 1} header > span:first-child`);
+  if (badge !== null) flash(badge, "commit-arrive");
+}
+
+/** How far a smooth scroll may travel before a jump teleports instead: three screens. */
+const SMOOTH_SCREENS = 3;
+
+/**
+ * Brings a commit under the header and moves focus to its heading, so the next Tab starts there
+ * and a screen reader names it. A jump the pointer asked for glides when it is short and motion is
+ * allowed; one from the keyboard lands at once, with only the ring on its number as a cue.
+ */
+/** Fired with the commit's index the moment a jump to it starts. */
+const ARRIVING = "follow-me:arriving";
+
+export function scrollToCommit(index: number, how: { smooth?: boolean } = {}): void {
+  const section = document.getElementById(`commit-${index + 1}`);
+  if (section === null) return;
+  const by = section.getBoundingClientRect().top - chromePx();
+  const smooth =
+    how.smooth === true &&
+    Math.abs(by) <= SMOOTH_SCREENS * window.innerHeight &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The page knows where it is going now, not a frame later when the scroll is measured, so a
+  // quick j j k steps from here and not from where the page was.
+  window.dispatchEvent(new CustomEvent(ARRIVING, { detail: index }));
+  const heading = headingOf(index);
+  // Until every heading carries tabIndex={-1}, give it one so focus can land there.
+  if (heading !== null && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+  heading?.focus({ preventScroll: true });
+  if (!smooth) {
+    window.scrollBy(0, by);
+    markArrival(index);
+    return;
+  }
+  window.scrollBy({ top: by, behavior: "smooth" });
+  let landed = false;
+  const land = () => {
+    if (landed) return;
+    landed = true;
+    markArrival(index);
+  };
+  window.addEventListener("scrollend", land, { once: true });
+  setTimeout(land, 700);
+}
+
+/** Centres a card, flashes it and gives it focus, so the next Tab starts there. */
+export function landOn(card: HTMLElement): void {
+  card.scrollIntoView({ block: "center" });
+  if (!card.hasAttribute("tabindex")) card.tabIndex = -1;
+  card.focus({ preventScroll: true });
+  flash(card);
+}
+
+/** A thread's or concern's card when it is on the page, else the commit it belongs to. */
+export function goToThread(id: string, commit: number | null): void {
+  const card = document.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(id)}"]`);
+  if (card !== null) landOn(card);
+  else if (commit !== null) scrollToCommit(commit);
+}
+
+/** A file's code in a commit, under the sticky headers, with focus on its first row. */
+export function goToFile(commit: number, path: string): void {
+  const rows = document.querySelector<HTMLElement>(
+    `#commit-${commit + 1} [role="listbox"][aria-label="Rows of ${CSS.escape(path)}"]`,
+  );
+  if (rows === null) {
+    scrollToCommit(commit);
+    return;
+  }
+  // The commit's own sticky header sits under the page chrome; land below both, with a gap.
+  window.scrollBy(0, rows.getBoundingClientRect().top - chromePx() - HEADER_PX - 40);
+  rows.querySelector<HTMLElement>('[role="option"][tabindex="0"]')?.focus({ preventScroll: true });
+  flash(rows, "row-flash");
+}
+
+/** A click from the pointer has a detail count; Enter or Space on a button has none. */
+export function fromPointer(event: { readonly detail: number }): boolean {
+  return event.detail > 0;
 }
 
 /** The commit section at the top of the viewport and how far it has scrolled under the header. */
 export function spotOfViewport(): Spot {
   let spot: Spot | null = null;
+  const chrome = chromePx();
   for (const section of document.querySelectorAll<HTMLElement>("section[data-commit]")) {
     const top = section.getBoundingClientRect().top;
     // Above the first commit, the spot is how far below the header that commit starts.
-    if (top > HEADER_PX + 1 && spot !== null) break;
-    spot = { commit: Number(section.dataset["commit"]), offset: HEADER_PX - top };
-    if (top > HEADER_PX + 1) break;
+    if (top > chrome + 1 && spot !== null) break;
+    spot = { commit: Number(section.dataset["commit"]), offset: chrome - top };
+    if (top > chrome + 1) break;
   }
   return spot ?? { commit: 0, offset: 0 };
 }
@@ -94,7 +224,7 @@ export function spotOfViewport(): Spot {
 export function scrollToSpot(spot: Spot): void {
   const section = document.getElementById(`commit-${spot.commit + 1}`);
   if (section === null) return;
-  window.scrollBy(0, section.getBoundingClientRect().top - HEADER_PX + spot.offset);
+  window.scrollBy(0, section.getBoundingClientRect().top - chromePx() + spot.offset);
 }
 
 /**
@@ -107,7 +237,8 @@ function useCurrentCommit(): number {
     let frame = 0;
     const measure = () => {
       frame = 0;
-      const line = HEADER_PX + (window.innerHeight - HEADER_PX) / 3;
+      const chrome = chromePx();
+      const line = chrome + (window.innerHeight - chrome) / 3;
       const sections = document.querySelectorAll<HTMLElement>("section[data-commit]");
       let at = 0;
       for (const section of sections) {
@@ -119,10 +250,16 @@ function useCurrentCommit(): number {
     const onScroll = () => {
       if (frame === 0) frame = requestAnimationFrame(measure);
     };
+    const onArriving = (event: Event) => {
+      if (event instanceof CustomEvent && typeof event.detail === "number")
+        setCurrent(event.detail);
+    };
     measure();
     window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener(ARRIVING, onArriving);
     return () => {
       window.removeEventListener("scroll", onScroll);
+      window.removeEventListener(ARRIVING, onArriving);
       cancelAnimationFrame(frame);
     };
   }, []);
@@ -210,12 +347,20 @@ export function PageProvider({ children }: { children: ReactNode }) {
   const page = useMemo<Page>(() => {
     const fileKey = (commit: ProjectedCommit, path: string) => `${commitKey(commit)}|${path}`;
     return {
-      current,
       isViewed: (commit) => viewed.has(commitKey(commit)),
       setViewed: (commit, on) => {
         toggle(commitKey(commit), on);
-        if (!on) return;
+        if (!on) {
+          announce(`Commit ${commit.index + 1} marked not viewed.`);
+          return;
+        }
         const next = state.commits.find((c) => c.index > commit.index && !viewed.has(commitKey(c)));
+        const total = state.commits.length;
+        announce(
+          next === undefined
+            ? `Viewed. Commit ${commit.index + 1} of ${total}.`
+            : `Viewed. Next: commit ${next.index + 1} of ${total}.`,
+        );
         if (next !== undefined) requestAnimationFrame(() => scrollToCommit(next.index));
       },
       isFileViewed: (commit, path) => viewed.has(fileKey(commit, path)),
@@ -239,7 +384,6 @@ export function PageProvider({ children }: { children: ReactNode }) {
       setCoverageOn,
     };
   }, [
-    current,
     viewed,
     toggle,
     state.commits,
@@ -261,5 +405,9 @@ export function PageProvider({ children }: { children: ReactNode }) {
     setCoverageOn,
   ]);
 
-  return <PageContext value={page}>{children}</PageContext>;
+  return (
+    <CurrentContext value={current}>
+      <PageContext value={page}>{children}</PageContext>
+    </CurrentContext>
+  );
 }

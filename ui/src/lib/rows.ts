@@ -64,6 +64,75 @@ export function rowsOf(
   return rows;
 }
 
+/** Unchanged rows folded away in one commit's reading, shown as one row that opens them. */
+export type Gap = {
+  readonly kind: "gap";
+  readonly lines: readonly number[];
+  /** A gap at the top or bottom of the hunk opens a few rows at a time, from the change outward. */
+  readonly edge: "top" | "bottom" | null;
+};
+
+/** Context this close to a kept row stays, as git's own three lines do. */
+const NEAR = 3;
+/** Shorter runs stay: folding them would cost as much reading as it saves. */
+const MIN_GAP = 6;
+/** How many rows an edge gap opens per press. */
+export const GAP_STEP = 10;
+
+/**
+ * A commit's rows with long runs of unchanged context folded into gaps. The commit's own rows,
+ * the folds to later commits and the rows in `keep` (threads, concerns, refs, the pick) stay, with
+ * three rows around each; rows in `open` were opened by the reader and stay too.
+ */
+export function foldContext(
+  rows: readonly Row[],
+  keep: ReadonlySet<number>,
+  open: ReadonlySet<number>,
+): (Row | Gap)[] {
+  const anchored = rows.map(
+    (r) => r.kind === "fold" || (r.kind === "line" && (r.mine || keep.has(r.line))),
+  );
+  if (!anchored.includes(true)) return [...rows];
+  const distance = rows.map(() => Number.POSITIVE_INFINITY);
+  let last = Number.NEGATIVE_INFINITY;
+  rows.forEach((_, i) => {
+    if (anchored[i] === true) last = i;
+    distance[i] = i - last;
+  });
+  let next = Number.POSITIVE_INFINITY;
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    if (anchored[i] === true) next = i;
+    distance[i] = Math.min(distance[i] ?? next - i, next - i);
+  }
+  const out: (Row | Gap)[] = [];
+  let run: { kind: "line"; line: number; mine: boolean }[] = [];
+  const flush = (end: number) => {
+    if (run.length >= MIN_GAP) {
+      const start = end - run.length;
+      const edge = start === 0 ? "top" : end === rows.length ? "bottom" : null;
+      out.push({ kind: "gap", lines: run.map((r) => r.line), edge });
+    } else out.push(...run);
+    run = [];
+  };
+  rows.forEach((row, i) => {
+    const far =
+      row.kind === "line" && !open.has(row.line) && (distance[i] ?? 0) > NEAR && !anchored[i];
+    if (far && row.kind === "line") run.push(row);
+    else {
+      flush(i);
+      out.push(row);
+    }
+  });
+  flush(rows.length);
+  return out;
+}
+
+/** The rows one press on a gap opens: all of a middle gap, the next ten of an edge one. */
+export function opening(gap: Gap): readonly number[] {
+  if (gap.edge === null || gap.lines.length <= GAP_STEP + MIN_GAP - 1) return gap.lines;
+  return gap.edge === "top" ? gap.lines.slice(-GAP_STEP) : gap.lines.slice(0, GAP_STEP);
+}
+
 /**
  * File line numbers of every hunk row, 1-based: old in the base, new in the branch tip. These are
  * the numbers a merge request shows against the same base. A hunk's tip start is its base start
@@ -88,6 +157,43 @@ export function lineNumbers(units: readonly Unit[]): Map<UnitId, LineNumber[]> {
     shift.set(hunk.path, (shift.get(hunk.path) ?? 0) + delta);
   }
   return numbers;
+}
+
+/** A whole file shown in one commit: every shown row is that commit's addition, or removal. */
+export function wholeFile(
+  body: readonly HunkLine[],
+  rows: readonly (Row | Gap)[],
+): "added" | "deleted" | null {
+  if (rows.length === 0 || !rows.every((r) => r.kind === "line" && r.mine)) return null;
+  if (body.every((l) => l.op === "+")) return "added";
+  if (body.every((l) => l.op === "-")) return "deleted";
+  return null;
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * A hunk's title in words: "Lines 20–25", "Old lines 3–8" when only removals show, "New file · 60
+ * lines" or "Deleted · 8 lines". The @@ header stays for the tooltip.
+ */
+export function hunkTitle(
+  body: readonly HunkLine[],
+  numbers: readonly LineNumber[],
+  shown: readonly number[],
+  whole: "added" | "deleted" | null,
+): string {
+  if (whole === "added") return `New file · ${plural(shown.length, "line")}`;
+  if (whole === "deleted") return `Deleted · ${plural(shown.length, "line")}`;
+  const span = (ns: readonly number[]) => {
+    const lo = Math.min(...ns);
+    const hi = Math.max(...ns);
+    return lo === hi ? `${lo}` : `${lo}–${hi}`;
+  };
+  const tip = shown.flatMap((i) => (body[i]?.op === "-" ? [] : [numbers[i]?.new ?? []].flat()));
+  if (tip.length > 0) return `${tip.length === 1 ? "Line" : "Lines"} ${span(tip)}`;
+  const base = shown.flatMap((i) => [numbers[i]?.old ?? []].flat());
+  if (base.length > 0) return `${base.length === 1 ? "Old line" : "Old lines"} ${span(base)}`;
+  return "";
 }
 
 const DECLARATION =

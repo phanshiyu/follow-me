@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { aState } from "../test/factories.ts";
+import { aCommit, aCoverage, aHunk, aState } from "../test/factories.ts";
 import { renderReview } from "../test/render.tsx";
 
 const guards = () => page.getByRole("listbox", { name: "Rows of src/lib.js" }).nth(1);
@@ -48,7 +48,7 @@ test("dragging the gutter over context and added rows posts their offsets and ow
   await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
 });
 
-test("selecting code text picks the rows it spans and offers Flag and Ask", async () => {
+test("selecting code text offers a comment on the rows it spans, and picks them on a press", async () => {
   await renderReview(aState());
   const from = row(/^Added 4/)
     .element()
@@ -62,7 +62,21 @@ test("selecting code text picks the rows it spans and offers Flag and Ask", asyn
   selection?.removeAllRanges();
   selection?.addRange(range);
   to.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  // The selection is still there to copy; nothing is picked until the offer is taken.
+  const offer = page.getByRole("button", { name: "Comment on lines 4–6" });
+  await expect.element(offer).toBeVisible();
+  await expect.element(row(/^Added 4/)).toHaveAttribute("aria-selected", "false");
+  expect(window.getSelection()?.isCollapsed).toBe(false);
+  await offer.click();
   await expect.element(row(/^Added 5/)).toHaveAttribute("aria-selected", "true");
+  await expect.element(offer).not.toBeInTheDocument();
+  // A press on the gutter picks on its own; a selection still standing is not offered again.
+  selection?.addRange(range);
+  row(/^Context 3/)
+    .element()
+    .querySelector("[data-gutter]")
+    ?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  await expect.element(page.getByRole("button", { name: /^Comment on/ })).not.toBeInTheDocument();
   await expect.element(row(/^Context 6/)).toHaveAttribute("aria-selected", "true");
   await expect.element(row(/^Context 3/)).toHaveAttribute("aria-selected", "false");
   await expect.element(guards().getByRole("button", { name: "Flag", exact: true })).toBeVisible();
@@ -80,4 +94,181 @@ test("the keyboard picks rows: Space, Shift+Down to extend, f to flag, Escape to
   await expect.element(page.getByRole("textbox", { name: "Flag lines 3-4" })).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+});
+
+test("keyboard focus draws a 2px outline in the focus colour on rows and buttons", async () => {
+  await renderReview(aState());
+  const start = row(/^Context 3/).element();
+  if (!(start instanceof HTMLElement)) throw new Error("a row is an element");
+  start.focus();
+  // Focus moved by the keyboard, so :focus-visible matches.
+  await userEvent.keyboard("{ArrowDown}");
+  const focused = row(/^Added 4/).element();
+  await expect.element(row(/^Added 4/)).toHaveFocus();
+  const style = getComputedStyle(focused);
+  expect(style.outlineStyle).toBe("solid");
+  expect(style.outlineWidth).toBe("2px");
+  expect(style.outlineOffset).toBe("-2px");
+  const focus = getComputedStyle(document.documentElement).getPropertyValue("--focus").trim();
+  expect(focus).toBe("oklch(0.55 0.2 260)");
+});
+
+test("line numbers use the gutter ink, which passes AA on the changed rows' tint", async () => {
+  await renderReview(aState());
+  const gutter = row(/^Added 4/)
+    .element()
+    .querySelector<HTMLElement>("[data-gutter]");
+  if (gutter === null) throw new Error("a row has a gutter");
+  expect(gutter.className).toContain("text-[var(--gutter-fg)]");
+  expect(gutter.className).toContain("bg-[var(--diff-add-gutter)]");
+});
+
+/** One commit that replaces a content type in place. */
+function aReplacement() {
+  const hunk = aHunk({
+    body: [
+      { op: " ", text: "function notFound(res) {\n" },
+      { op: "-", text: '  res.writeHead(404, { "content-type": "text/plain" });\n', change: 0 },
+      {
+        op: "+",
+        text: '  res.writeHead(404, { "content-type": "application/json" });\n',
+        change: 1,
+      },
+      { op: " ", text: "}\n" },
+    ],
+    changeCount: 2,
+  });
+  return aState({
+    commits: [
+      aCommit(0, { refs: [{ unit: hunk.id, select: { kind: "lines", changes: [0, 1] } }] }),
+    ],
+    units: [hunk],
+  });
+}
+
+test("a replaced row marks only the words that changed, on both sides", async () => {
+  await renderReview(aReplacement());
+  const rows = page.getByRole("listbox", { name: "Rows of src/lib.js" });
+  const removed = rows.getByRole("option", { name: /^Removed/ }).element();
+  const added = rows.getByRole("option", { name: /^Added/ }).element();
+  const marks = (row: Element, kind: string) =>
+    [...row.querySelectorAll(`.${kind}`)].map((m) => m.textContent).join("|");
+  await expect.poll(() => marks(added, "dw-add")).toBe("application/json");
+  expect(marks(removed, "dw-del")).toBe("text/plain");
+});
+
+/** One commit that changes line 26 of a 40-line hunk, so most of it is unchanged context. */
+function aLongContext() {
+  const body = Array.from({ length: 40 }, (_, i) =>
+    i === 25
+      ? { op: "+" as const, text: "  limit();\n", change: 0 }
+      : { op: " " as const, text: `  line${i + 1}();\n` },
+  );
+  const hunk = aHunk({ body, changeCount: 1 });
+  return aState({
+    commits: [aCommit(0, { refs: [{ unit: hunk.id, select: { kind: "lines", changes: [0] } }] })],
+    units: [hunk],
+  });
+}
+
+test("long unchanged context folds into gaps that open in place", async () => {
+  await renderReview(aLongContext());
+  const rows = page.getByRole("listbox", { name: "Rows of src/lib.js" });
+  await expect.element(rows.getByRole("option", { name: /^Added 26/ })).toBeVisible();
+  await expect.element(rows.getByRole("option", { name: /^Context 23:/ })).toBeVisible();
+  await expect.element(rows.getByRole("option", { name: /^Context 22:/ })).not.toBeInTheDocument();
+  // The top gap holds 22 rows and opens the ten nearest the change first.
+  await rows.getByRole("button", { name: "Show 10 of 22 unchanged lines" }).click();
+  await expect.element(rows.getByRole("option", { name: /^Context 13:/ })).toBeVisible();
+  await expect.element(rows.getByRole("option", { name: /^Context 12:/ })).not.toBeInTheDocument();
+  await rows.getByRole("button", { name: "Show 12 unchanged lines" }).click();
+  await expect.element(rows.getByRole("option", { name: /^Context 1:/ })).toBeVisible();
+});
+
+test("rows an earlier commit wrote say so, and later lines fold into a row out of the Tab order", async () => {
+  await renderReview(aState());
+  const earlier = row(/^Context 1 \(added in commit 1\): import/);
+  await expect.element(earlier).toBeVisible();
+  expect(earlier.element().querySelector('[title="Added in commit 1"]')).not.toBeNull();
+  const first = page.getByRole("listbox", { name: "Rows of src/lib.js" }).nth(0);
+  const arrives = first.getByRole("button", { name: /2 lines arrive in commit 2/ });
+  await expect.element(arrives).toHaveAttribute("tabindex", "-1");
+});
+
+test("the hunk header names its lines in words and keeps the @@ form in the tooltip", async () => {
+  await renderReview(aState());
+  const header = guards().element().parentElement?.previousElementSibling;
+  expect(header?.textContent).toBe("Lines 1–7 · in add");
+  expect(header?.getAttribute("title")).toContain("@@ -1,3 +1,7 @@");
+});
+
+test("a pick offers Ask, then Flag, as 24px buttons in a bar under its last row", async () => {
+  await renderReview(aState());
+  const start = row(/^Added 4/).element();
+  if (!(start instanceof HTMLElement)) throw new Error("a row is an element");
+  start.focus();
+  await userEvent.keyboard(" ");
+  const ask = guards().getByRole("button", { name: "Ask", exact: true });
+  await expect.element(ask).toBeVisible();
+  const bar = ask.element().parentElement;
+  const names = [...(bar?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+  expect(names).toEqual(["Ask", "Flag"]);
+  expect(ask.element().getBoundingClientRect().height).toBe(24);
+  // The bar sits under the row, not on its code.
+  expect(bar?.parentElement?.previousElementSibling).toBe(start);
+});
+
+test("on a phone a row shows one number column and its code scrolls instead of wrapping", async () => {
+  await page.viewport(390, 800);
+  try {
+    await renderReview(aState());
+    const added = row(/^Added 4/).element();
+    const numbers = [...added.querySelectorAll("[data-gutter] > span")].filter(
+      (cell) => getComputedStyle(cell).display !== "none",
+    );
+    expect(numbers.map((cell) => cell.textContent)).toEqual(["4"]);
+    const code = added.querySelector("[data-code]");
+    if (code === null) throw new Error("a row has code");
+    expect(getComputedStyle(code).whiteSpace).toBe("pre");
+    const scroller = guards().element().parentElement;
+    if (scroller === null) throw new Error("the rows sit in a scroller");
+    expect(getComputedStyle(scroller).overflowX).toBe("auto");
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  } finally {
+    await page.viewport(1280, 900);
+  }
+});
+
+test("an added line the tests never ran washes its gutter; a covered one does not", async () => {
+  await renderReview(aState(), (server) => server.on("GET", "/api/coverage", () => aCoverage()));
+  await expect.element(row(/^Added 5: .* · not covered$/)).toBeVisible();
+  const wash = (name: RegExp) => {
+    const gutter = row(name).element().querySelector("[data-gutter]");
+    return gutter === null ? "" : getComputedStyle(gutter).backgroundImage;
+  };
+  expect(wash(/^Added 5/)).toContain("gradient");
+  expect(wash(/^Context 6/)).toBe("none");
+});
+
+test("a long hunk renders its first 80 rows and the rest on request", async () => {
+  const body = Array.from({ length: 400 }, (_, i) => ({
+    op: "+" as const,
+    text: `const line${i + 1} = ${i};\n`,
+    change: i,
+  }));
+  const hunk = aHunk({ body, changeCount: 400 });
+  const changes = body.map((_, i) => i);
+  await renderReview(
+    aState({
+      commits: [aCommit(0, { refs: [{ unit: hunk.id, select: { kind: "lines", changes } }] })],
+      units: [hunk],
+    }),
+  );
+  const rows = page.getByRole("listbox", { name: "Rows of src/lib.js" });
+  await expect.element(rows.getByRole("option", { name: /^Added 80:/ })).toBeVisible();
+  expect(rows.element().querySelectorAll("[role=option]")).toHaveLength(80);
+  await rows.getByRole("button", { name: "Show 240 more of 320 lines" }).click();
+  expect(rows.element().querySelectorAll("[role=option]")).toHaveLength(320);
+  await rows.getByRole("button", { name: "Show 80 more of 80 lines" }).click();
+  expect(rows.element().querySelectorAll("[role=option]")).toHaveLength(400);
 });

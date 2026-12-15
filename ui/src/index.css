@@ -745,6 +745,86 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* === stream A: E06 focus, E07 gutter and diff tints === */
+/*
+ * --focus is the one keyboard-focus colour: a 2px outline, 3:1 or better on every surface. The
+ * gutter has its own ink and paper so line numbers pass AA on plain and tinted rows. Changed rows
+ * tint the gutter more than the code, so the eye finds the change from the numbers.
+ */
+:root {
+  --focus: oklch(0.55 0.2 260);
+  --gutter-fg: oklch(0.5 0 0);
+  --gutter-bg: oklch(0.975 0 0);
+  --diff-add: oklch(0.696 0.17 162.48);
+  --diff-del: oklch(0.645 0.246 16.439);
+  --diff-add-code: color-mix(in oklch, var(--diff-add) 10%, transparent);
+  --diff-add-gutter: color-mix(in oklch, var(--diff-add) 18%, transparent);
+  --diff-del-code: color-mix(in oklch, var(--diff-del) 10%, transparent);
+  --diff-del-gutter: color-mix(in oklch, var(--diff-del) 18%, transparent);
+}
+.dark {
+  --focus: oklch(0.72 0.15 255);
+  --gutter-fg: oklch(0.7 0 0);
+  --gutter-bg: oklch(0.18 0 0);
+  --diff-add-code: color-mix(in oklch, var(--diff-add) 14%, transparent);
+  --diff-add-gutter: color-mix(in oklch, var(--diff-add) 22%, transparent);
+  --diff-del-code: color-mix(in oklch, var(--diff-del) 14%, transparent);
+  --diff-del-gutter: color-mix(in oklch, var(--diff-del) 22%, transparent);
+}
+
+/* === stream A: E25 === a file added or deleted whole reads as one change: a faint tint. */
+:root {
+  --diff-add-whole: color-mix(in oklch, var(--diff-add) 5%, transparent);
+  --diff-del-whole: color-mix(in oklch, var(--diff-del) 5%, transparent);
+}
+.dark {
+  --diff-add-whole: color-mix(in oklch, var(--diff-add) 8%, transparent);
+  --diff-del-whole: color-mix(in oklch, var(--diff-del) 8%, transparent);
+}
+
+/*
+ * === stream A: E30 === where the code starts inside a hunk, so the bar under a pick, the comment
+ * box and the fold rows line up with it: coverage 8px, the + cell 24px, numbers 40px each, op 20px.
+ */
+[data-code-x] {
+  --cov-w: 0px;
+  --code-x: calc(124px + var(--cov-w));
+}
+[data-code-x="1"] {
+  --code-x: calc(84px + var(--cov-w));
+}
+[data-code-x][data-cov] {
+  --cov-w: 8px;
+}
+/* A phone shows one number column, 36px, and no + cell. */
+@media (width < 40rem) {
+  [data-code-x] {
+    --code-x: calc(56px + var(--cov-w));
+  }
+}
+
+/*
+ * === stream A: E19 === the rows a concern names, while its card is hovered or focused: an amber
+ * wash laid over the row's own tint rather than replacing it.
+ */
+[data-concern-tint] {
+  background-image: linear-gradient(
+    color-mix(in oklch, var(--color-amber-500) 12%, transparent),
+    color-mix(in oklch, var(--color-amber-500) 12%, transparent)
+  );
+}
+
+/* === stream A: E31 === a faint ↪ beside every wrapped line of a row, never beside its first. */
+.wrap-mark::after {
+  content: "";
+  position: absolute;
+  inset: 20px 0 0;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='20' viewBox='0 0 10 20'%3E%3Cpath d='M2 6v4.5a1.5 1.5 0 0 0 1.5 1.5H8M6 10l2 2-2 2' fill='none' stroke='%23888' stroke-width='1' stroke-linecap='round' stroke-linejoin='round' opacity='.7'/%3E%3C/svg%3E")
+    center top / 10px 20px repeat-y;
+  pointer-events: none;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -804,6 +884,22 @@
 }
 .tok-tag {
   color: var(--tok-tag);
+}
+
+/* === stream A: E02 === the words a replacement changed, on top of the row's own tint. */
+.dw-add,
+.dw-del {
+  border-radius: 2px;
+  background-color: color-mix(in oklch, var(--diff-add) 30%, transparent);
+}
+.dw-del {
+  background-color: color-mix(in oklch, var(--diff-del) 28%, transparent);
+}
+.dark .dw-add {
+  background-color: color-mix(in oklch, var(--diff-add) 38%, transparent);
+}
+.dark .dw-del {
+  background-color: color-mix(in oklch, var(--diff-del) 38%, transparent);
 }
 
 /* The agent's markdown, kept close to the page's own text. */
@@ -874,6 +970,69 @@
   animation: thread-flash 1.6s ease-out;
 }
 
+/* === stream C: E26 arrival ring === */
+/* The commit number a jump lands on rings once, so the eye finds it; no motion when reduced. */
+@keyframes commit-arrive {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--focus, var(--ring)) 70%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 8px color-mix(in oklch, var(--focus, var(--ring)) 0%, transparent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .commit-arrive {
+    animation: commit-arrive 600ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .commit-arrive {
+    outline: 2px solid var(--focus, var(--ring));
+    outline-offset: 2px;
+  }
+}
+/* === end stream C: E26 === */
+/* === stream C: E23 all viewed === */
+/* The finish card's tick draws itself once; Submit pulses once when the last commit is viewed. */
+@media (prefers-reduced-motion: no-preference) {
+  .check-draw {
+    stroke-dasharray: 24;
+    stroke-dashoffset: 24;
+    animation: check-draw 300ms ease-out 120ms forwards;
+  }
+  .submit-pulse {
+    animation: submit-pulse 900ms ease-out;
+  }
+}
+@keyframes check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes submit-pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 45%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 10px color-mix(in oklch, var(--primary) 0%, transparent);
+  }
+}
+/* === end stream C: E23 === */
+/* === B: E13 — an agent turn that just became read glows violet once, then settles. === */
+@keyframes turn-flash {
+  from {
+    background-color: var(--ref-tint);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .turn-flash {
+    animation: turn-flash 1.6s ease-out;
+  }
+}
+
 /* The row a jump to a definition lands on. */
 @keyframes row-flash {
   from {
@@ -935,6 +1094,15 @@
 }
 [data-coverage] > button:hover > .cov-bar {
   width: 4px;
+}
+
+/* === stream A: E66 === an added line the tests never ran washes its gutter red, over its tint. */
+[data-uncovered] [data-gutter],
+[data-uncovered] [data-coverage] {
+  background-image: linear-gradient(
+    color-mix(in oklch, var(--cov-uncovered) 6%, transparent),
+    color-mix(in oklch, var(--cov-uncovered) 6%, transparent)
+  );
 }
 
 /*
@@ -1010,6 +1178,11 @@
 [data-ref-tint="faint"] {
   background-color: var(--ref-faint);
 }
+/* === stream A: E07 === the gutter's own paper gives way to a tint painted on the whole row. */
+[data-ref-tint] [data-gutter],
+[data-ref-tint] [data-coverage] {
+  background-color: transparent;
+}
 [data-ref-tint] [data-gutter] > span:first-child {
   box-shadow: inset -2px 0 0 var(--ref-violet);
 }
@@ -1063,4 +1236,37 @@
 }
 .ref-chip[data-ref-state="stale"] .ref-badge {
   background: var(--muted-foreground);
+}
+
+/* === B: E24 — the toast stack rises above the agent's walkthrough bar while it shows. === */
+body:has(.ref-bar) .toast-stack {
+  bottom: 4rem;
+}
+
+/* === B: E68 — a card or turn that arrives while the page is open rises in 4px over 160ms. === */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rise-in {
+    animation: rise-in 160ms ease-out;
+  }
+  /* The class stays on, so a later flash has to name both animations to run. */
+  .rise-in.turn-flash {
+    animation:
+      rise-in 160ms ease-out,
+      turn-flash 1.6s ease-out;
+  }
+  .rise-in.thread-flash {
+    animation:
+      rise-in 160ms ease-out,
+      thread-flash 1.6s ease-out;
+  }
 }

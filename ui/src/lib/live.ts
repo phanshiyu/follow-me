@@ -27,7 +27,11 @@ export function applyEvent(state: State, event: ServerEvent): State {
       return next({ comments: upsert(state.comments, comment) });
     }
     case "comment-deleted":
-      return next({ comments: state.comments.filter((c) => c.id !== event.id) });
+      // The server drops a deleted comment's resolution too.
+      return next({
+        comments: state.comments.filter((c) => c.id !== event.id),
+        resolved: state.resolved.filter((id) => id !== event.id),
+      });
     case "reply": {
       // A thread carried over from the previous version stays live: replies land on its old id.
       const reply = (c: Comment) =>

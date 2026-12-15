@@ -27,7 +27,7 @@ import {
   refWhere,
 } from "../lib/refs.ts";
 import type { Candidate, CodeRef } from "../lib/wire.ts";
-import { HEADER_PX, usePage } from "../page.tsx";
+import { HEADER_PX, useCurrent, usePage } from "../page.tsx";
 import { useDerived, useReview } from "../store.tsx";
 import { Peek, useDepart } from "./Definition.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -464,6 +464,9 @@ function RefChip({
           // A glance must not take focus from the reply it belongs to.
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
+          // Focus never moves in, so a later focus change elsewhere (the code row taking it after
+          // the click) is not leaving the peek. A click outside or Esc still closes it.
+          onFocusOutside={(event) => event.preventDefault()}
         >
           <RefPeek placed={placed} />
         </PopoverContent>
@@ -500,7 +503,7 @@ export function RefBody({
   own: number | null;
 }) {
   const api = useRefsApi();
-  const { current } = usePage();
+  const current = useCurrent();
   const placed = usePlaced(refs);
   const [arrows, setArrows] = useState<ReadonlyMap<number, "↑" | "↓" | null>>(new Map());
   const numberOf = useCallback((code: string) => refNumberOf(code, refs), [refs]);
@@ -535,25 +538,27 @@ export function RefBody({
     // biome-ignore lint/a11y/noStaticElementInteractions: hover and focus only paint the code
     <div
       data-refs={id}
-      className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--ref-violet)]"
-      tabIndex={walkable ? 0 : undefined}
-      aria-describedby={walkable ? `${id}-steps` : undefined}
+      className="rounded-sm"
       onPointerEnter={on}
       onPointerLeave={off}
       onFocus={on}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) off();
       }}
-      onKeyDown={(event) => {
-        if (!walkable || event.key !== "Enter" || event.target !== event.currentTarget) return;
-        event.preventDefault();
-        startAt(0);
-      }}
     >
       {walkable ? (
-        <p id={`${id}-steps`} className="mb-1 text-muted-foreground text-xs">
-          {placed.length} places · press <kbd>Enter</kbd> to step through
-        </p>
+        <Button
+          variant="outline"
+          size="xs"
+          className="mb-1.5 border-[var(--ref-chip-border)] bg-[var(--ref-chip)] text-[var(--ref-ink)] hover:bg-[var(--ref-strong)]"
+          aria-keyshortcuts="Enter"
+          onClick={() => startAt(0)}
+        >
+          Walk through {placed.length} places
+          <kbd aria-hidden className="font-sans opacity-70">
+            ⏎
+          </kbd>
+        </Button>
       ) : null}
       <Markdown text={text} numberOf={numberOf} chip={chip} />
     </div>

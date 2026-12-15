@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { aComment, aReply, aState } from "../test/factories.ts";
+import type { Placement } from "./carried.ts";
 import { badgesOf, waitingOnReviewer } from "./stack.ts";
 import type { PlacedConcern } from "./wire.ts";
 
@@ -31,4 +32,23 @@ test("badges count open and waiting threads and undecided concerns of one commit
       undecided: 1,
     },
   );
+});
+
+test("threads carried from an earlier version count in the commit the plan placed them in", () => {
+  const [, commit] = aState().commits;
+  if (commit === undefined) throw new Error("the state has two commits");
+  const carried = (id: string, at: number | null): Placement => ({
+    comment: aComment({ id: JSON.parse(`"${id}"`), replies: [aReply()] }),
+    carried: JSON.parse("{}"),
+    kind: "same",
+    commit: at,
+    unit: null,
+    row: null,
+  });
+  const placed = [carried("c_eeeeee", 1), carried("c_ffffff", 0), carried("c_gggggg", 1)];
+  expect(badgesOf(commit, [], [], new Set(["c_gggggg"]), placed)).toEqual({
+    open: 1,
+    waiting: 1,
+    undecided: 0,
+  });
 });
