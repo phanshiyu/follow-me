@@ -3,11 +3,10 @@ import "./index.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
+import { followTheme } from "./lib/prefs.ts";
 
-const dark = window.matchMedia("(prefers-color-scheme: dark)");
-const theme = () => document.documentElement.classList.toggle("dark", dark.matches);
-theme();
-dark.addEventListener("change", theme);
+// index.html set the theme before the first paint; from here it follows the setting and the OS.
+followTheme();
 
 const root = document.getElementById("root");
 if (root === null) throw new Error("index.html has no #root");

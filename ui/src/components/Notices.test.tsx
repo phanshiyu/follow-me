@@ -107,8 +107,9 @@ test("in a background tab the title carries the unread count and a native notifi
   }
   vi.stubGlobal("Notification", FakeNotification);
   saveSet("prefs", new Set(["notify"]));
-  const title = document.title;
   const { server } = await awayFromThread();
+  const title = "feature · v1 · follow-me";
+  expect(document.title).toBe(title);
 
   hide(true);
   server.push(agentReply);

@@ -61,6 +61,7 @@ export function ConcernCard({
     <Card
       label="Agent concern"
       open={!kept}
+      threadId={concern.id}
       className={cn(kept ? "border-amber-500/40" : "border-dashed border-amber-500/60", className)}
     >
       <span ref={hover} hidden />

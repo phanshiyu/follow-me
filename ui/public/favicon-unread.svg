@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>follow-me, new from the agent</title>
+  <rect width="32" height="32" rx="8" fill="#18181b"/>
+  <path d="M11 8v16" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="11" cy="9" r="3" fill="#fafafa"/>
+  <circle cx="11" cy="16" r="3" fill="#fafafa"/>
+  <circle cx="11" cy="23" r="3" fill="#34d399"/>
+  <path d="M17 16h8M17 23h5" stroke="#d4d4d8" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="24" cy="8" r="6" fill="#8b5cf6" stroke="#18181b" stroke-width="2"/>
+</svg>

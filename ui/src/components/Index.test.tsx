@@ -51,7 +51,9 @@ test("the open index lists commits under their sections, marks them, and follows
   for (const heading of ["The story", "The steps", "The details", "Wiring"]) {
     await expect.element(index().getByRole("heading", { name: heading })).toBeVisible();
   }
-  await expect.element(page.getByRole("button", { name: /Commit 1 of 8/ })).not.toBeInTheDocument();
+  // Beside the open index, which names the commit, the header keeps only ‹1/8›.
+  await expect.element(page.getByRole("banner").getByText("1/8", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeVisible();
 
   const first = indexEntry(/^1 · Add the number guard import$/);
   await expect.element(first).toHaveAttribute("aria-current", "location");
@@ -119,7 +121,7 @@ test("[ collapses the index to a rail that names each commit, brings back the st
   await expect.element(index().getByRole("button", { name: "Show index" })).toBeVisible();
   await index().getByRole("button", { name: "Show index" }).click();
   await expect.element(index().getByRole("button", { name: "Hide index" })).toBeVisible();
-  expect(index().element().getBoundingClientRect().width).toBe(216);
+  expect(index().element().getBoundingClientRect().width).toBe(240);
 });
 
 test("below 1280px the index starts as the rail, and a plan without sections is one flat list", async () => {
@@ -129,4 +131,23 @@ test("below 1280px the index starts as the rail, and a plan without sections is 
   await index().getByRole("button", { name: "Show index" }).click();
   await expect.element(indexEntry(/^8 · Step 8/)).toBeVisible();
   await expect.element(index().getByRole("heading")).not.toBeInTheDocument();
+});
+
+test("the list keeps to three quiet marks, and its legend says what they mean", async () => {
+  await renderReview(sectioned());
+  const row = indexEntry(/^2 · Guard add/);
+  await expect.element(row).toBeVisible();
+  expect(getComputedStyle(row.element()).fontWeight).toBe(
+    getComputedStyle(indexEntry(/^3 · /).element()).fontWeight,
+  );
+  await index().getByRole("button", { name: "What the marks mean" }).click();
+  for (const meaning of [
+    "Viewed",
+    "Open threads",
+    "New from the agent",
+    "Agent concerns to decide",
+  ])
+    await expect
+      .element(page.getByRole("dialog").getByText(meaning, { exact: true }))
+      .toBeVisible();
 });

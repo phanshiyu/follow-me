@@ -1,5 +1,6 @@
 // What the stack picker shows beside each commit. Pure.
 
+import type { Placement } from "./carried.ts";
 import type { ConcernDecision, ProjectedCommit, WireComment } from "./wire.ts";
 
 export type Badges = {
@@ -16,13 +17,21 @@ export function waitingOnReviewer(comment: WireComment): boolean {
   return last === undefined ? comment.author === "agent" : last.author === "agent";
 }
 
+/**
+ * One commit's badges. Threads carried from an earlier plan version count where the current plan
+ * placed them, so a version swap does not make open threads vanish from the counts.
+ */
 export function badgesOf(
   commit: ProjectedCommit,
   comments: readonly WireComment[],
   decisions: readonly ConcernDecision[],
   resolved: ReadonlySet<string>,
+  carried: readonly Placement[] = [],
 ): Badges {
-  const here = comments.filter((c) => c.anchor.kind !== "plan" && c.anchor.commit === commit.index);
+  const here = [
+    ...comments.filter((c) => c.anchor.kind !== "plan" && c.anchor.commit === commit.index),
+    ...carried.filter((p) => p.commit === commit.index).map((p) => p.comment),
+  ];
   const open = here.filter((c) => !resolved.has(c.id));
   const decided = new Set(decisions.map((d) => d.concern));
   return {

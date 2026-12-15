@@ -970,6 +970,54 @@
   animation: thread-flash 1.6s ease-out;
 }
 
+/* === stream C: E26 arrival ring === */
+/* The commit number a jump lands on rings once, so the eye finds it; no motion when reduced. */
+@keyframes commit-arrive {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--focus, var(--ring)) 70%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 8px color-mix(in oklch, var(--focus, var(--ring)) 0%, transparent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .commit-arrive {
+    animation: commit-arrive 600ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .commit-arrive {
+    outline: 2px solid var(--focus, var(--ring));
+    outline-offset: 2px;
+  }
+}
+/* === end stream C: E26 === */
+/* === stream C: E23 all viewed === */
+/* The finish card's tick draws itself once; Submit pulses once when the last commit is viewed. */
+@media (prefers-reduced-motion: no-preference) {
+  .check-draw {
+    stroke-dasharray: 24;
+    stroke-dashoffset: 24;
+    animation: check-draw 300ms ease-out 120ms forwards;
+  }
+  .submit-pulse {
+    animation: submit-pulse 900ms ease-out;
+  }
+}
+@keyframes check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes submit-pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 45%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 10px color-mix(in oklch, var(--primary) 0%, transparent);
+  }
+}
+/* === end stream C: E23 === */
 /* The row a jump to a definition lands on. */
 @keyframes row-flash {
   from {

@@ -220,10 +220,13 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
       id={label}
       data-commit={commit.index}
       aria-labelledby={`commit-${n}-heading`}
-      // The last section fills the viewport so that every commit can scroll to the top.
-      className={cn("scroll-mt-11 last:min-h-[calc(100vh-44px)]", collapsed ? "pb-2" : "pb-10")}
+      // The last section, with the finish card under it, fills the viewport so every commit can scroll to the top.
+      className={cn(
+        "scroll-mt-[var(--chrome-h,2.75rem)] last-of-type:min-h-[calc(100vh-var(--chrome-h,2.75rem)-var(--finish-h,0px))]",
+        collapsed ? "pb-2" : "pb-10",
+      )}
     >
-      <header className="sticky top-11 z-20 -mx-6 flex h-11 items-center gap-3 border-b bg-background/95 px-6 backdrop-blur max-sm:-mx-3 max-sm:gap-2 max-sm:px-3">
+      <header className="sticky top-[var(--chrome-h,2.75rem)] z-20 -mx-6 flex h-11 items-center gap-3 border-b bg-background/95 px-6 backdrop-blur max-sm:-mx-3 max-sm:gap-2 max-sm:px-3">
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted font-medium text-xs tabular-nums">
           {n}
         </span>
@@ -344,7 +347,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
               return (
                 <div key={file.path} className="space-y-2">
                   {/* Sticks under the commit header, so a long file never loses its name. */}
-                  <div className="sticky top-[88px] z-10 -mx-1 flex h-9 items-center gap-2 bg-background/95 px-1 text-sm backdrop-blur">
+                  <div className="sticky top-[calc(var(--chrome-h,2.75rem)+2.75rem)] z-10 -mx-1 flex h-9 items-center gap-2 bg-background/95 px-1 text-sm backdrop-blur">
                     <span className="min-w-0 truncate font-medium font-mono" title={file.path}>
                       {file.path}
                     </span>

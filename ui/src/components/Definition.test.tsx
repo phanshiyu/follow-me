@@ -127,6 +127,8 @@ test("several definitions open a list to pick from, and one outside the branch p
 
 test("a definition the branch does not change peeks beside the name, highlighted", async () => {
   await answer([aCandidate()]);
+  // Room below the name, so the peek opens under it whatever sits above commit 2.
+  usage().element().scrollIntoView({ block: "center" });
   await commandClick();
   const peek = page.getByRole("dialog", { name: "Definition of assertNumber at src/guard.js:1" });
   await expect.element(peek.getByText("outside this branch")).toBeVisible();

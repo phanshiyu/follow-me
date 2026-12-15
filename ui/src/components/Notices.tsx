@@ -1,9 +1,8 @@
-import { BellIcon, EllipsisIcon } from "lucide-react";
+import { BellIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
@@ -28,30 +27,18 @@ function useOpen() {
   );
 }
 
-function useHidden(): boolean {
-  const [hidden, setHidden] = useState(document.hidden);
-  useEffect(() => {
-    const on = () => setHidden(document.hidden);
-    document.addEventListener("visibilitychange", on);
-    return () => document.removeEventListener("visibilitychange", on);
-  }, []);
-  return hidden;
-}
-
 /**
  * The agent's answers as they arrive: a stacked toast for each, a native notification when the tab
- * is in the background and the reviewer asked for them, and the unread count in the tab title.
+ * is in the background and the reviewer asked for them. The tab title is ReviewPage's.
  */
 export function Notices() {
-  const { state, events, unread } = useReview();
+  const { state, events } = useReview();
   const { notify } = usePage();
   const open = useOpen();
-  const hidden = useHidden();
   const [toasts, setToasts] = useState<readonly Shown[]>([]);
   const handled = useRef(0);
   const latest = useRef(state);
   latest.current = state;
-  const base = useRef(document.title);
 
   useEffect(() => {
     const fresh = events.slice(handled.current);
@@ -78,14 +65,6 @@ export function Notices() {
       }
     }
   }, [events, notify, open]);
-
-  useEffect(() => {
-    document.title =
-      hidden && unread.length > 0 ? `(${unread.length}) ${base.current}` : base.current;
-    return () => {
-      document.title = base.current;
-    };
-  }, [hidden, unread.length]);
 
   const dismiss = useCallback(
     (key: string) => setToasts((before) => before.filter((t) => t.key !== key)),
@@ -139,35 +118,6 @@ export function UnreadMenu() {
             </span>
           </DropdownMenuItem>
         ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-/** The header's ⋯: where the reviewer opts into native notifications. */
-export function PageOptions() {
-  const { notify, setNotify } = usePage();
-  const blocked = !("Notification" in window) || Notification.permission === "denied";
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label="Page options">
-          <EllipsisIcon />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuCheckboxItem
-          checked={notify}
-          disabled={blocked}
-          onCheckedChange={(on) => void setNotify(on)}
-        >
-          Notify me when the agent replies
-        </DropdownMenuCheckboxItem>
-        {blocked ? (
-          <p className="px-2 pb-1.5 text-muted-foreground text-xs">
-            Notifications are blocked in this browser.
-          </p>
-        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

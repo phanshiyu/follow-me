@@ -1,3 +1,4 @@
+import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useCallback, useRef } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ import { flash } from "../lib/jump.ts";
 import { useCoverage, usePage } from "../page.tsx";
 import { useCoverageData, useDerived, useReview } from "../store.tsx";
 import { type Measurable, useGoTo } from "./Definition.tsx";
+import { Tip } from "./Gate.tsx";
 
 export const TONE: Readonly<Record<MarkKind, string>> = {
   covered: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
@@ -36,7 +38,7 @@ const BAR: Readonly<Record<MarkKind, string>> = {
   uncovered: "bg-[var(--cov-uncovered)]",
 };
 
-/** "2 of 3 new lines covered" after a commit's title, red while any added line was not run. */
+/** "2 of 3 new lines covered" after a commit's title, coloured by how much of it ran. */
 export function CommitCoverage({ commit }: { commit: number }) {
   const tally = useCoverage()?.commits[commit];
   if (tally === undefined || tally.total === 0) return null;
@@ -48,8 +50,16 @@ export function CommitCoverage({ commit }: { commit: number }) {
         TONE[tone],
       )}
     >
-      {tally.run} of {tally.total} new lines covered
-      <span aria-hidden className="h-1 w-10 overflow-hidden rounded-full bg-foreground/10">
+      <span className="max-sm:hidden">
+        {tally.run} of {tally.total} new lines covered
+      </span>
+      <span className="sm:hidden" title={`${tally.run} of ${tally.total} new lines covered`}>
+        {tally.run}/{tally.total}
+      </span>
+      <span
+        aria-hidden
+        className="h-1 w-10 max-sm:w-6 overflow-hidden rounded-full bg-foreground/10"
+      >
         <span className={cn("block h-full", BAR[tone])} style={{ width: `${percentOf(tally)}%` }} />
       </span>
     </span>
@@ -67,22 +77,36 @@ export function FileCoverage({ tally }: { tally: Tally | undefined }) {
 }
 
 /**
- * "Changed lines covered 84%" in the page header, over every commit's added lines; "Covered 84%"
- * below 1280px, where the header also holds the commit picker.
+ * "Tests ran 84% of changed lines · 13 not run" in the page header, over every commit's added
+ * lines; "Tests ran 84%" below 1280px, where the header also holds the commit picker. "13 not run"
+ * steps to the next of them, as x does.
  */
 export function BranchCoverage() {
   const coverage = useCoverage();
+  const step = useUncoveredSteps();
   if (coverage === null || coverage.branch.total === 0) return null;
+  const { branch } = coverage;
+  const missed = branch.total - branch.run;
   return (
-    <span
-      className={cn(
-        "hidden shrink-0 rounded-full px-2 py-0.5 text-xs tabular-nums lg:inline",
-        TONE[toneOf(coverage.branch)],
+    <span className="hidden shrink-0 items-center gap-1.5 text-xs lg:flex">
+      <span
+        className={cn("rounded-full px-2 py-0.5 tabular-nums", TONE[toneOf(branch)])}
+        title={`${branch.run} of ${branch.total} added lines the tests can run`}
+      >
+        <span className="xl:hidden">Tests ran {percentOf(branch)}%</span>
+        <span className="hidden xl:inline">Tests ran {percentOf(branch)}% of changed lines</span>
+      </span>
+      {missed === 0 ? null : (
+        <Tip tip="Go to the next line the tests didn't run (x)">
+          <button
+            type="button"
+            onClick={() => step(1)}
+            className="hidden rounded-sm text-muted-foreground tabular-nums underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] xl:inline"
+          >
+            {missed} not run
+          </button>
+        </Tip>
       )}
-      title={`${coverage.branch.run} of ${coverage.branch.total} added lines the tests can run`}
-    >
-      <span className="xl:hidden">Covered {percentOf(coverage.branch)}%</span>
-      <span className="hidden xl:inline">Changed lines covered {percentOf(coverage.branch)}%</span>
     </span>
   );
 }
@@ -119,16 +143,19 @@ export function CoverageToggle() {
   const data = useCoverageData();
   const { coverageOn, setCoverageOn } = usePage();
   if (data === null) return null;
+  const label = coverageOn ? "Hide coverage" : "Show coverage";
   return (
-    <Button
-      variant={coverageOn ? "secondary" : "ghost"}
-      size="sm"
-      aria-pressed={coverageOn}
-      title="Show or hide coverage (g)"
-      onClick={() => setCoverageOn(!coverageOn)}
-    >
-      Coverage
-    </Button>
+    <Tip tip={`${label} (g)`}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        onClick={() => setCoverageOn(!coverageOn)}
+        className={cn(!coverageOn && "text-muted-foreground")}
+      >
+        {coverageOn ? <EyeIcon aria-hidden /> : <EyeOffIcon aria-hidden />}
+      </Button>
+    </Tip>
   );
 }
 
@@ -227,10 +254,13 @@ export function MarkDetails({
     return (
       <div className="space-y-2">
         {stale}
-        <p>
-          Not run by the suite at <code className="font-mono">{coverage.tip.slice(0, 7)}</code> (
-          {takenLabel(coverage.takenAt)})
-        </p>
+        <div>
+          <p>The tests didn't run this line</p>
+          <p className="text-muted-foreground text-xs">
+            Run at <code className="font-mono">{coverage.tip.slice(0, 7)}</code>,{" "}
+            {takenLabel(coverage.takenAt)}
+          </p>
+        </div>
         <Button size="sm" variant="outline" onClick={onFlag}>
           Flag as missing test
         </Button>
