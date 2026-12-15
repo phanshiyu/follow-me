@@ -634,8 +634,44 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-heading: var(--font-sans);
-  --font-sans: "Geist Variable", sans-serif;
+  --font-heading: var(--font-serif);
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Newsreader Variable", "Iowan Old Style", Georgia, serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Margin's eight sizes: 12 13 15 17 20 26 34 48. */
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.125rem;
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.25rem;
+  --text-entry: 0.9375rem;
+  --text-entry--line-height: 1.375rem;
+  --text-body: 1.0625rem;
+  --text-body--line-height: 1.75rem;
+  --text-lede: 1.25rem;
+  --text-lede--line-height: 1.75rem;
+  --text-chapter: 1.625rem;
+  --text-chapter--line-height: 2rem;
+  --text-title: 2.125rem;
+  --text-title--line-height: 2.5rem;
+  --text-folio: 3rem;
+  --text-folio--line-height: 3rem;
+  /* Margin's inks, by role. */
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-hairline: var(--hairline);
+  --color-rule: var(--rule);
+  --color-ochre: var(--ochre);
+  --color-ochre-ink: var(--ochre-ink);
+  --color-violet-ink: var(--violet-ink);
+  --color-violet-wash: var(--violet-wash);
+  --color-vermilion: var(--vermilion);
+  --color-amber-ink: var(--amber-ink);
+  --color-add: var(--add);
+  --color-del: var(--del);
+  --color-code-paper: var(--code-paper);
+  --color-note: var(--note);
+  --color-sheet: var(--sheet);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -667,82 +703,103 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 6px;
+  --radius-3xl: 6px;
+  --radius-4xl: 6px;
+  --shadow-sheet: var(--sheet-shadow);
 }
 
+/*
+ * Margin: the branch as a manuscript. Warm paper and ink, ochre for structure, violet ink for the
+ * agent, vermilion and amber for what needs a decision, emerald and rose for what was added and
+ * taken out. "Paper" by day, "night reading" by night; every text pair meets WCAG 2.2 AA.
+ */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --paper: oklch(0.985 0.008 85);
+  --ink: oklch(0.24 0.02 60);
+  --ink-muted: oklch(0.48 0.02 60);
+  --hairline: oklch(0.88 0.015 80);
+  /* A rule that must be seen, such as a control's edge: 3:1 on paper. */
+  --rule: oklch(0.66 0.02 70);
+  /* Ochre for big numerals and rules; ochre-ink where it sets small text. */
+  --ochre: oklch(0.62 0.12 70);
+  --ochre-ink: oklch(0.5 0.11 65);
+  --violet-ink: oklch(0.45 0.16 295);
+  --violet-wash: oklch(0.45 0.16 295 / 0.08);
+  --vermilion: oklch(0.53 0.19 33);
+  --amber-ink: oklch(0.52 0.12 70);
+  --add: oklch(0.5 0.12 158);
+  --del: oklch(0.52 0.17 18);
+  --code-paper: oklch(0.975 0.01 85);
+  --note: oklch(0.996 0.004 85);
+  --sheet: oklch(0.992 0.006 85);
+  --sheet-shadow:
+    0 1px 0 oklch(0.4 0.03 60 / 0.05), 0 14px 36px -14px oklch(0.35 0.05 60 / 0.3),
+    0 2px 6px -2px oklch(0.35 0.05 60 / 0.1);
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--note);
+  --card-foreground: var(--ink);
+  --popover: var(--sheet);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--paper);
+  --secondary: oklch(0.955 0.012 82);
+  --secondary-foreground: var(--ink);
+  --muted: oklch(0.955 0.012 82);
+  --muted-foreground: var(--ink-muted);
+  --accent: oklch(0.945 0.014 80);
+  --accent-foreground: var(--ink);
+  --destructive: var(--vermilion);
+  --border: var(--hairline);
+  --input: oklch(0.8 0.02 75);
+  --ring: var(--ochre);
+  --chart-1: var(--ochre);
+  --chart-2: var(--violet-ink);
+  --chart-3: var(--add);
+  --chart-4: var(--del);
+  --chart-5: var(--ink-muted);
+  --radius: 4px;
+  --sidebar: var(--paper);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--ink);
+  --sidebar-primary-foreground: var(--paper);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--hairline);
+  --sidebar-ring: var(--ochre);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --paper: oklch(0.17 0.01 60);
+  --ink: oklch(0.92 0.015 85);
+  --ink-muted: oklch(0.68 0.015 80);
+  --hairline: oklch(0.3 0.01 60);
+  --rule: oklch(0.5 0.015 70);
+  --ochre: oklch(0.74 0.11 75);
+  --ochre-ink: oklch(0.76 0.11 75);
+  --violet-ink: oklch(0.75 0.12 295);
+  --violet-wash: oklch(0.75 0.12 295 / 0.1);
+  --vermilion: oklch(0.72 0.15 38);
+  --amber-ink: oklch(0.8 0.12 80);
+  --add: oklch(0.76 0.13 158);
+  --del: oklch(0.73 0.14 18);
+  --code-paper: oklch(0.2 0.01 60);
+  --note: oklch(0.215 0.012 60);
+  --sheet: oklch(0.225 0.012 60);
+
+  --secondary: oklch(0.24 0.012 60);
+  --muted: oklch(0.24 0.012 60);
+  --accent: oklch(0.26 0.012 60);
+  --input: oklch(0.42 0.012 60);
+  --sheet-shadow:
+    0 1px 0 oklch(1 0 0 / 0.04) inset, 0 16px 40px -12px oklch(0 0 0 / 0.6),
+    0 2px 8px -2px oklch(0 0 0 / 0.4);
 }
 
 /* === stream A: E06 focus, E07 gutter and diff tints === */
@@ -752,34 +809,31 @@
  * tint the gutter more than the code, so the eye finds the change from the numbers.
  */
 :root {
-  --focus: oklch(0.55 0.2 260);
-  --gutter-fg: oklch(0.5 0 0);
-  --gutter-bg: oklch(0.975 0 0);
-  --diff-add: oklch(0.696 0.17 162.48);
-  --diff-del: oklch(0.645 0.246 16.439);
-  --diff-add-code: color-mix(in oklch, var(--diff-add) 10%, transparent);
-  --diff-add-gutter: color-mix(in oklch, var(--diff-add) 18%, transparent);
-  --diff-del-code: color-mix(in oklch, var(--diff-del) 10%, transparent);
-  --diff-del-gutter: color-mix(in oklch, var(--diff-del) 18%, transparent);
+  /* A blue-black pen: the one focus colour, 3:1 or better on paper, notes and code. */
+  --focus: oklch(0.46 0.14 258);
+  --gutter-fg: oklch(0.5 0.018 65);
+  --gutter-bg: transparent;
+  --diff-add: var(--add);
+  --diff-del: var(--del);
+  /* A faint wash on a changed row; the lit rule at the gutter's edge carries the signal. */
+  --diff-add-code: color-mix(in oklch, var(--add) 6%, transparent);
+  --diff-add-gutter: color-mix(in oklch, var(--add) 6%, transparent);
+  --diff-del-code: color-mix(in oklch, var(--del) 6%, transparent);
+  --diff-del-gutter: color-mix(in oklch, var(--del) 6%, transparent);
 }
 .dark {
-  --focus: oklch(0.72 0.15 255);
-  --gutter-fg: oklch(0.7 0 0);
-  --gutter-bg: oklch(0.18 0 0);
-  --diff-add-code: color-mix(in oklch, var(--diff-add) 14%, transparent);
-  --diff-add-gutter: color-mix(in oklch, var(--diff-add) 22%, transparent);
-  --diff-del-code: color-mix(in oklch, var(--diff-del) 14%, transparent);
-  --diff-del-gutter: color-mix(in oklch, var(--diff-del) 22%, transparent);
+  --focus: oklch(0.76 0.11 255);
+  --gutter-fg: oklch(0.66 0.015 75);
+  --diff-add-code: color-mix(in oklch, var(--add) 8%, transparent);
+  --diff-add-gutter: color-mix(in oklch, var(--add) 8%, transparent);
+  --diff-del-code: color-mix(in oklch, var(--del) 8%, transparent);
+  --diff-del-gutter: color-mix(in oklch, var(--del) 8%, transparent);
 }
 
 /* === stream A: E25 === a file added or deleted whole reads as one change: a faint tint. */
 :root {
-  --diff-add-whole: color-mix(in oklch, var(--diff-add) 5%, transparent);
-  --diff-del-whole: color-mix(in oklch, var(--diff-del) 5%, transparent);
-}
-.dark {
-  --diff-add-whole: color-mix(in oklch, var(--diff-add) 8%, transparent);
-  --diff-del-whole: color-mix(in oklch, var(--diff-del) 8%, transparent);
+  --diff-add-whole: transparent;
+  --diff-del-whole: transparent;
 }
 
 /*
@@ -831,33 +885,54 @@
   }
   body {
     @apply bg-background text-foreground;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
   html {
     @apply font-sans;
   }
+  ::selection {
+    background: color-mix(in oklch, var(--ochre) 32%, transparent);
+  }
+}
+
+/* Small capitals for the serif's labels: "The story", "Contents", a byline. */
+@utility smallcaps {
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+}
+
+/* A small label in capitals, for sans and mono: "FEAT · LIMIT", "LINES 36–46". */
+@utility caps {
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
 }
 
 /* Syntax tones, the few groups highlight.ts maps Prism's tokens to. */
+/* Syntax in printer's inks: AA on code paper and on a changed row's wash. */
 :root {
-  --tok-comment: #5b6472;
-  --tok-keyword: #a8227e;
-  --tok-string: #8a4b08;
-  --tok-number: #00687d;
-  --tok-function: #1a4fc4;
-  --tok-type: #6b3fc0;
-  --tok-property: #3b5f8f;
-  --tok-tag: #b0261e;
+  --tok-comment: oklch(0.5 0.02 65);
+  --tok-keyword: oklch(0.45 0.13 345);
+  --tok-string: oklch(0.45 0.09 85);
+  --tok-number: oklch(0.47 0.08 205);
+  --tok-function: oklch(0.43 0.12 262);
+  --tok-type: oklch(0.45 0.12 300);
+  --tok-property: oklch(0.45 0.06 240);
+  --tok-tag: oklch(0.48 0.15 30);
 }
 
 .dark {
-  --tok-comment: #adb5c3;
-  --tok-keyword: #ff8fd6;
-  --tok-string: #f0c674;
-  --tok-number: #5fd8ee;
-  --tok-function: #8fb4ff;
-  --tok-type: #c3a6ff;
-  --tok-property: #9db7d8;
-  --tok-tag: #ff9a8f;
+  --tok-comment: oklch(0.7 0.02 75);
+  --tok-keyword: oklch(0.8 0.1 345);
+  --tok-string: oklch(0.84 0.09 88);
+  --tok-number: oklch(0.82 0.08 200);
+  --tok-function: oklch(0.8 0.09 258);
+  --tok-type: oklch(0.82 0.08 300);
+  --tok-property: oklch(0.8 0.05 235);
+  --tok-tag: oklch(0.8 0.11 35);
 }
 
 .tok-comment {
@@ -1060,14 +1135,14 @@
  * only the upper half, not covered is a dashed bar. Every hue keeps 3:1 against its gutter.
  */
 :root {
-  --cov-covered: #059669;
-  --cov-partly: #d97706;
-  --cov-uncovered: #e11d48;
+  --cov-covered: oklch(0.55 0.12 158);
+  --cov-partly: oklch(0.6 0.13 70);
+  --cov-uncovered: oklch(0.56 0.19 25);
 }
 .dark {
-  --cov-covered: #10b981;
-  --cov-partly: #f59e0b;
-  --cov-uncovered: #f43f5e;
+  --cov-covered: oklch(0.72 0.13 158);
+  --cov-partly: oklch(0.76 0.12 75);
+  --cov-uncovered: oklch(0.7 0.16 25);
 }
 .cov-bar {
   position: absolute;
@@ -1152,22 +1227,22 @@
  * through; the first row of each ref has its number in the gutter, where the hover + sits.
  */
 :root {
-  --ref-violet: #7c3aed;
-  --ref-tint: #f2ecff;
-  --ref-strong: #e2d4ff;
-  --ref-faint: #f8f6fd;
-  --ref-chip: #faf7ff;
-  --ref-chip-border: #d9ccfb;
-  --ref-ink: #3b1d8f;
+  --ref-violet: var(--violet-ink);
+  --ref-tint: oklch(0.45 0.16 295 / 0.09);
+  --ref-strong: oklch(0.45 0.16 295 / 0.17);
+  --ref-faint: oklch(0.45 0.16 295 / 0.04);
+  --ref-chip: transparent;
+  --ref-chip-border: oklch(0.45 0.16 295 / 0.35);
+  --ref-ink: oklch(0.38 0.14 295);
+  /* What sits on a violet disc. */
+  --on-violet: var(--paper);
 }
 .dark {
-  --ref-violet: #a78bfa;
-  --ref-tint: rgb(124 58 237 / 0.16);
-  --ref-strong: rgb(124 58 237 / 0.34);
-  --ref-faint: rgb(124 58 237 / 0.07);
-  --ref-chip: rgb(124 58 237 / 0.12);
-  --ref-chip-border: rgb(167 139 250 / 0.45);
-  --ref-ink: #ddd6fe;
+  --ref-tint: oklch(0.75 0.12 295 / 0.13);
+  --ref-strong: oklch(0.75 0.12 295 / 0.24);
+  --ref-faint: oklch(0.75 0.12 295 / 0.06);
+  --ref-chip-border: oklch(0.75 0.12 295 / 0.4);
+  --ref-ink: oklch(0.85 0.08 295);
 }
 [data-ref-tint="light"] {
   background-color: var(--ref-tint);
@@ -1201,7 +1276,7 @@
   place-items: center;
   border-radius: 9999px;
   background: var(--ref-violet);
-  color: #fff;
+  color: var(--on-violet);
   font: 600 10px / 1 var(--font-sans, system-ui, sans-serif);
 }
 .ref-chip {
