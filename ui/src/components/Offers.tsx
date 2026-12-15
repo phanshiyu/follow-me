@@ -10,10 +10,7 @@ import { Card, Text, ThreadCard, TurnHead, WaitingLine } from "./Thread.tsx";
 /** Where the agent's diagram will land, at the width it will take; the card says it is waiting. */
 function Placeholder() {
   return (
-    <div
-      aria-hidden
-      className="mt-2 h-40 rounded-lg border bg-muted/60 motion-safe:animate-pulse"
-    />
+    <div aria-hidden className="mt-2 h-40 rounded-[4px] bg-code-paper motion-safe:animate-pulse" />
   );
 }
 
@@ -27,14 +24,14 @@ function Chip({
   onDismiss: () => void;
 }) {
   return (
-    <div className="flex max-w-[760px] items-center gap-1 rounded-md border border-dashed py-0.5 pr-0.5 pl-2 text-muted-foreground text-sm">
+    <div className="flex max-w-[680px] items-center gap-1 border-border border-y border-dashed py-0.5 pr-0.5 text-muted-foreground">
       <button
         type="button"
         title="Ask the agent to draw it"
         onClick={onAccept}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded py-0.5 text-left outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-sm py-0.5 text-left font-serif text-[15px] italic outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
       >
-        <WorkflowIcon aria-hidden className="size-4 shrink-0" />
+        <WorkflowIcon aria-hidden className="size-4 shrink-0 text-violet-ink" />
         <span className="truncate">{chipText(offer.label)}</span>
       </button>
       <Button

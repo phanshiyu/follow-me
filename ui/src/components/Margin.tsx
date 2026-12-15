@@ -244,7 +244,7 @@ export class MarginEngine {
       const x = `${Math.round(left - n.parentLeft)}px`;
       if (n.note.style.top !== css) n.note.style.top = css;
       if (n.note.style.left !== x) n.note.style.left = x;
-      n.note.dataset["placed"] = "";
+      if (n.note.dataset["placed"] === undefined) n.note.dataset["placed"] = "";
       this.drawLeader(n.entry, text, left, n.row + shiftAt(n.row) + ROW_MID, top + ROW_MID);
     });
   }

@@ -55,7 +55,7 @@ import { ConcernCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { type BoxAction, CommentBox } from "./CommentBox.tsx";
 import { MarkDetails } from "./Coverage.tsx";
-import { MarginNote } from "./Margin.tsx";
+import { MarginNote, useInMargin } from "./Margin.tsx";
 import { ThreadCard } from "./Thread.tsx";
 
 /** A row's code: its syntax spans, and what changed against its paired row marked on top. */
@@ -181,8 +181,17 @@ function useKept(
  */
 function PickBar({ onBox }: { onBox: (kind: BoxKind) => void }) {
   const hold = (event: MouseEvent) => event.preventDefault();
+  // In the margin it is a slip beside the pick; inline, a strip under it where the code starts.
+  const margin = useInMargin();
   return (
-    <div className="flex h-7 items-center gap-1.5 bg-sky-500/5 pl-[var(--code-x)] font-sans shadow-[inset_3px_0_0] shadow-sky-500">
+    <div
+      className={cn(
+        "flex h-8 items-center gap-2 font-sans",
+        margin
+          ? "w-fit rounded-[4px] border border-border bg-card px-2 shadow-sheet"
+          : "bg-[var(--pick-wash)] pl-[var(--code-x)] shadow-[inset_2px_0_0_var(--ochre)]",
+      )}
+    >
       <Button
         size="xs"
         title="Ask about these lines (a)"
@@ -200,8 +209,9 @@ function PickBar({ onBox }: { onBox: (kind: BoxKind) => void }) {
       >
         Flag
       </Button>
-      <span aria-hidden className="ml-1 hidden text-muted-foreground text-xs sm:inline">
-        or press <kbd className="font-mono">a</kbd> · <kbd className="font-mono">f</kbd>
+      <span aria-hidden className="caps ml-1 hidden pr-1 text-muted-foreground sm:inline">
+        or press <kbd className="font-mono normal-case">a</kbd> ·{" "}
+        <kbd className="font-mono normal-case">f</kbd>
       </span>
     </div>
   );
@@ -721,7 +731,7 @@ export function Hunk({
       {offer === null ? null : (
         <Button
           size="xs"
-          className="absolute z-20 font-sans shadow-md"
+          className="absolute z-20 font-sans shadow-sheet"
           style={{ top: offer.top, left: offer.left }}
           // Keeps the selection, so the text stays copyable until the pick replaces it.
           onMouseDown={(event) => event.preventDefault()}

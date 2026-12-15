@@ -414,7 +414,7 @@ function Readout({ text }: { text: string | null }) {
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-full bg-foreground px-3 py-1 text-background text-sm tabular-nums shadow-lg motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1"
+      className="smallcaps pointer-events-none fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-[4px] border border-border bg-popover px-3.5 py-1.5 font-serif text-[15px] text-foreground shadow-sheet oldstyle-nums motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1.5"
     >
       {text}
     </div>
@@ -453,21 +453,24 @@ function FirstRunHint() {
   return (
     <aside
       aria-label="Getting started"
-      className="mb-6 flex items-center gap-3 rounded-lg border border-dashed px-3 py-2 text-muted-foreground text-sm"
+      className="mb-10 flex max-w-[880px] items-center gap-3 border-border border-y py-2.5 font-serif text-[15px] text-muted-foreground italic"
     >
-      <LightbulbIcon aria-hidden className="size-4 shrink-0" />
+      <LightbulbIcon aria-hidden className="size-4 shrink-0 text-ochre" />
       <p className="min-w-0 flex-1">
         Click a line number or select code to ask or flag.{" "}
         {singleKeys ? (
           <>
-            Press <kbd className="rounded border bg-muted px-1 font-mono text-xs">?</kbd> for every
-            key.
+            Press{" "}
+            <kbd className="rounded-sm border border-border px-1 font-mono text-xs not-italic">
+              ?
+            </kbd>{" "}
+            for every key.
           </>
         ) : (
           "Every key is listed in the ⋯ menu."
         )}
       </p>
-      <Button variant="ghost" size="xs" onClick={saveHintSeen}>
+      <Button variant="text" size="xs" className="not-italic font-sans" onClick={saveHintSeen}>
         Hide tip
       </Button>
     </aside>
@@ -480,7 +483,7 @@ function SkipLink() {
     <button
       type="button"
       onClick={() => scrollToCommit(0)}
-      className="fixed top-2 left-2 z-50 -translate-y-16 rounded-md border bg-background px-3 py-2 font-medium text-sm shadow-lg outline-none focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
+      className="fixed top-2 left-2 z-50 -translate-y-16 rounded-[4px] border border-border bg-popover px-3 py-2 font-medium text-sm shadow-sheet outline-none focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
     >
       Skip to the first commit
     </button>

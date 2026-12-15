@@ -229,6 +229,29 @@ every line's look is a pure function of the position (`ui/playback.js`), so seek
 re-rendering never disagree. Speech uses the browser's `speechSynthesis`; muting keeps the timing
 without audio, and a timeout bounds engines that never report the end of an utterance.
 
+### The look: Margin
+
+The page reads as a manuscript (`ui/src/index.css` holds every token). Warm paper and ink in a
+light and a night palette, Newsreader for titles, commit messages and the agent's words, Geist for
+the controls and the reviewer's words, Geist Mono for code. Ochre marks structure (numerals, where
+the reader is), violet ink the agent, vermilion and amber what needs a decision, emerald and rose
+the diff. A commit is a chapter with its number hanging in the left gutter and a sticky running
+head; a hunk is captioned code on a tinted paper with a lit rule at the gutter's edge, word marks
+set as a proofreader's (highlighter under added words, a pen stroke through removed ones), and a
+bracket in the gutter over the rows a concern or thread names. The header carries the branch's
+spine, one segment per commit.
+
+On a wide page (1280px with the index open, 1100px without) each commit is a text column and a
+margin, and every note (threads, concerns, carried threads, answers, narration, the comment box)
+sits in the margin level with its row (`components/Margin.tsx`, `lib/margin.ts`). Notes stay in the
+DOM right after their row, so reading order and the rows' listbox are unchanged; an engine per
+commit measures rows and notes in one read pass and positions the notes in one write pass, on
+resize, font loads and notes coming or going. Notes stack in reading order 8px apart and may run on
+beside the next hunk; a block only grows when a later note would be pushed off its row, and the
+last block grows so no note leaves the commit. A hairline leader joins each note to its row, and
+hovering or focusing either lights both. Below the breakpoint notes fall back inline under their
+rows.
+
 ## Definitions
 
 `GET /s/<id>/api/definition?name=&from=` answers `{ candidates }`, where `Candidate` is in

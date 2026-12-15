@@ -68,7 +68,7 @@ export function TitleText({
       <span
         aria-hidden
         className={cn(
-          "mr-2 inline-block rounded bg-muted px-1.5 py-px align-[1px] font-medium font-mono text-[11px] text-muted-foreground leading-4",
+          "caps mr-2 inline-block align-[1px] font-mono text-muted-foreground",
           !roomy && "max-sm:hidden",
         )}
       >
@@ -490,7 +490,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
                         ) : (
                           <div
                             key={ref.unit}
-                            className="rounded-lg border bg-card px-3 py-2 text-muted-foreground text-sm"
+                            className="caps border-border border-t py-2.5 text-muted-foreground"
                           >
                             {describeUnit(unit)}
                           </div>

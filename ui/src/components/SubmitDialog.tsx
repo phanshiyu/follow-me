@@ -173,7 +173,7 @@ export function SubmitDialog({
             onGo={openThreads === 0 ? null : () => go(firstOpenThread)}
           />
           <Figure
-            label="Unviewed"
+            label="Unread"
             value={`${unviewed} of ${marks.length}`}
             onGo={firstUnviewed === null ? null : () => go(() => scrollToCommit(firstUnviewed))}
           />
