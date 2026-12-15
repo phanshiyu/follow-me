@@ -262,7 +262,7 @@ export function Hunk({
               <button
                 key={`fold-${row.lines[0]}`}
                 type="button"
-                className="block w-full bg-muted/40 px-3 py-0.5 text-left font-sans text-muted-foreground text-xs hover:bg-muted hover:text-foreground"
+                className="block w-full bg-muted/40 px-3 py-0.5 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
                 onClick={() => scrollToCommit(row.commit)}
               >
                 ⋯ {folded(row.lines.length, row.commit)}
@@ -276,6 +276,14 @@ export function Hunk({
           const picked = range?.has(row.line) ?? pick?.lines.includes(row.line) ?? false;
           const what = op === "+" ? "Added" : op === "-" ? "Removed" : "Context";
           const mark = covered?.get(row.line);
+          // The gutter carries a stronger tint than the code, and gives way to the pick's.
+          const gutter = picked
+            ? null
+            : op === "+"
+              ? "bg-[var(--diff-add-gutter)]"
+              : op === "-"
+                ? "bg-[var(--diff-del-gutter)]"
+                : "bg-[var(--gutter-bg)]";
           return (
             <div key={row.line}>
               <div
@@ -293,9 +301,9 @@ export function Hunk({
                 }}
                 onMouseEnter={() => setDrag((d) => (d === null ? d : { ...d, to: row.line }))}
                 className={cn(
-                  "group relative flex outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                  op === "+" && "bg-emerald-500/10",
-                  op === "-" && "bg-rose-500/10",
+                  "group relative flex outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
+                  op === "+" && "bg-[var(--diff-add-code)]",
+                  op === "-" && "bg-[var(--diff-del-code)]",
                   marked.has(row.line) && "shadow-[inset_3px_0_0] shadow-amber-500/70",
                   picked && "bg-sky-500/20 shadow-[inset_3px_0_0] shadow-sky-500",
                 )}
@@ -304,7 +312,7 @@ export function Hunk({
                   <span
                     data-coverage={mark?.kind}
                     data-stale={mark?.stale || undefined}
-                    className="relative w-2 shrink-0 select-none"
+                    className={cn("relative w-2 shrink-0 select-none", gutter)}
                   >
                     {mark === undefined ? null : (
                       <button
@@ -321,7 +329,10 @@ export function Hunk({
                 )}
                 <span
                   data-gutter
-                  className="flex shrink-0 cursor-pointer select-none text-muted-foreground/70"
+                  className={cn(
+                    "flex shrink-0 cursor-pointer select-none text-[var(--gutter-fg)]",
+                    gutter,
+                  )}
                 >
                   <span className="flex w-6 items-center justify-center">
                     <span

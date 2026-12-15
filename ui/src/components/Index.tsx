@@ -181,7 +181,7 @@ function IndexPanel() {
                       aria-label={describeEntry(commit, mine)}
                       onClick={() => scrollToCommit(commit.index)}
                       className={cn(
-                        "flex w-full items-start gap-2 py-1 pr-2 pl-3 text-left text-[13px] leading-5 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                        "flex w-full items-start gap-2 py-1 pr-2 pl-3 text-left text-[13px] leading-5 outline-none hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
                         here &&
                           "bg-sky-500/10 font-semibold shadow-[inset_3px_0_0] shadow-sky-500 hover:bg-sky-500/15",
                       )}
@@ -280,7 +280,7 @@ function IndexRail() {
                           aria-label={name}
                           onClick={() => scrollToCommit(commit.index)}
                           className={cn(
-                            "relative flex h-7 w-full items-center justify-center text-muted-foreground text-xs tabular-nums outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                            "relative flex h-7 w-full items-center justify-center text-muted-foreground text-xs tabular-nums outline-none hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
                             mine?.viewed && "text-emerald-700 dark:text-emerald-400",
                             here &&
                               "bg-sky-500/10 font-semibold text-foreground shadow-[inset_3px_0_0] shadow-sky-500",

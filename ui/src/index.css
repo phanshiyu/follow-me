@@ -745,6 +745,33 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* === stream A: E06 focus, E07 gutter and diff tints === */
+/*
+ * --focus is the one keyboard-focus colour: a 2px outline, 3:1 or better on every surface. The
+ * gutter has its own ink and paper so line numbers pass AA on plain and tinted rows. Changed rows
+ * tint the gutter more than the code, so the eye finds the change from the numbers.
+ */
+:root {
+  --focus: oklch(0.55 0.2 260);
+  --gutter-fg: oklch(0.5 0 0);
+  --gutter-bg: oklch(0.975 0 0);
+  --diff-add: oklch(0.696 0.17 162.48);
+  --diff-del: oklch(0.645 0.246 16.439);
+  --diff-add-code: color-mix(in oklch, var(--diff-add) 10%, transparent);
+  --diff-add-gutter: color-mix(in oklch, var(--diff-add) 18%, transparent);
+  --diff-del-code: color-mix(in oklch, var(--diff-del) 10%, transparent);
+  --diff-del-gutter: color-mix(in oklch, var(--diff-del) 18%, transparent);
+}
+.dark {
+  --focus: oklch(0.72 0.15 255);
+  --gutter-fg: oklch(0.7 0 0);
+  --gutter-bg: oklch(0.18 0 0);
+  --diff-add-code: color-mix(in oklch, var(--diff-add) 14%, transparent);
+  --diff-add-gutter: color-mix(in oklch, var(--diff-add) 22%, transparent);
+  --diff-del-code: color-mix(in oklch, var(--diff-del) 14%, transparent);
+  --diff-del-gutter: color-mix(in oklch, var(--diff-del) 22%, transparent);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -1009,6 +1036,11 @@
 }
 [data-ref-tint="faint"] {
   background-color: var(--ref-faint);
+}
+/* === stream A: E07 === the gutter's own paper gives way to a tint painted on the whole row. */
+[data-ref-tint] [data-gutter],
+[data-ref-tint] [data-coverage] {
+  background-color: transparent;
 }
 [data-ref-tint] [data-gutter] > span:first-child {
   box-shadow: inset -2px 0 0 var(--ref-violet);

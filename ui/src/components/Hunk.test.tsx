@@ -81,3 +81,30 @@ test("the keyboard picks rows: Space, Shift+Down to extend, f to flag, Escape to
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
 });
+
+test("keyboard focus draws a 2px outline in the focus colour on rows and buttons", async () => {
+  await renderReview(aState());
+  const start = row(/^Context 3/).element();
+  if (!(start instanceof HTMLElement)) throw new Error("a row is an element");
+  start.focus();
+  // Focus moved by the keyboard, so :focus-visible matches.
+  await userEvent.keyboard("{ArrowDown}");
+  const focused = row(/^Added 4/).element();
+  await expect.element(row(/^Added 4/)).toHaveFocus();
+  const style = getComputedStyle(focused);
+  expect(style.outlineStyle).toBe("solid");
+  expect(style.outlineWidth).toBe("2px");
+  expect(style.outlineOffset).toBe("-2px");
+  const focus = getComputedStyle(document.documentElement).getPropertyValue("--focus").trim();
+  expect(focus).toBe("oklch(0.55 0.2 260)");
+});
+
+test("line numbers use the gutter ink, which passes AA on the changed rows' tint", async () => {
+  await renderReview(aState());
+  const gutter = row(/^Added 4/)
+    .element()
+    .querySelector<HTMLElement>("[data-gutter]");
+  if (gutter === null) throw new Error("a row has a gutter");
+  expect(gutter.className).toContain("text-[var(--gutter-fg)]");
+  expect(gutter.className).toContain("bg-[var(--diff-add-gutter)]");
+});

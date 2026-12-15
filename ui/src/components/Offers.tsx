@@ -32,7 +32,7 @@ function Chip({
         type="button"
         title="Ask the agent to draw it"
         onClick={onAccept}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded py-0.5 text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded py-0.5 text-left outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
       >
         <WorkflowIcon aria-hidden className="size-4 shrink-0" />
         <span className="truncate">{chipText(offer.label)}</span>
