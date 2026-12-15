@@ -311,3 +311,29 @@ test("while the tab is hidden and the agent has said something new, the icon car
   await expect.poll(() => link.getAttribute("href")).toBe("/favicon.svg");
   link.remove();
 });
+
+test("the header says whether the agent is listening, once the server says", async () => {
+  const { server } = await renderReview(aState());
+  const banner = page.getByRole("banner");
+  await expect.element(banner.getByText("Agent listening")).not.toBeInTheDocument();
+  server.presence(true);
+  await expect.element(banner.getByText("Agent listening")).toBeInTheDocument();
+  server.presence(false);
+  await expect.element(banner.getByText("Agent away")).toBeInTheDocument();
+});
+
+test("once the review ends, a thread's Reply and Resolve say why they do nothing", async () => {
+  const { server } = await renderReview(aState({ comments: [aComment({ replies: [aReply()] })] }));
+  const reply = page
+    .getByRole("article", { name: "Question thread" })
+    .getByRole("button", { name: "Reply" });
+  await expect.element(reply).not.toHaveAttribute("aria-disabled");
+  server.push({ type: "ended", review: "/tmp/v1.json" });
+  await expect.element(reply).toHaveAttribute("aria-disabled", "true");
+  await reply.click({ force: true });
+  await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+  const resolve = page
+    .getByRole("article", { name: "Question thread" })
+    .getByRole("button", { name: "Resolve" });
+  await expect.element(resolve).toHaveAttribute("aria-disabled", "true");
+});

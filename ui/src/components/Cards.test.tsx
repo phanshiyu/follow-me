@@ -55,6 +55,7 @@ test("a concern marks its lines with the amber bar, names them, and tints them w
   await expect.poll(() => line.element().hasAttribute("data-concern-tint")).toBe(false);
   await userEvent.hover(card);
   await expect.poll(() => line.element().hasAttribute("data-concern-tint")).toBe(true);
-  await userEvent.unhover(card);
+  // Unhover parks the pointer at the page's middle, which a long page can put on the card itself.
+  await userEvent.hover(page.getByRole("banner"));
   await expect.poll(() => line.element().hasAttribute("data-concern-tint")).toBe(false);
 });

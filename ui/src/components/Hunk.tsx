@@ -497,7 +497,7 @@ export function Hunk({
                   type="button"
                   data-gap={row.edge ?? "middle"}
                   aria-label={opens < count ? `Show ${opens} of ${label}` : `Show ${label}`}
-                  className="flex w-full items-center gap-2 bg-muted/40 py-0.5 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+                  className="flex h-5 w-full items-center gap-2 bg-muted/40 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
                   onClick={() => openRows(opening(row))}
                 >
                   <span className="flex w-[calc(var(--code-x)-20px)] shrink-0 justify-end">
@@ -518,7 +518,7 @@ export function Hunk({
                   type="button"
                   tabIndex={-1}
                   title={`Go to commit ${row.commit + 1}`}
-                  className="flex w-full items-center gap-2 bg-muted/40 py-0.5 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground"
+                  className="flex h-5 w-full items-center gap-2 bg-muted/40 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground"
                   onClick={() => scrollToCommit(row.commit)}
                 >
                   <span className="flex w-[calc(var(--code-x)-20px)] shrink-0 justify-end">
@@ -685,7 +685,7 @@ export function Hunk({
           {unshown > 0 ? (
             <button
               type="button"
-              className="flex w-full items-center gap-2 border-t bg-muted/40 py-1.5 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+              className="flex w-full items-center h-7 gap-2 border-t bg-muted/40 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
               onClick={() => setLimit(cap + MORE_ROWS)}
             >
               <span className="flex w-[calc(var(--code-x)-20px)] shrink-0 justify-end">
