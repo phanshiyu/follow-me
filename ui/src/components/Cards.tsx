@@ -1,3 +1,4 @@
+import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,8 +59,13 @@ export function ConcernCard({
       <div className="mb-1 flex items-center gap-2 text-muted-foreground text-xs">
         <span className="font-medium text-foreground">Agent flagged</span>
         <DropdownMenu>
-          <DropdownMenuTrigger aria-label={`Severity ${severity}`} className="rounded-full">
-            <SeverityChip severity={severity} />
+          <DropdownMenuTrigger
+            aria-label={`Severity ${severity}`}
+            className="rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus,var(--ring))]"
+          >
+            <SeverityChip severity={severity} className="flex h-6 items-center gap-1 px-2.5">
+              <ChevronDownIcon aria-hidden className="size-3 opacity-70" />
+            </SeverityChip>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-32">
             {SEVERITIES.map((level) => (
@@ -157,6 +163,7 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
           kinds={false}
           label="Ask again"
           placeholder="What is still unclear?"
+          draftKey={`again|${card.id}`}
           onCancel={() => setAsking(false)}
           actions={() => [
             {

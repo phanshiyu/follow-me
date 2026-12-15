@@ -148,6 +148,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
                 box.anchor === "message" ? "Comment on the message" : "Where should this commit go?"
               }
               onCancel={() => setBox(null)}
+              draftKey={`${box.anchor}|${commit.index}`}
               actions={boxActions(post(box.anchor))}
             />
           )}

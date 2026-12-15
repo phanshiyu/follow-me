@@ -246,7 +246,7 @@ function Body({
   own: number | null;
 }) {
   if (text.trim() === "") return null;
-  if (author !== "agent") return <Text>{text}</Text>;
+  if (author !== "agent") return <Markdown text={text} />;
   if (refs === undefined || refs.length === 0) return <Markdown text={text} />;
   return <RefBody id={id} text={text} refs={refs} own={own} />;
 }
@@ -383,6 +383,7 @@ export function ThreadCard({
           kinds={false}
           label="Reply"
           placeholder="Reply to the agent"
+          draftKey={`reply|${comment.id}`}
           onCancel={() => setReplying(false)}
           actions={() => [
             { label: "Reply", primary: true, run: (d) => run(() => api.reply(comment.id, d.body)) },

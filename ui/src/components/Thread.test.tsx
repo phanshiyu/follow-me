@@ -135,3 +135,10 @@ test("a flag waits for nothing until the reviewer replies to the agent", async (
   await expect.element(card.getByText("Waiting for the agent")).toBeVisible();
   await expect.element(card.getByText("· it's listening")).toBeVisible();
 });
+
+test("the reviewer's words render as markdown, like the agent's", async () => {
+  await renderReview(aState({ comments: [aComment({ body: "Keep `take()` **pure**." })] }));
+  await expect.element(thread().getByText("pure", { exact: true })).toBeVisible();
+  expect(thread().element().querySelector("strong")?.textContent).toBe("pure");
+  expect(thread().element().querySelector("code")?.textContent).toBe("take()");
+});
