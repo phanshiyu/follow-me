@@ -49,6 +49,9 @@ type Entry = {
 
 const SVG = "http://www.w3.org/2000/svg";
 
+/** How long a layout waits for a frame before it runs without one. */
+const BACKUP_MS = 100;
+
 /** Pads that change this many passes running are taken to be feeding back on themselves. */
 const MAX_PAD_PASSES = 4;
 
@@ -65,6 +68,7 @@ export class MarginEngine {
   private readonly pads = new Map<HTMLElement, number>();
   private readonly observer: ResizeObserver;
   private frame = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined = undefined;
   private padPasses = 0;
   private queued = false;
   private lit: HTMLElement | null = null;
@@ -117,17 +121,25 @@ export class MarginEngine {
     });
   }
 
-  /** Lays out on the next frame: for sizes that changed, batched into one pass. */
+  /**
+   * Lays out on the next frame: for sizes that changed, batched into one pass. A timer backs the
+   * frame up, since a page in a background tab gets no frames and would come back unlaid.
+   */
   readonly later = (): void => {
     if (this.frame !== 0) return;
-    this.frame = requestAnimationFrame(() => {
+    const run = () => {
+      cancelAnimationFrame(this.frame);
+      clearTimeout(this.timer);
       this.frame = 0;
       this.layout();
-    });
+    };
+    this.frame = requestAnimationFrame(run);
+    this.timer = setTimeout(run, BACKUP_MS);
   };
 
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.timer);
     this.observer.disconnect();
     this.container.removeEventListener("pointerover", this.onOver);
     this.container.removeEventListener("pointerleave", this.onLeave);
