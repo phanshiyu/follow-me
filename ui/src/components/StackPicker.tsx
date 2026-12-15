@@ -12,6 +12,7 @@ import { titleOf } from "../lib/commit.ts";
 import { badgesOf } from "../lib/stack.ts";
 import { scrollToCommit, usePage } from "../page.tsx";
 import { usePlacements, useReview } from "../store.tsx";
+import { Tip } from "./Gate.tsx";
 
 /**
  * "Commit 3 of 8 · Guard add ▾" with Prev and Next; the menu lists every commit in full. Compact,
@@ -34,15 +35,17 @@ export function StackPicker({
   const here = state.commits[current];
   return (
     <div className="flex min-w-0 items-center gap-0.5">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Previous commit"
-        disabled={current === 0}
-        onClick={() => scrollToCommit(current - 1)}
-      >
-        <ChevronLeftIcon />
-      </Button>
+      <Tip tip="Previous commit (k)">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Previous commit"
+          disabled={current === 0}
+          onClick={() => scrollToCommit(current - 1)}
+        >
+          <ChevronLeftIcon />
+        </Button>
+      </Tip>
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
           <Button
@@ -115,15 +118,17 @@ export function StackPicker({
           })}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Next commit"
-        disabled={current >= total - 1}
-        onClick={() => scrollToCommit(current + 1)}
-      >
-        <ChevronRightIcon />
-      </Button>
+      <Tip tip="Next commit (j)">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Next commit"
+          disabled={current >= total - 1}
+          onClick={() => scrollToCommit(current + 1)}
+        >
+          <ChevronRightIcon />
+        </Button>
+      </Tip>
     </div>
   );
 }

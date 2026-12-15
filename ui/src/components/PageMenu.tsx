@@ -4,11 +4,15 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { percentOf } from "../lib/coverage.ts";
+import { saveSingleKeys, saveTheme, type Theme, useSingleKeys, useTheme } from "../lib/prefs.ts";
 import { usePage } from "../page.tsx";
 import { useCoverageData } from "../store.tsx";
 
@@ -35,9 +39,19 @@ function CoverageItems() {
   );
 }
 
+const THEMES: readonly (readonly [Theme, string])[] = [
+  ["system", "System"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+];
+
+const isTheme = (value: string): value is Theme => THEMES.some(([theme]) => theme === value);
+
 /** The header's ⋯: page settings, and on a phone what the header has no room for. */
-export function PageMenu() {
+export function PageMenu({ onKeys }: { onKeys: () => void }) {
   const { notify, setNotify } = usePage();
+  const theme = useTheme();
+  const singleKeys = useSingleKeys();
   const blocked = !("Notification" in window) || Notification.permission === "denied";
   return (
     <DropdownMenu>
@@ -60,6 +74,29 @@ export function PageMenu() {
             Notifications are blocked in this browser.
           </p>
         ) : null}
+        <DropdownMenuCheckboxItem checked={singleKeys} onCheckedChange={saveSingleKeys}>
+          Single-key shortcuts
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuItem onSelect={onKeys}>
+          Keyboard shortcuts
+          <kbd className="ml-auto font-mono text-muted-foreground text-xs">?</kbd>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="font-normal text-muted-foreground text-xs">
+          Theme
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={theme}
+          onValueChange={(value) => {
+            if (isTheme(value)) saveTheme(value);
+          }}
+        >
+          {THEMES.map(([value, label]) => (
+            <DropdownMenuRadioItem key={value} value={value}>
+              {label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

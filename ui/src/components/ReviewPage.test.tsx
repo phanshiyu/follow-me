@@ -249,3 +249,61 @@ test("the last commit can still scroll to the top with the finish card under it"
     .poll(() => document.getElementById("commit-2")?.getBoundingClientRect().top)
     .toBe(44);
 });
+
+test("a first-run tip says how to start, and leaves after the first pick for good", async () => {
+  const { screen } = await renderReview(aState());
+  const tip = page.getByRole("complementary", { name: "Getting started" });
+  await expect.element(tip).toMatchTextContent(/Click a line number or select code/);
+  const row = page
+    .getByRole("listbox", { name: "Rows of src/lib.js" })
+    .nth(1)
+    .getByRole("option", { name: /^Added 4/ })
+    .element();
+  if (!(row instanceof HTMLElement)) throw new Error("a row is an element");
+  row.focus();
+  await userEvent.keyboard(" ");
+  await expect.element(tip).not.toBeInTheDocument();
+  await screen.unmount();
+  await renderReview(aState());
+  await expect.element(page.getByText(/^Click a line number/)).not.toBeInTheDocument();
+});
+
+test("single-key shortcuts can be turned off in ⋯, and the theme chosen there sticks", async () => {
+  await renderReview(aState());
+  await page.getByRole("button", { name: "Page options" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Single-key shortcuts" }).click();
+  await userEvent.keyboard("?");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await userEvent.keyboard("j");
+  await expect.poll(() => document.activeElement).not.toBe(heading(2));
+
+  await page.getByRole("button", { name: "Page options" }).click();
+  await page.getByRole("menuitemradio", { name: "Dark" }).click();
+  expect(document.documentElement.classList.contains("dark")).toBe(true);
+  expect(localStorage.getItem("follow-me:theme")).toBe("dark");
+  await page.getByRole("button", { name: "Page options" }).click();
+  await page.getByRole("menuitemradio", { name: "Light" }).click();
+  expect(document.documentElement.classList.contains("dark")).toBe(false);
+  await page.getByRole("button", { name: "Page options" }).click();
+  await page.getByRole("menuitem", { name: /Keyboard shortcuts/ }).click();
+  await expect.element(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  await expect
+    .element(page.getByText("Single-key shortcuts are off; turn them on in the ⋯ menu."))
+    .toBeVisible();
+});
+
+test("while the tab is hidden and the agent has said something new, the icon carries a dot", async () => {
+  const link = document.createElement("link");
+  link.rel = "icon";
+  link.href = "/favicon.svg";
+  document.head.append(link);
+  const { server } = await renderReview(aState({ comments: [aComment()] }));
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+  document.dispatchEvent(new Event("visibilitychange"));
+  server.push({ type: "reply", commentId: JSON.parse('"c_aaaaaa"'), reply: aReply() });
+  await expect.poll(() => link.getAttribute("href")).toBe("/favicon-unread.svg");
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(() => link.getAttribute("href")).toBe("/favicon.svg");
+  link.remove();
+});

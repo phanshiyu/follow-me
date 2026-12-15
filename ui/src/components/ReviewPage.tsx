@@ -1,4 +1,4 @@
-import { CircleAlertIcon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
+import { CircleAlertIcon, LightbulbIcon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -14,6 +14,7 @@ import { announce } from "../lib/announce.ts";
 import { commitKey } from "../lib/commit.ts";
 import { flash } from "../lib/jump.ts";
 import { useDocumentHidden } from "../lib/media.ts";
+import { saveHintSeen, useHintSeen, useSingleKeys } from "../lib/prefs.ts";
 import { navigate } from "../lib/route.ts";
 import { chromePx, PageProvider, scrollToCommit, usePage } from "../page.tsx";
 import { useCoverageData, useReview } from "../store.tsx";
@@ -90,6 +91,7 @@ function usePageKeys(
   say: (text: string) => void,
 ) {
   const { state, ended } = useReview();
+  const singleKeys = useSingleKeys();
   const {
     current,
     isViewed,
@@ -117,6 +119,8 @@ function usePageKeys(
         return;
       }
       if (isTyping(event)) return;
+      // With single-key shortcuts off (WCAG 2.1.4), only Escape and the modified keys above act.
+      if (!singleKeys) return;
       const last = state.commits.length - 1;
       const here = state.commits[current];
       switch (event.key) {
@@ -191,6 +195,7 @@ function usePageKeys(
     hasCoverage,
     ended,
     say,
+    singleKeys,
   ]);
 }
 
@@ -301,7 +306,7 @@ function Banners() {
 
 /**
  * "feature · v2 · follow-me" in the tab, so several open reviews tell apart; while the tab is in
- * the background it leads with the count of agent words not yet seen.
+ * the background it leads with the count of agent words not yet seen, and the icon gets a dot.
  */
 function useTabTitle(): void {
   const { state, unread } = useReview();
@@ -315,6 +320,10 @@ function useTabTitle(): void {
       document.title = before;
     };
   }, [base, count]);
+  useEffect(() => {
+    for (const icon of document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'))
+      icon.href = count > 0 ? "/favicon-unread.svg" : "/favicon.svg";
+  }, [count]);
 }
 
 /** How long "Thread 2 of 3" stays on screen after a step. */
@@ -343,6 +352,39 @@ function Readout({ text }: { text: string | null }) {
     >
       {text}
     </div>
+  );
+}
+
+/** Once, above the first commit: how to start talking to the agent. Gone after the first pick. */
+function FirstRunHint() {
+  const { pick } = usePage();
+  const seen = useHintSeen();
+  const singleKeys = useSingleKeys();
+  useEffect(() => {
+    if (pick !== null && !seen) saveHintSeen();
+  }, [pick, seen]);
+  if (seen) return null;
+  return (
+    <aside
+      aria-label="Getting started"
+      className="mb-6 flex items-center gap-3 rounded-lg border border-dashed px-3 py-2 text-muted-foreground text-sm"
+    >
+      <LightbulbIcon aria-hidden className="size-4 shrink-0" />
+      <p className="min-w-0 flex-1">
+        Click a line number or select code to ask or flag.{" "}
+        {singleKeys ? (
+          <>
+            Press <kbd className="rounded border bg-muted px-1 font-mono text-xs">?</kbd> for every
+            key.
+          </>
+        ) : (
+          "Every key is listed in the ⋯ menu."
+        )}
+      </p>
+      <Button variant="ghost" size="xs" onClick={saveHintSeen}>
+        Hide tip
+      </Button>
+    </aside>
   );
 }
 
@@ -438,7 +480,7 @@ function Page() {
                     <UnreadMenu />
                     <AskBranch />
                     <SubmitButton onOpen={() => setSubmitOpen(true)} />
-                    <PageMenu />
+                    <PageMenu onKeys={() => setSheetOpen(true)} />
                   </div>
                 </div>
               </header>
@@ -449,6 +491,7 @@ function Page() {
               <main className="min-w-0 flex-1">
                 <div className="mx-auto max-w-[1232px] px-3 sm:px-6">
                   <BranchSummary />
+                  <FirstRunHint />
                   {state.commits.map((commit) => (
                     <CommitSection key={commitKey(commit)} commit={commit} />
                   ))}

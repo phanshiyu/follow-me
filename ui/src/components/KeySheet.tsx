@@ -1,31 +1,76 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { isMac } from "../lib/definition.ts";
+import { useSingleKeys } from "../lib/prefs.ts";
 
-const KEYS: readonly (readonly [string, string])[] = [
-  ["j or c", "Next commit"],
-  ["k", "Previous commit"],
-  ["n", "Next unviewed commit"],
-  ["v", "Toggle Viewed on the commit at the top"],
-  ["s", "Open the stack, or move to the index when it is open"],
-  ["[", "Show or hide the index"],
-  ["↑ ↓ in the index", "Move between commits"],
-  ["↑ ↓", "Move between rows of a hunk"],
-  ["Shift+↑ ↓", "Extend the picked rows"],
-  ["Space", "Pick or unpick a row"],
-  ["f", "Flag the picked rows"],
-  ["a", "Ask about the picked rows"],
-  ["Escape", "Clear the pick or close a box"],
-  ["u", "Next unresolved thread"],
-  ["x, Shift+X", "Next or previous added line the tests did not run"],
-  ["g", "Show or hide coverage"],
-  ["⌘ hover, ⌘ click", "Go to the definition of a name (Ctrl off macOS)"],
-  ["Alt ←", "Back to where the jump started"],
-  ["Enter on an agent's reply", "Step through the places it points at"],
-  [". and ,", "Next or previous step of the walkthrough"],
-  ["Escape in a walkthrough", "End the walkthrough"],
-  ["⌘ Enter", "Save the box"],
-  ["⌘ Shift Enter", "Submit review"],
-  ["?", "This sheet"],
+const MOD = isMac(navigator.platform) ? "⌘" : "Ctrl";
+
+type Group = { readonly title: string; readonly keys: readonly (readonly [string, string])[] };
+
+/** Every key on the page, grouped by what the reviewer is doing. */
+const GROUPS: readonly Group[] = [
+  {
+    title: "Move",
+    keys: [
+      ["j  k", "Next or previous commit"],
+      ["n", "Next unviewed commit"],
+      ["s", "All commits, or the index when it is open"],
+      ["[", "Show or hide the index"],
+      ["↑ ↓", "Commits in the index, rows in a hunk"],
+      ["Alt ←", "Back to where a jump started"],
+    ],
+  },
+  {
+    title: "Pick and comment",
+    keys: [
+      ["Space", "Pick or unpick a row"],
+      ["Shift ↑ ↓", "Extend the picked rows"],
+      ["a", "Ask about the picked rows"],
+      ["f", "Flag the picked rows"],
+      [`${MOD} ↵`, "Send the comment"],
+      ["Esc", "Clear the pick or close the box"],
+    ],
+  },
+  {
+    title: "Agent",
+    keys: [
+      ["u  U", "Next or previous open thread"],
+      ["↵ on a reply", "Walk through the places it points at"],
+      [".  ,", "Next or previous step of the walk"],
+      ["Esc", "End the walk"],
+      [`${MOD} click`, "Go to the definition of a name"],
+    ],
+  },
+  {
+    title: "Coverage",
+    keys: [
+      ["x  X", "Next or previous line the tests didn't run"],
+      ["g", "Show or hide coverage"],
+    ],
+  },
+  {
+    title: "Review",
+    keys: [
+      ["v", "Mark the commit at the top viewed"],
+      [`${MOD} ⇧ ↵`, "Submit review"],
+      ["?", "This sheet"],
+    ],
+  },
 ];
+
+function Keys({ keys }: { keys: string }) {
+  return (
+    <span className="flex shrink-0 gap-1">
+      {keys.split("  ").map((key) => (
+        <kbd
+          key={key}
+          className="min-w-6 rounded border bg-muted px-1.5 py-px text-center font-mono text-xs"
+        >
+          {key}
+        </kbd>
+      ))}
+    </span>
+  );
+}
 
 export function KeySheet({
   open,
@@ -34,22 +79,38 @@ export function KeySheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const singleKeys = useSingleKeys();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Keyboard</DialogTitle>
+          <DialogTitle>Keyboard shortcuts</DialogTitle>
+          {singleKeys ? null : (
+            <p className="text-muted-foreground text-sm">
+              Single-key shortcuts are off; turn them on in the ⋯ menu.
+            </p>
+          )}
         </DialogHeader>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-          {KEYS.map(([key, what]) => (
-            <div key={key} className="contents">
-              <dt>
-                <kbd className="rounded border bg-muted px-1.5 py-px font-mono text-xs">{key}</kbd>
-              </dt>
-              <dd className="text-muted-foreground">{what}</dd>
-            </div>
+        <div className="columns-1 gap-8 sm:columns-2">
+          {GROUPS.map((group) => (
+            <section key={group.title} className="mb-5 break-inside-avoid">
+              <h3 className="mb-2 font-medium text-muted-foreground text-xs">{group.title}</h3>
+              <dl className="space-y-1.5 text-sm">
+                {group.keys.map(([keys, what]) => (
+                  <div
+                    key={`${keys}-${what}`}
+                    className="flex flex-row-reverse items-baseline justify-between gap-4"
+                  >
+                    <dt>
+                      <Keys keys={keys} />
+                    </dt>
+                    <dd>{what}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
           ))}
-        </dl>
+        </div>
       </DialogContent>
     </Dialog>
   );
