@@ -33,7 +33,7 @@ test("a concern sits under its line; Keep with a new severity records both, Dism
 
   await card.getByRole("button", { name: "Severity major" }).click();
   await page.getByRole("menuitem", { name: "blocker" }).click();
-  await card.getByRole("button", { name: "Keep", exact: true }).click();
+  await card.getByRole("button", { name: "Keep it", exact: true }).click();
   await expect.element(card.getByText("Kept · in your review")).toBeVisible();
   expect(server.calls.at(-1)?.body).toEqual({ decision: "kept", severity: "blocker" });
 
@@ -41,7 +41,7 @@ test("a concern sits under its line; Keep with a new severity records both, Dism
   await expect.element(page.getByRole("article", { name: "Dismissed concern" })).toBeVisible();
 });
 
-test("a concern marks its lines with the amber bar, names them, and tints them while hovered", async () => {
+test("a concern brackets its lines in the gutter, names them, and tints them while hovered", async () => {
   await renderReview(withConcern());
   const card = page.getByRole("article", { name: "Agent concern" });
   await expect.element(card.getByText("· line 4")).toBeVisible();
@@ -49,7 +49,7 @@ test("a concern marks its lines with the amber bar, names them, and tints them w
     .getByRole("listbox", { name: "Rows of src/lib.js" })
     .nth(1)
     .getByRole("option", { name: /^Added 4/ });
-  expect(line.element().className).toContain("shadow-amber-500/70");
+  expect(line.element().querySelector('[data-bracket="concern"]')).not.toBeNull();
   // The pointer may rest where the card appeared; start from outside it.
   await userEvent.unhover(card);
   await expect.poll(() => line.element().hasAttribute("data-concern-tint")).toBe(false);

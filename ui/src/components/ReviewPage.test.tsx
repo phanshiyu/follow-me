@@ -11,15 +11,15 @@ const chromeHeight = () =>
   document.querySelector("[data-chrome]")?.getBoundingClientRect().height ?? 0;
 const stickyTop = () =>
   Number.parseFloat(
-    getComputedStyle(document.querySelector("section header") ?? document.body).top,
+    getComputedStyle(document.querySelector("[data-running-head]") ?? document.body).top,
   );
 
-test("a banner sits in the sticky chrome and the commit headers stick below it", async () => {
+test("a banner sits in the sticky chrome and the running heads stick below it", async () => {
   const { server } = await renderReview(aState());
-  expect(chromeHeight()).toBe(44);
+  expect(chromeHeight()).toBe(52);
   server.push({ type: "ended", review: "/tmp/v1.json" });
   await expect.element(page.getByRole("alert")).toMatchTextContent("This review has ended");
-  await expect.poll(chromeHeight).toBeGreaterThan(44);
+  await expect.poll(chromeHeight).toBeGreaterThan(52);
   await expect.poll(stickyTop).toBe(chromeHeight());
 });
 
@@ -63,10 +63,10 @@ test("a new plan version shows a bar with Got it, and Got it takes it away", asy
   server.push({ type: "version", version: JSON.parse("2"), hash: "h2", carried: [] });
   const bar = page.getByRole("region", { name: "New plan version" });
   await expect.element(bar).toMatchTextContent(/Plan v2/);
-  await expect.poll(chromeHeight).toBeGreaterThan(44);
+  await expect.poll(chromeHeight).toBeGreaterThan(52);
   await bar.getByRole("button", { name: "Got it" }).click();
   await expect.element(bar).not.toBeInTheDocument();
-  await expect.poll(chromeHeight).toBe(44);
+  await expect.poll(chromeHeight).toBe(52);
 });
 
 test("on a phone the index gives way to the stack, and coverage moves into ⋯", async () => {
@@ -74,8 +74,8 @@ test("on a phone the index gives way to the stack, and coverage moves into ⋯",
   await renderReview(aState(), (server) => server.on("GET", "/api/coverage", () => aCoverage()));
   // Hidden on a phone, so it is out of the accessibility tree too.
   await expect.element(page.getByRole("navigation", { name: "Index" })).not.toBeInTheDocument();
-  await expect.element(page.getByRole("banner").getByText("1/2", { exact: true })).toBeVisible();
-  await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeVisible();
+  await expect.element(page.getByRole("banner").getByText("1 / 2", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: "Submit review" })).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Coverage" })).not.toBeInTheDocument();
   expect(document.documentElement.scrollWidth).toBe(390);
@@ -95,8 +95,8 @@ test("on a phone the index gives way to the stack, and coverage moves into ⋯",
 test("with the index open the header keeps ‹1/2› and the name links to every session", async () => {
   await renderReview(aState());
   await expect.element(page.getByRole("navigation", { name: "Index" })).toBeVisible();
-  await expect.element(page.getByRole("banner").getByText("1/2", { exact: true })).toBeVisible();
-  await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeVisible();
+  await expect.element(page.getByRole("banner").getByText("1 / 2", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: "Next commit" })).toBeVisible();
   await expect.element(page.getByRole("link", { name: "follow-me" })).toHaveAttribute("href", "/");
 });
@@ -105,7 +105,7 @@ test("the overview names the branch, shows progress per commit and carries on wh
   await renderReview(aGuardedState());
   await expect
     .element(page.getByRole("heading", { level: 1 }))
-    .toMatchTextContent("feature → main");
+    .toMatchTextContent("feature into main");
   await expect.element(page.getByText("plan v1", { exact: true })).toBeVisible();
   expect(document.title).toBe("feature · v1 · follow-me");
   const bars = page.getByRole("list", { name: "Commits" }).getByRole("button");
@@ -113,18 +113,18 @@ test("the overview names the branch, shows progress per commit and carries on wh
 
   await page.getByRole("checkbox", { name: "Viewed commit 1" }).click();
   const overview = page.getByRole("region", { name: "Branch" });
-  await expect.element(overview.getByText("1 of 8 viewed")).toBeVisible();
+  await expect.element(overview.getByText("1 of 8 read")).toBeVisible();
   window.scrollTo(0, 0);
   await page.getByRole("button", { name: "Continue: commit 2" }).click();
   await expect
     .poll(() => document.getElementById("commit-2")?.getBoundingClientRect().top)
-    .toBe(44);
+    .toBe(52);
 
   window.scrollTo(0, 0);
   await bars.nth(4).click();
   await expect
     .poll(() => document.getElementById("commit-5")?.getBoundingClientRect().top)
-    .toBe(44);
+    .toBe(52);
 });
 
 test("after a plan swap, First answer goes to the carried thread the agent answered", async () => {
@@ -188,7 +188,7 @@ test("j, k, n and the index take focus to the commit they land on", async () => 
     .poll(() => document.getElementById("commit-6")?.getBoundingClientRect().top, {
       timeout: 4000,
     })
-    .toBe(44);
+    .toBe(52);
 });
 
 test("the first Tab offers a skip to the first commit", async () => {
@@ -236,16 +236,16 @@ test("after the last commit a card says where the review stands, and all viewed 
   await renderReview(aState());
   const end = page.getByRole("complementary", { name: "End of the branch" });
   await expect.element(end.getByRole("heading", { name: "That's the whole branch" })).toBeVisible();
-  await expect.element(end.getByText("0 of 2 viewed")).toBeVisible();
-  await end.getByRole("button", { name: /^Next unviewed: commit 1/ }).click();
+  await expect.element(end.getByText("0 of 2 read")).toBeVisible();
+  await end.getByRole("button", { name: /^Next unread: commit 1/ }).click();
   await expect.poll(() => document.activeElement).toBe(heading(1));
 
   await page.getByRole("checkbox", { name: "Viewed commit 1" }).click();
   await page.getByRole("checkbox", { name: "Viewed commit 2" }).click();
-  await expect.element(end.getByRole("heading", { name: "All 2 viewed" })).toBeVisible();
+  await expect.element(end.getByRole("heading", { name: "All 2 read" })).toBeVisible();
   await expect.poll(announced).toBe("All 2 commits viewed. Submit when you're ready.");
   await expect
-    .element(page.getByRole("region", { name: "Branch" }).getByText("All 2 viewed"))
+    .element(page.getByRole("region", { name: "Branch" }).getByText("All 2 read"))
     .toBeVisible();
   await end.getByRole("button", { name: "Finish and submit" }).click();
   await expect.element(page.getByRole("dialog")).toBeVisible();
@@ -256,7 +256,7 @@ test("the last commit can still scroll to the top with the finish card under it"
   await userEvent.keyboard("j");
   await expect
     .poll(() => document.getElementById("commit-2")?.getBoundingClientRect().top)
-    .toBe(44);
+    .toBe(52);
 });
 
 test("a first-run tip says how to start, and leaves after the first pick for good", async () => {

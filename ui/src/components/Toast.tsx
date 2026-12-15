@@ -1,4 +1,4 @@
-import { BotIcon, CircleAlertIcon, XIcon } from "lucide-react";
+import { CircleAlertIcon, PenLineIcon, XIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -55,11 +55,11 @@ export function Toast({
       aria-label={tone === "error" ? "Error" : "Notification"}
       role={tone === "error" ? "alert" : undefined}
       className={cn(
-        "pointer-events-auto flex w-80 max-w-[calc(100vw-2rem)] items-start gap-2.5 rounded-lg border bg-popover p-3 text-popover-foreground text-sm shadow-lg",
-        "motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:animate-in motion-safe:duration-200 motion-safe:ease-out",
+        "pointer-events-auto flex w-80 max-w-[calc(100vw-2rem)] items-start gap-2 rounded-[4px] border border-border bg-popover py-3 pr-2 pl-3.5 text-popover-foreground text-sm shadow-sheet",
+        "motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:animate-in motion-safe:duration-[180ms] motion-safe:ease-out",
         leaving && "motion-safe:fade-out motion-safe:animate-out motion-safe:duration-[120ms]",
         leaving && "opacity-0",
-        tone === "error" && "border-destructive/40",
+        tone === "error" ? "border-l-2 border-l-vermilion" : "border-l-2 border-l-violet-ink",
       )}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -68,16 +68,25 @@ export function Toast({
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
     >
-      <Mark tone={tone} />
       <div className="min-w-0 flex-1">
-        <div className="font-medium">{title}</div>
+        <div
+          className={cn(
+            "caps flex items-center gap-1.5 font-semibold",
+            tone === "error" ? "text-vermilion" : "text-violet-ink",
+          )}
+        >
+          <Mark tone={tone} />
+          {title}
+        </div>
         {preview === undefined ? null : (
-          <div className="line-clamp-2 text-muted-foreground text-xs">{preview}</div>
+          <div className="mt-1 line-clamp-2 font-serif text-[15px] text-foreground leading-[22px]">
+            {preview}
+          </div>
         )}
         <Button
+          variant="ink"
           size="xs"
-          variant={tone === "error" ? "outline" : "default"}
-          className="mt-2"
+          className="mt-2 text-[13px]"
           onClick={() => leave(onAction)}
         >
           {action}
@@ -86,6 +95,7 @@ export function Toast({
       <Button
         variant="ghost"
         size="icon-xs"
+        className="text-muted-foreground"
         aria-label="Dismiss notification"
         onClick={() => leave(onDismiss)}
       >
@@ -97,14 +107,7 @@ export function Toast({
 
 function Mark({ tone }: { tone: "agent" | "error" }): ReactNode {
   if (tone === "error") {
-    return <CircleAlertIcon aria-hidden className="mt-0.5 size-5 shrink-0 text-destructive" />;
+    return <CircleAlertIcon aria-hidden className="size-3.5 shrink-0" />;
   }
-  return (
-    <span
-      aria-hidden
-      className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-[var(--ref-violet)] text-white"
-    >
-      <BotIcon className="size-3" />
-    </span>
-  );
+  return <PenLineIcon aria-hidden className="size-3 shrink-0" />;
 }

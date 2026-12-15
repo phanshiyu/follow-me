@@ -19,23 +19,27 @@ export function Loading() {
       <span className="sr-only">Loading the review…</span>
       {shown ? (
         <div aria-hidden data-skeleton>
-          <div className="flex h-11 items-center gap-3 border-b px-4">
+          <div className="flex h-[52px] items-center gap-3 border-border border-b px-5">
             <div className={`${bar} h-4 w-40`} />
             <div className={`${bar} mx-auto h-4 w-24`} />
             <div className={`${bar} h-7 w-28`} />
           </div>
           <div className="flex">
-            <div className="hidden w-[240px] shrink-0 space-y-3 border-r p-3 sm:block">
+            <div className="hidden w-[264px] shrink-0 space-y-3 border-border border-r px-5 py-6 sm:block">
               {[70, 90, 60, 80, 50, 75].map((width) => (
                 <div key={width} className={`${bar} h-3`} style={{ width: `${width}%` }} />
               ))}
             </div>
-            <div className="mx-auto w-full max-w-[1232px] space-y-6 px-3 py-6 sm:px-6">
-              <div className={`${bar} h-28 rounded-xl`} />
+            <div className="mx-auto w-full max-w-[1100px] space-y-8 px-3 pt-16 pb-6 sm:px-6 folio:pl-[5.25rem]">
+              <div className="max-w-[560px] space-y-3">
+                <div className={`${bar} h-3 w-20`} />
+                <div className={`${bar} h-9 w-80`} />
+                <div className={`${bar} h-4 w-64`} />
+              </div>
               {[0, 1, 2].map((block) => (
                 <div key={block} className="space-y-2">
                   <div className={`${bar} h-4 w-56`} />
-                  <div className={`${bar} h-40 rounded-lg`} />
+                  <div className={`${bar} h-40`} />
                 </div>
               ))}
             </div>
@@ -50,11 +54,11 @@ export function Loading() {
 export function ErrorCard({ title, detail }: { title: string; detail: string }) {
   return (
     <main className="grid min-h-screen place-items-center bg-background p-4">
-      <div className="w-full max-w-md rounded-xl border bg-card p-6 text-center shadow-xs">
-        <CircleAlertIcon aria-hidden className="mx-auto mb-3 size-8 text-rose-600" />
-        <h1 className="font-semibold text-lg">{title}</h1>
-        <p className="mt-1 text-muted-foreground text-sm">{detail}</p>
-        <Button asChild className="mt-5">
+      <div className="w-full max-w-[460px] border-border border-y px-2 pt-9 pb-10 text-center">
+        <CircleAlertIcon aria-hidden className="mx-auto mb-3 size-6 text-vermilion" />
+        <h1 className="font-medium font-serif text-chapter">{title}</h1>
+        <p className="mt-2 font-serif text-[17px] text-muted-foreground italic">{detail}</p>
+        <Button asChild className="mt-6 h-[30px] rounded-[4px] px-3 text-[13px]">
           <a href="/">All sessions</a>
         </Button>
       </div>

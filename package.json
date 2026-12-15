@@ -49,6 +49,8 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@fontsource-variable/newsreader": "5.3.1",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.11",
     "@types/prismjs": "1.26.6",

@@ -50,7 +50,7 @@ test("the dialog sums up the review and decides each concern on its own", async 
   await page.getByRole("button", { name: "Submit review" }).click();
   await expect.element(dialog().getByRole("button", { name: /^1 Flags/ })).toBeVisible();
   await expect.element(dialog().getByRole("button", { name: /^1 Questions/ })).toBeVisible();
-  await expect.element(dialog().getByRole("button", { name: /^8 of 8 Unviewed/ })).toBeVisible();
+  await expect.element(dialog().getByRole("button", { name: /^8 of 8 Unread/ })).toBeVisible();
   await expect.element(dialog().getByText("2 agent concerns undecided")).toBeVisible();
 
   await dialog().getByRole("button", { name: "Dismiss: mul is left unguarded." }).click();

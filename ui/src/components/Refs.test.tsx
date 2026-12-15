@@ -149,7 +149,8 @@ test("a thread carried from an earlier version keeps its refs", async () => {
     }),
   );
   await goToCommit(/^2 · Guard add/);
-  await page.getByText("Look again", { exact: false }).hover();
+  // On the words, clear of the chip, which would light its own rows more strongly.
+  await page.getByText("Look again", { exact: false }).hover({ position: { x: 4, y: 4 } });
   await expect.poll(() => tint(2, HUNK, 4)).toBe("light");
 });
 
@@ -286,6 +287,23 @@ test("a pinned peek stays open when focus moves elsewhere, and a click outside c
   // Something else on the page takes focus, as the code row can just after the click.
   page.getByRole("button", { name: "Reply" }).element().focus();
   await new Promise((r) => setTimeout(r, 300));
+  await expect.element(peek).toBeVisible();
+  await page.getByRole("banner").click({ position: { x: 5, y: 5 } });
+  await expect.element(peek).not.toBeInTheDocument();
+});
+
+test("clicking a chip whose glance is already showing pins it", async () => {
+  const old = aRef({ tip: JSON.parse(`"${"9".repeat(40)}"`) });
+  await renderReview(
+    aGuardedState({
+      comments: [aComment({ replies: [aReply({ body: "See `src/lib.js:4-5`.", refs: [old] })] })],
+    }),
+  );
+  const peek = page.getByRole("dialog", { name: "Ref 1 at src/lib.js:4-5" });
+  await chip(1).hover();
+  await expect.element(peek).toBeVisible();
+  await chip(1).click();
+  await new Promise((r) => setTimeout(r, 200));
   await expect.element(peek).toBeVisible();
   await page.getByRole("banner").click({ position: { x: 5, y: 5 } });
   await expect.element(peek).not.toBeInTheDocument();

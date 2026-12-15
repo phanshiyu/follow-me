@@ -83,7 +83,10 @@ export function useCoverage(): PageCoverage | null {
 }
 
 /** The page header bar's own height. Banners under it add to the chrome; see chromePx. */
-export const HEADER_PX = 44;
+export const HEADER_PX = 52;
+
+/** A chapter's running head, which sticks under the chrome. */
+export const RUNNING_HEAD_PX = 36;
 
 /**
  * How much of the viewport's top the sticky chrome covers: the header bar and any banner under it.
@@ -124,9 +127,9 @@ function headingOf(index: number): HTMLElement | null {
   );
 }
 
-/** A short ring on the commit's number, so the eye finds where a jump landed. */
+/** A short highlight on the chapter's numeral, so the eye finds where a jump landed. */
 function markArrival(index: number): void {
-  const badge = document.querySelector(`#commit-${index + 1} header > span:first-child`);
+  const badge = document.querySelector(`#commit-${index + 1} [data-folio]`);
   if (badge !== null) flash(badge, "commit-arrive");
 }
 
@@ -196,8 +199,8 @@ export function goToFile(commit: number, path: string): void {
     scrollToCommit(commit);
     return;
   }
-  // The commit's own sticky header sits under the page chrome; land below both, with a gap.
-  window.scrollBy(0, rows.getBoundingClientRect().top - chromePx() - HEADER_PX - 40);
+  // The chapter's running head and the file heading stick under the page chrome; land below them.
+  window.scrollBy(0, rows.getBoundingClientRect().top - chromePx() - RUNNING_HEAD_PX - 48);
   rows.querySelector<HTMLElement>('[role="option"][tabindex="0"]')?.focus({ preventScroll: true });
   flash(rows, "row-flash");
 }

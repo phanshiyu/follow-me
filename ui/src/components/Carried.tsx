@@ -6,7 +6,7 @@ import { responseStatus } from "./Cards.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { ThreadCard, Turn } from "./Thread.tsx";
 
-const chip = "rounded-full bg-amber-500/15 px-2 py-px text-amber-800 dark:text-amber-300";
+const chip = "font-semibold text-amber-ink";
 
 /**
  * A thread from the previous plan version, placed in this one. Replies still go to the old
@@ -50,7 +50,7 @@ export function CarriedCard({
               <summary className="cursor-pointer text-muted-foreground">
                 What you commented on, in v{was}
               </summary>
-              <pre className="mt-1 overflow-x-auto rounded bg-muted px-2 py-1 font-mono">
+              <pre className="mt-1 overflow-x-auto rounded-sm bg-code-paper px-2 py-1 font-mono">
                 {lines.join("\n")}
               </pre>
             </details>
@@ -60,7 +60,7 @@ export function CarriedCard({
               <summary className="cursor-pointer text-muted-foreground">What changed</summary>
               <section
                 aria-label="What changed"
-                className="mt-1 overflow-x-auto whitespace-pre rounded bg-muted py-1 font-mono"
+                className="mt-1 overflow-x-auto whitespace-pre rounded-sm bg-code-paper py-1 font-mono"
               >
                 {diff.lines.map((line, i) => (
                   <div
@@ -69,8 +69,10 @@ export function CarriedCard({
                     key={i}
                     className={cn(
                       "px-2",
-                      line.op === "+" && "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
-                      line.op === "-" && "bg-rose-500/10 text-rose-800 dark:text-rose-300",
+                      line.op === "+" &&
+                        "bg-[var(--diff-add-code)] shadow-[inset_2px_0_0_var(--add)]",
+                      line.op === "-" &&
+                        "bg-[var(--diff-del-code)] shadow-[inset_2px_0_0_var(--del)]",
                     )}
                   >
                     {line.op} {line.text}

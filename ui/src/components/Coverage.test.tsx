@@ -16,6 +16,10 @@ async function withCoverage() {
   return renderReview(aState(), (server) => server.on("GET", "/api/coverage", () => aCoverage()));
 }
 
+/** The header's coverage ring, by the figure it shows. */
+const ring = (figure: string) =>
+  page.getByRole("button", { name: "Hide coverage" }).getByText(figure, { exact: true });
+
 test("each row shows its tip line's mark, named for a screen reader", async () => {
   await withCoverage();
   await expect.element(row(2, /^Added 4: .* · partly covered, 14 hits, 1 of 2/)).toBeVisible();
@@ -35,7 +39,7 @@ test("the commit, its files, the index and the header sum up the added lines", a
   await expect.element(commit(1).getByText("1 of 1 new lines covered")).toBeVisible();
   await expect.element(commit(2).getByText("1 of 2 new lines covered")).toBeVisible();
   await expect.element(commit(2).getByText("1/2 covered")).toBeVisible();
-  await expect.element(page.getByText("Tests ran 66% of changed lines")).toBeVisible();
+  await expect.element(ring("66%")).toBeVisible();
   await expect.element(indexEntry(/^2 · Guard add · 50% of new lines covered$/)).toBeVisible();
   await expect.element(indexEntry(/^1 · .* · 100% of new lines covered$/)).toBeVisible();
 });
@@ -52,7 +56,7 @@ test("Coverage and g hide every mark and figure, and the choice outlasts a reloa
   const { screen, server } = await withCoverage();
   await page.getByRole("button", { name: "Hide coverage" }).click();
   await expect.element(page.getByRole("button", { name: "Show coverage" })).toBeVisible();
-  await expect.element(page.getByText("Tests ran 66% of changed lines")).not.toBeInTheDocument();
+  await expect.element(page.getByText("66%", { exact: true })).not.toBeInTheDocument();
   await expect.element(row(2, /^Added 5: assertNumber\(b\);$/)).toBeVisible();
   expect(document.querySelector("[data-coverage]")).toBeNull();
   await expect.element(indexEntry(/^2 · Guard add$/)).toBeVisible();
@@ -62,7 +66,7 @@ test("Coverage and g hide every mark and figure, and the choice outlasts a reloa
   await withCoverage();
   await expect.element(page.getByRole("button", { name: "Show coverage" })).toBeVisible();
   await userEvent.keyboard("g");
-  await expect.element(page.getByText("Tests ran 66% of changed lines")).toBeVisible();
+  await expect.element(ring("66%")).toBeVisible();
   await expect.element(row(2, /^Added 5: .* · not covered$/)).toBeVisible();
 });
 
@@ -327,7 +331,7 @@ test("a file changed since the run shows hatched marks and says so, and the head
 
 test("a fresh run marks nothing stale", async () => {
   await withCoverage();
-  await expect.element(page.getByText("Tests ran 66% of changed lines")).toBeVisible();
+  await expect.element(ring("66%")).toBeVisible();
   await expect.element(page.getByText(/stale|changed since/)).not.toBeInTheDocument();
   expect(document.querySelector("[data-stale]")).toBeNull();
 });
@@ -338,7 +342,7 @@ test("a coverage event brings the new run in, and a new version its stale files"
 
   server.on("GET", "/api/coverage", () => aCoverage());
   server.push({ type: "coverage", tip: JSON.parse('"b164dd3"'), takenAt: aCoverage().takenAt });
-  await expect.element(page.getByText("Tests ran 66% of changed lines")).toBeVisible();
+  await expect.element(ring("66%")).toBeVisible();
   await expect.element(row(2, /^Added 5: .* · not covered$/)).toBeVisible();
 
   server.on("GET", "/api/coverage", () => aCoverage({ stale: ["src/lib.js"] }));
@@ -351,7 +355,7 @@ test("x moves on from the last rows of the page, which cannot scroll up to the r
   await renderReview(aState(), (server) =>
     server.on("GET", "/api/coverage", () => aCoverage({ files })),
   );
-  await expect.element(page.getByText("Tests ran 0% of changed lines")).toBeVisible();
+  await expect.element(ring("0%")).toBeVisible();
   await userEvent.keyboard("x");
   await expect.element(row(2, /^Added 4/)).toHaveFocus();
   await userEvent.keyboard("x");
@@ -369,7 +373,7 @@ afterEach(async () => {
 const overlaps = (a: DOMRect, b: DOMRect) =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-test("in a tight header the branch figure shortens and never covers the commit title", async () => {
+test("in a tight header the coverage ring never covers the commit title", async () => {
   await page.viewport(1024, 800);
   const base = aState();
   const long =
@@ -380,15 +384,10 @@ test("in a tight header the branch figure shortens and never covers the commit t
     }),
     (server) => server.on("GET", "/api/coverage", () => aCoverage()),
   );
-  // The index starts as the rail at 1024px, so the commit title stays in the header as it widens.
   const title = page.getByRole("button", { name: /^Commit 1 of 2 · feat: guard add/ });
-  for (const [width, words] of [
-    [1024, "Tests ran 66%"],
-    [1279, "Tests ran 66%"],
-    [1440, "Tests ran 66% of changed lines"],
-  ] as const) {
+  for (const width of [1024, 1279, 1440]) {
     await page.viewport(width, 800);
-    const figure = page.getByText(words, { exact: true });
+    const figure = ring("66%");
     await expect.element(figure).toBeVisible();
     await expect.element(title).toBeVisible();
     const box = figure.element().getBoundingClientRect();
@@ -397,12 +396,12 @@ test("in a tight header the branch figure shortens and never covers the commit t
   }
 });
 
-test("the header says how much the tests ran, coloured by threshold, and not run steps there", async () => {
+test("the header rings how much the tests ran, coloured by threshold, and not run steps there", async () => {
   await withCoverage();
-  const figure = page.getByText("Tests ran 66% of changed lines");
+  const figure = ring("66%");
   await expect.element(figure).toBeVisible();
-  // 66% is under 70%, so the figure is red; 84% would be amber, not red for one missed line.
-  expect(figure.element().parentElement?.className).toMatch(/rose/);
+  // 66% is under 70%, so the ring is vermilion; 84% would be amber, not red for one missed line.
+  expect(figure.element().closest("[data-tone]")?.getAttribute("data-tone")).toBe("uncovered");
   await page.getByRole("button", { name: "1 not run" }).click();
   await expect.element(row(2, /^Added 5/)).toHaveFocus();
 });

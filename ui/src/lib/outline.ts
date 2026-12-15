@@ -63,8 +63,8 @@ export function describeEntry(commit: ProjectedCommit, marks: Marks): string {
 export function viewedOf(marks: readonly Marks[]): string {
   const viewed = marks.filter((m) => m.viewed).length;
   return viewed === marks.length && viewed > 0
-    ? `All ${viewed} viewed`
-    : `${viewed} of ${marks.length} viewed`;
+    ? `All ${viewed} read`
+    : `${viewed} of ${marks.length} read`;
 }
 
 /**

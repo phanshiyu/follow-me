@@ -64,7 +64,7 @@ function Keys({ keys }: { keys: string }) {
       {keys.split("  ").map((key) => (
         <kbd
           key={key}
-          className="min-w-6 rounded border bg-muted px-1.5 py-px text-center font-mono text-xs"
+          className="min-w-6 rounded-[3px] border border-border border-b-2 bg-background px-1.5 py-px text-center font-mono text-xs"
         >
           {key}
         </kbd>
@@ -87,7 +87,7 @@ export function KeySheet({
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           {singleKeys ? null : (
-            <p className="text-muted-foreground text-sm">
+            <p className="font-serif text-[15px] text-muted-foreground italic">
               Single-key shortcuts are off; turn them on in the ⋯ menu.
             </p>
           )}
@@ -95,7 +95,9 @@ export function KeySheet({
         <div className="columns-1 gap-8 sm:columns-2">
           {GROUPS.map((group) => (
             <section key={group.title} className="mb-5 break-inside-avoid">
-              <h3 className="mb-2 font-medium text-muted-foreground text-xs">{group.title}</h3>
+              <h3 className="smallcaps mb-2 flex items-center gap-2 font-serif text-entry text-muted-foreground after:h-px after:flex-1 after:bg-border">
+                {group.title}
+              </h3>
               <dl className="space-y-1.5 text-sm">
                 {group.keys.map(([keys, what]) => (
                   <div

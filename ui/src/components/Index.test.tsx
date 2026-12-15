@@ -52,8 +52,8 @@ test("the open index lists commits under their sections, marks them, and follows
     await expect.element(index().getByRole("heading", { name: heading })).toBeVisible();
   }
   // Beside the open index, which names the commit, the header keeps only ‹1/8›.
-  await expect.element(page.getByRole("banner").getByText("1/8", { exact: true })).toBeVisible();
-  await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeVisible();
+  await expect.element(page.getByRole("banner").getByText("1 / 8", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeInTheDocument();
 
   const first = indexEntry(/^1 · Add the number guard import$/);
   await expect.element(first).toHaveAttribute("aria-current", "location");
@@ -71,9 +71,9 @@ test("the open index lists commits under their sections, marks them, and follows
   await expect.element(page.getByRole("heading", { name: "Step 5", level: 2 })).toBeInViewport();
 
   await page.getByRole("checkbox", { name: "Viewed commit 5" }).click();
-  await expect.element(index().getByText("1 of 8 viewed · 1 open thread")).toBeVisible();
+  await expect.element(index().getByText("1 of 8 read · 1 open thread")).toBeVisible();
   await expect
-    .element(index().getByRole("progressbar", { name: "Commits viewed" }))
+    .element(index().getByRole("progressbar", { name: "Commits read" }))
     .toHaveAttribute("aria-valuenow", "1");
 });
 
@@ -107,7 +107,7 @@ test("[ collapses the index to a rail that names each commit, brings back the st
   await expect.element(index().getByRole("button", { name: "Show index" })).toBeVisible();
   await expect.element(index().getByRole("heading")).not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: /Commit 1 of 8/ })).toBeVisible();
-  expect(index().element().getBoundingClientRect().width).toBe(40);
+  expect(index().element().getBoundingClientRect().width).toBe(44);
 
   await indexEntry(/^2 · Guard add/).hover();
   await expect
@@ -121,7 +121,7 @@ test("[ collapses the index to a rail that names each commit, brings back the st
   await expect.element(index().getByRole("button", { name: "Show index" })).toBeVisible();
   await index().getByRole("button", { name: "Show index" }).click();
   await expect.element(index().getByRole("button", { name: "Hide index" })).toBeVisible();
-  expect(index().element().getBoundingClientRect().width).toBe(240);
+  expect(index().element().getBoundingClientRect().width).toBe(264);
 });
 
 test("below 1280px the index starts as the rail, and a plan without sections is one flat list", async () => {
@@ -141,12 +141,7 @@ test("the list keeps to three quiet marks, and its legend says what they mean", 
     getComputedStyle(indexEntry(/^3 · /).element()).fontWeight,
   );
   await index().getByRole("button", { name: "What the marks mean" }).click();
-  for (const meaning of [
-    "Viewed",
-    "Open threads",
-    "New from the agent",
-    "Agent concerns to decide",
-  ])
+  for (const meaning of ["Read", "Open threads", "New from the agent", "Agent concerns to decide"])
     await expect
       .element(page.getByRole("dialog").getByText(meaning, { exact: true }))
       .toBeVisible();

@@ -22,12 +22,13 @@ import { useAgent, useCoverageData, useReview } from "../store.tsx";
 import { AskBranch, BranchSummary } from "./Branch.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { CommitSection } from "./CommitSection.tsx";
-import { BranchCoverage, CoverageToggle, StaleCoverage, useUncoveredSteps } from "./Coverage.tsx";
+import { CoverageRing, StaleCoverage, useUncoveredSteps } from "./Coverage.tsx";
 import { GoToProvider, useDefinitions } from "./Definition.tsx";
 import { Finish } from "./Finish.tsx";
 import { Tip, WriteButton } from "./Gate.tsx";
 import { focusIndex, Index, useMarks } from "./Index.tsx";
 import { KeySheet } from "./KeySheet.tsx";
+import { MarginMode, useMarginOn } from "./Margin.tsx";
 import { Notices, UnreadMenu } from "./Notices.tsx";
 import { PageMenu } from "./PageMenu.tsx";
 import { RefsProvider, WalkthroughBar } from "./Refs.tsx";
@@ -229,8 +230,21 @@ function Chrome({ children }: { children: ReactNode }) {
       root.style.removeProperty("--chrome-h");
     };
   }, []);
+  // The running head gains its hairline once the page has scrolled under it.
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   return (
-    <div ref={ref} data-chrome className="sticky top-0 z-30">
+    <div
+      ref={ref}
+      data-chrome
+      data-scrolled={scrolled ? "" : undefined}
+      className="sticky top-0 z-30"
+    >
       {children}
     </div>
   );
@@ -242,7 +256,7 @@ function Reconnecting() {
     <Tip tip="Your drafts are kept. The page carries on once follow-me answers.">
       <span
         role="status"
-        className="flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-900 text-xs dark:text-amber-100"
+        className="caps flex shrink-0 items-center gap-1.5 px-1 font-semibold text-amber-ink"
       >
         <LoaderCircleIcon aria-hidden className="size-3.5 motion-safe:animate-spin" />
         <span className="max-sm:sr-only">Reconnecting…</span>
@@ -269,18 +283,23 @@ function AgentPill() {
     >
       <span
         role="status"
-        className="flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-muted-foreground text-xs"
+        className="caps flex shrink-0 items-center gap-1.5 px-1 text-muted-foreground"
       >
         <span
           aria-hidden
           className={cn(
-            "size-2 rounded-full",
+            "size-1.5 rounded-full",
             listening
-              ? "bg-violet-500 motion-safe:animate-pulse"
-              : "border border-muted-foreground/60",
+              ? "bg-violet-ink motion-safe:animate-pulse"
+              : "border border-muted-foreground",
           )}
         />
-        <span className="max-lg:sr-only">{listening ? "Agent listening" : "Agent away"}</span>
+        <span className="max-lg:sr-only">
+          <span className="sr-only">Agent </span>
+          <span className={cn(listening && "text-violet-ink")}>
+            {listening ? "listening" : "away"}
+          </span>
+        </span>
       </span>
     </Tip>
   );
@@ -291,7 +310,11 @@ function SubmitButton({ onOpen }: { onOpen: () => void }) {
   const { ended } = useReview();
   if (ended)
     return (
-      <Button size="sm" onClick={() => navigate("report")}>
+      <Button
+        size="sm"
+        className="h-[30px] rounded-[4px] px-3 text-ui"
+        onClick={() => navigate("report")}
+      >
         Open hand-off
       </Button>
     );
@@ -299,6 +322,7 @@ function SubmitButton({ onOpen }: { onOpen: () => void }) {
     <WriteButton
       data-submit
       size="sm"
+      className="h-[30px] rounded-[4px] px-3 text-ui"
       tip={`Finish and hand the review to your agent (${SUBMIT_KEYS})`}
       onClick={onOpen}
     >
@@ -322,14 +346,11 @@ function Banners() {
       {arrived === null ? null : (
         <section
           aria-label="New plan version"
-          className="flex min-h-8 items-center justify-center gap-3 border-b bg-violet-50 px-4 py-1 text-sm text-violet-950 dark:bg-violet-950 dark:text-violet-50"
+          className="banner-in flex min-h-8 items-center justify-center gap-3 border-border border-b bg-background px-4 py-1 text-ui"
         >
-          <SparklesIcon
-            aria-hidden
-            className="size-4 shrink-0 text-violet-600 dark:text-violet-300"
-          />
-          <span className="min-w-0">{arrived}</span>
-          <Button variant="ghost" size="xs" onClick={dismissArrived}>
+          <SparklesIcon aria-hidden className="size-3.5 shrink-0 text-violet-ink" />
+          <span className="min-w-0 font-serif text-[15px] italic">{arrived}</span>
+          <Button variant="text" size="xs" onClick={dismissArrived}>
             Got it
           </Button>
         </section>
@@ -337,10 +358,10 @@ function Banners() {
       {error === null && !ended ? null : (
         <div
           role="alert"
-          className="flex min-h-8 items-center justify-center gap-2 border-b bg-rose-50 px-4 py-1 text-center text-rose-900 text-sm dark:bg-rose-950 dark:text-rose-100"
+          className="banner-in flex min-h-8 items-center justify-center gap-2 border-border border-b bg-background px-4 py-1 text-center text-ui"
         >
-          <CircleAlertIcon aria-hidden className="size-4 shrink-0" />
-          <span className="min-w-0">
+          <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-vermilion" />
+          <span className="min-w-0 font-serif text-[15px] italic">
             {ended ? "This review has ended. Nothing more can be saved here." : error}
           </span>
         </div>
@@ -393,7 +414,7 @@ function Readout({ text }: { text: string | null }) {
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-full bg-foreground px-3 py-1 text-background text-sm tabular-nums shadow-lg motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1"
+      className="smallcaps pointer-events-none fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-[4px] border border-border bg-popover px-3.5 py-1.5 font-serif text-[15px] text-foreground shadow-sheet oldstyle-nums motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1.5"
     >
       {text}
     </div>
@@ -432,21 +453,24 @@ function FirstRunHint() {
   return (
     <aside
       aria-label="Getting started"
-      className="mb-6 flex items-center gap-3 rounded-lg border border-dashed px-3 py-2 text-muted-foreground text-sm"
+      className="mb-10 flex max-w-[880px] items-center gap-3 border-border border-y py-2.5 font-serif text-[15px] text-muted-foreground italic"
     >
-      <LightbulbIcon aria-hidden className="size-4 shrink-0" />
+      <LightbulbIcon aria-hidden className="size-4 shrink-0 text-ochre" />
       <p className="min-w-0 flex-1">
         Click a line number or select code to ask or flag.{" "}
         {singleKeys ? (
           <>
-            Press <kbd className="rounded border bg-muted px-1 font-mono text-xs">?</kbd> for every
-            key.
+            Press{" "}
+            <kbd className="rounded-sm border border-border px-1 font-mono text-xs not-italic">
+              ?
+            </kbd>{" "}
+            for every key.
           </>
         ) : (
           "Every key is listed in the ⋯ menu."
         )}
       </p>
-      <Button variant="ghost" size="xs" onClick={saveHintSeen}>
+      <Button variant="text" size="xs" className="not-italic font-sans" onClick={saveHintSeen}>
         Hide tip
       </Button>
     </aside>
@@ -459,7 +483,7 @@ function SkipLink() {
     <button
       type="button"
       onClick={() => scrollToCommit(0)}
-      className="fixed top-2 left-2 z-50 -translate-y-16 rounded-md border bg-background px-3 py-2 font-medium text-sm shadow-lg outline-none focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
+      className="fixed top-2 left-2 z-50 -translate-y-16 rounded-[4px] border border-border bg-popover px-3 py-2 font-medium text-sm shadow-sheet outline-none focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
     >
       Skip to the first commit
     </button>
@@ -483,7 +507,7 @@ function useAllViewedCue(): void {
 
 function Page() {
   const { state, reconnecting, ended } = useReview();
-  const { indexOpen } = usePage();
+  const marginOn = useMarginOn();
   const definitions = useDefinitions();
   const { goTo, goToPlaces, depart, departures } = definitions;
   const going = useMemo(
@@ -514,43 +538,40 @@ function Page() {
             <div className="min-h-screen">
               <SkipLink />
               <Chrome>
-                <header className="h-11 border-b bg-background/95 backdrop-blur">
+                <header
+                  data-head
+                  className="h-[52px] border-transparent border-b bg-background/85 backdrop-blur-md transition-[border-color] duration-200 in-data-scrolled:border-border"
+                >
                   {/*
                    * The actions keep their width; the branch and the commit title truncate before they
-                   * overlap them. On a phone only the picker and the actions stay: ‹3/7› Ask Submit ⋯.
+                   * overlap them. On a phone the spine and the actions stay: ‹ ▬▬▬ › Ask Submit ⋯.
                    */}
-                  <div className="flex h-full items-center justify-between gap-2 px-3 text-sm sm:grid sm:grid-cols-[minmax(20ch,1fr)_minmax(0,auto)_minmax(max-content,1fr)] sm:px-4">
-                    <div className="flex min-w-0 items-baseline gap-1 max-sm:hidden">
+                  <div className="flex h-full items-center justify-between gap-2 px-3 sm:grid sm:grid-cols-[minmax(12ch,1fr)_minmax(180px,400px)_minmax(max-content,1fr)] sm:gap-4 sm:px-5">
+                    <div className="flex min-w-0 items-baseline gap-2.5 max-sm:hidden">
                       <a
                         href="/"
                         title="All sessions"
-                        className="shrink-0 rounded-sm font-semibold outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
+                        className="shrink-0 rounded-sm font-serif text-lede text-foreground italic leading-none tracking-[-0.01em] outline-none hover:text-ochre-ink focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
                       >
                         follow-me
                       </a>
-                      <span className="flex min-w-0 items-baseline gap-1 text-muted-foreground">
-                        <span aria-hidden>·</span>
+                      <span className="smallcaps flex min-w-0 items-baseline gap-1 font-serif text-[15px] text-muted-foreground max-lg:hidden">
                         <span className="min-w-0 truncate" title={state.anchor.branch}>
                           {state.anchor.branch}
                         </span>
                         <span className="shrink-0">→ {state.anchor.baseRef}</span>
                       </span>
                     </div>
-                    <div className="flex min-w-0 items-center gap-2">
-                      <StackPicker
-                        open={stackOpen}
-                        onOpenChange={setStackOpen}
-                        compact={indexOpen}
-                      />
-                      {definitions.back}
+                    <div className="flex min-w-0 flex-1 items-center justify-center max-sm:max-w-[150px]">
+                      <StackPicker open={stackOpen} onOpenChange={setStackOpen} />
                     </div>
-                    <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+                    <div className="flex items-center justify-end gap-1 sm:gap-2">
+                      {definitions.back}
                       {/* The server closes the stream once the review ends; that is not a reconnect. */}
                       {reconnecting && !ended ? <Reconnecting /> : <AgentPill />}
                       <span className="contents max-sm:hidden">
-                        <BranchCoverage />
                         <StaleCoverage />
-                        <CoverageToggle />
+                        <CoverageRing />
                       </span>
                       <UnreadMenu />
                       <AskBranch />
@@ -563,13 +584,21 @@ function Page() {
               </Chrome>
               <div className="flex">
                 <Index />
-                <main className="min-w-0 flex-1">
-                  <div className="mx-auto max-w-[1232px] px-3 sm:px-6">
-                    <BranchSummary />
-                    <FirstRunHint />
-                    {state.commits.map((commit) => (
-                      <CommitSection key={commitKey(commit)} commit={commit} />
-                    ))}
+                <main className="min-w-0 flex-1" data-margin={marginOn ? "on" : undefined}>
+                  {/* A left gutter wide enough for each chapter's hanging numeral once there is room. */}
+                  <div
+                    className={cn(
+                      "mx-auto pr-[var(--page-pr)] pl-[var(--page-pl)] [--page-pl:0.75rem] [--page-pr:0.75rem] sm:[--page-pl:1.5rem] sm:[--page-pr:1.5rem] folio:[--page-pl:5.25rem]",
+                      marginOn ? "max-w-[1360px]" : "max-w-[1100px]",
+                    )}
+                  >
+                    <MarginMode on={marginOn}>
+                      <BranchSummary />
+                      <FirstRunHint />
+                      {state.commits.map((commit) => (
+                        <CommitSection key={commitKey(commit)} commit={commit} />
+                      ))}
+                    </MarginMode>
                     <Finish onSubmit={() => setSubmitOpen(true)} />
                     <WalkthroughBar />
                   </div>

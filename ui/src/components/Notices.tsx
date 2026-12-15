@@ -226,7 +226,12 @@ export function UnreadMenu() {
   return (
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" aria-label={`${unread.length} new from the agent`}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="caps h-7 gap-1 px-1.5 font-semibold text-violet-ink"
+          aria-label={`${unread.length} new from the agent`}
+        >
           <BellIcon />
           {unread.length} new
         </Button>

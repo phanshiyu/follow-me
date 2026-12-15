@@ -1,31 +1,22 @@
 import { ArrowDownIcon, CheckIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { cn } from "@/lib/utils";
 import { answeredCount } from "../lib/answers.ts";
 import { api } from "../lib/api.ts";
 import { composeComment, type Draft } from "../lib/compose.ts";
 import { flash, jumpToThread } from "../lib/jump.ts";
-import { useMedia } from "../lib/media.ts";
-import {
-  answersLine,
-  continueAt,
-  describeEntry,
-  firstAnswered,
-  type Marks,
-  viewedOf,
-} from "../lib/outline.ts";
+import { answersLine, continueAt, firstAnswered, viewedOf } from "../lib/outline.ts";
 import { commitStats } from "../lib/rows.ts";
-import { fromPointer, scrollToCommit, useCurrent } from "../page.tsx";
+import { fromPointer, scrollToCommit } from "../page.tsx";
 import { useAnswers, useDerived, usePlacements, useReview } from "../store.tsx";
 import { AnswerCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { CommentBox } from "./CommentBox.tsx";
-import { Tip, WriteButton } from "./Gate.tsx";
+import { WriteButton } from "./Gate.tsx";
 import { boxActions } from "./Hunk.tsx";
 import { useMarks } from "./Index.tsx";
+import { TitleSpine } from "./Spine.tsx";
 import { ThreadCard } from "./Thread.tsx";
 
 function usePostOnBranch() {
@@ -40,14 +31,18 @@ function usePostOnBranch() {
 export function AskBranch() {
   const [open, setOpen] = useState(false);
   const post = usePostOnBranch();
-  // Below 1280px the button is only its icon, so a tooltip names it.
-  const wide = useMedia("(min-width: 1280px)");
+  // Only its icon shows, so a tooltip names it.
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <WriteButton variant="outline" size="sm" tip={wide ? null : "Ask about the branch"}>
+        <WriteButton
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground"
+          tip="Ask about the branch"
+        >
           <MessageCircleQuestionIcon aria-hidden />
-          <span className="max-xl:sr-only">Ask about the branch</span>
+          <span className="sr-only">Ask about the branch</span>
         </WriteButton>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[420px] p-0">
@@ -79,61 +74,6 @@ function toFirstAnswer(id: string | null): void {
 }
 
 /**
- * One bar per commit: filled once viewed, a dot over it while threads are open, an amber tick while
- * the agent's concerns wait. Each is a way to its commit.
- */
-function Progress({ marks }: { marks: readonly Marks[] }) {
-  const { state } = useReview();
-  const current = useCurrent();
-  return (
-    <ol aria-label="Commits" className="flex gap-1">
-      {state.commits.map((commit) => {
-        const mine = marks[commit.index];
-        if (mine === undefined) return null;
-        const name = describeEntry(commit, mine);
-        return (
-          <li key={commit.index} className="min-w-0 flex-1">
-            <Tip tip={name}>
-              <button
-                type="button"
-                aria-label={name}
-                aria-current={commit.index === current ? "location" : undefined}
-                onClick={(event) => scrollToCommit(commit.index, { smooth: fromPointer(event) })}
-                className="group relative flex h-6 w-full items-center rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-1"
-              >
-                <span
-                  className={cn(
-                    "h-1.5 w-full rounded-full transition-colors",
-                    mine.viewed
-                      ? "bg-emerald-500 group-hover:bg-emerald-600"
-                      : commit.index === current
-                        ? "bg-foreground/35 group-hover:bg-foreground/45"
-                        : "bg-muted-foreground/20 group-hover:bg-muted-foreground/35",
-                  )}
-                />
-                <span aria-hidden className="absolute top-0 left-1/2 flex -translate-x-1/2 gap-0.5">
-                  {mine.open > 0 ? (
-                    <span
-                      className={cn(
-                        "size-1.5 rounded-full",
-                        mine.waiting > 0 ? "bg-violet-500" : "bg-muted-foreground",
-                      )}
-                    />
-                  ) : null}
-                  {mine.undecided > 0 ? (
-                    <span className="size-1.5 rounded-full bg-amber-500" />
-                  ) : null}
-                </span>
-              </button>
-            </Tip>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/**
  * What the branch is at a glance: its name, the plan version, its size, how far the reading has
  * come and where to carry on, then talk about no line in particular.
  */
@@ -157,72 +97,81 @@ export function BranchSummary() {
   const open = marks.reduce((sum, m) => sum + m.open, 0);
   const undecided = marks.reduce((sum, m) => sum + m.undecided, 0);
   const next = continueAt(marks);
+  const read = next === null;
   return (
-    <section aria-label="Branch" className="space-y-6 py-6">
-      <div className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 className="min-w-0 font-semibold text-xl tracking-tight [overflow-wrap:anywhere]">
-            {state.anchor.branch} <span className="font-normal text-muted-foreground">→</span>{" "}
-            {state.anchor.baseRef}
-          </h1>
-          <Badge variant="outline" className="text-muted-foreground">
-            plan v{state.version}
-          </Badge>
-        </div>
-        <p className="text-muted-foreground text-sm">
+    <section aria-label="Branch" className="pt-14 pb-16 sm:pt-16">
+      <div className="max-w-[880px]">
+        <p className="smallcaps font-serif text-entry text-muted-foreground">Review of</p>
+        <h1 className="mt-1 font-medium font-serif text-[28px] text-foreground leading-[34px] tracking-[-0.015em] [overflow-wrap:anywhere] sm:text-title">
+          {state.anchor.branch}
+          <span className="mt-1 block font-normal text-lede text-muted-foreground italic">
+            {" "}
+            into {state.anchor.baseRef}
+          </span>
+        </h1>
+        <p className="mt-5 font-serif text-body text-foreground/85 oldstyle-nums">
           {plural(state.commits.length, "commit")} · {plural(files, "file")} ·{" "}
-          <span className="text-emerald-700 tabular-nums dark:text-emerald-400">
-            +{lines.added}
-          </span>{" "}
-          <span className="text-rose-700 tabular-nums dark:text-rose-400">−{lines.removed}</span>
+          <span className="font-sans text-[15px] text-add tabular-nums">+{lines.added}</span>{" "}
+          <span className="font-sans text-[15px] text-del tabular-nums">−{lines.removed}</span>
           {open === 0 ? null : <> · {plural(open, "open thread")}</>}
           {undecided === 0 ? null : (
-            <> · {undecided === 1 ? "1 concern to decide" : `${undecided} concerns to decide`}</>
+            <>
+              {" "}
+              ·{" "}
+              <span className="whitespace-nowrap text-vermilion">
+                {undecided === 1 ? "1 concern to decide" : `${undecided} concerns to decide`}
+              </span>
+            </>
           )}
+          <span className="smallcaps ml-2 text-muted-foreground">plan v{state.version}</span>
         </p>
-        <div className="space-y-1.5">
-          <Progress marks={marks} />
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
-            <span
-              className={cn(
-                "flex items-center gap-1 tabular-nums",
-                next === null ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground",
-              )}
-            >
-              {next === null ? <CheckIcon aria-hidden className="size-4" /> : null}
-              {viewedOf(marks)}
+        <div className="mt-9 max-w-[560px]">
+          <TitleSpine />
+        </div>
+        <div className="mt-7 flex flex-wrap items-baseline gap-x-6 gap-y-2">
+          {read ? (
+            <span className="flex items-center gap-2 font-serif text-lede text-foreground italic">
+              Read through
+              <CheckIcon aria-hidden className="size-4 text-add" />
+              <span className="smallcaps text-[15px] text-muted-foreground not-italic">
+                {viewedOf(marks)}
+              </span>
             </span>
-            <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              {said === null ? null : (
-                <span className="flex items-center gap-1.5">
-                  <span className="text-muted-foreground">{said}</span>
-                  <Button
-                    variant="link"
-                    size="xs"
-                    className="h-6 px-0"
-                    onClick={() => toFirstAnswer(firstAnswered(state.previous))}
-                  >
-                    First answer →
-                  </Button>
-                </span>
-              )}
-              {next === null ? null : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={(event) => scrollToCommit(next, { smooth: fromPointer(event) })}
-                >
-                  Continue: commit {next + 1}
-                  <ArrowDownIcon aria-hidden />
-                </Button>
-              )}
+          ) : (
+            <>
+              <Button
+                variant="ink"
+                size="sm"
+                className="text-[15px]"
+                onClick={(event) => scrollToCommit(next, { smooth: fromPointer(event) })}
+              >
+                {next === 0 ? "Begin reading" : `Continue: commit ${next + 1}`}
+                <ArrowDownIcon aria-hidden />
+              </Button>
+              <span className="smallcaps font-serif text-[15px] text-muted-foreground oldstyle-nums">
+                {viewedOf(marks)}
+              </span>
+            </>
+          )}
+          {said === null ? null : (
+            <span className="flex items-baseline gap-2">
+              <span className="font-serif text-[15px] text-muted-foreground italic">{said}</span>
+              <Button
+                variant="text"
+                size="xs"
+                onClick={() => toFirstAnswer(firstAnswered(state.previous))}
+              >
+                First answer →
+              </Button>
             </span>
-          </div>
+          )}
         </div>
       </div>
       {general.length + homeless.length + lost.length === 0 ? null : (
-        <div className="space-y-2">
-          <h2 className="font-medium text-sm">Branch discussion</h2>
+        <div className="mt-14 max-w-[760px] space-y-2">
+          <h2 className="smallcaps flex items-center gap-3 font-serif text-entry text-muted-foreground after:h-px after:flex-1 after:bg-border">
+            Branch discussion
+          </h2>
           {homeless.map((card) => (
             <AnswerCard key={card.id} card={card} className="ml-0" />
           ))}

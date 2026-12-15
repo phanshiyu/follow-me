@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { render } from "vitest-browser-react";
 import { aComment, aHunk, aLongState, aReply, aState, HUNK } from "../test/factories.ts";
 import { goToCommit } from "../test/pages.ts";
 import { renderReview } from "../test/render.tsx";
+import { Ticked } from "./Thread.tsx";
 
 const thread = () => page.getByRole("article", { name: "Question thread" });
 const bell = () => page.getByRole("button", { name: /new from the agent/ });
@@ -55,6 +57,16 @@ test("a reply taller than the screen counts as read once it fills half of it", a
 
   const turn = () => thread().element().querySelector('[data-turn="agent"]');
   await expect.poll(() => turn()?.getBoundingClientRect().height ?? 0).toBeGreaterThan(1800);
+  // In the margin the hunk grows to hold the reply a moment later; read it once it has, or the
+  // page would grow under the reader and carry them past it.
+  await expect
+    .poll(() => {
+      const note = turn()?.closest("[data-note]");
+      const block = note?.closest("[data-margin-block]");
+      if (note === null || note === undefined || block === null || block === undefined) return true;
+      return block.getBoundingClientRect().bottom >= note.getBoundingClientRect().bottom - 1;
+    })
+    .toBe(true);
   turn()?.scrollIntoView({ block: "center" });
   await expect.element(bell()).not.toBeInTheDocument();
 });
@@ -159,7 +171,7 @@ test("Resolve reaches the server, folds the thread with its reply count, and Reo
   const folded = page.getByRole("article", { name: "Resolved thread" });
   await expect
     .poll(() => folded.element().textContent)
-    .toBe("Resolved· Why check a before b? · 1 replyReopen");
+    .toBe("Resolved — Why check a before b? · 1 replyReopen");
 
   await folded.getByRole("button", { name: "Reopen" }).click();
   await expect.element(thread()).toBeVisible();
@@ -260,4 +272,14 @@ test("a thread that arrives while the page is open rises in; the ones it opened 
   const later = page.getByRole("article", { name: "Thread" });
   await expect.element(later).toHaveClass(/rise-in/);
   expect(first.element().className).not.toMatch(/rise-in/);
+});
+
+test("short notes set their `code spans` as code and leave a lone backtick alone", async () => {
+  const screen = await render(
+    <p>
+      <Ticked text="a caller with `cost` tokens, and a stray ` here" />
+    </p>,
+  );
+  expect(screen.container.querySelector("code")?.textContent).toBe("cost");
+  expect(screen.container.textContent).toBe("a caller with cost tokens, and a stray ` here");
 });

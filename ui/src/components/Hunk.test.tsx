@@ -110,17 +110,18 @@ test("keyboard focus draws a 2px outline in the focus colour on rows and buttons
   expect(style.outlineWidth).toBe("2px");
   expect(style.outlineOffset).toBe("-2px");
   const focus = getComputedStyle(document.documentElement).getPropertyValue("--focus").trim();
-  expect(focus).toBe("oklch(0.55 0.2 260)");
+  expect(focus).toBe("oklch(0.46 0.14 258)");
 });
 
-test("line numbers use the gutter ink, which passes AA on the changed rows' tint", async () => {
+test("line numbers use the gutter ink, and a changed row lights the gutter's inner edge", async () => {
   await renderReview(aState());
   const gutter = row(/^Added 4/)
     .element()
     .querySelector<HTMLElement>("[data-gutter]");
   if (gutter === null) throw new Error("a row has a gutter");
   expect(gutter.className).toContain("text-[var(--gutter-fg)]");
-  expect(gutter.className).toContain("bg-[var(--diff-add-gutter)]");
+  expect(gutter.className).toContain("shadow-[inset_-2px_0_0_var(--add)]");
+  expect(row(/^Added 4/).element().className).toContain("bg-[var(--diff-add-code)]");
 });
 
 /** One commit that replaces a content type in place. */

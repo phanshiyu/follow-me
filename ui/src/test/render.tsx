@@ -27,7 +27,17 @@ export async function renderReview(state: State, routes?: (server: FakeServer) =
       <ReviewPage />
     </ReviewProvider>,
   );
+  await settle();
   return { screen, server };
+}
+
+/**
+ * Waits for the page's fonts, then for the margin's next layout: text reflows when a font lands
+ * and the margin follows a moment later, so a test acting sooner could aim at a note mid-move.
+ */
+export async function settle(): Promise<void> {
+  await document.fonts.ready;
+  await new Promise((done) => setTimeout(done, 120));
 }
 
 /** The hand-off page over a fake server that reports these items. */
