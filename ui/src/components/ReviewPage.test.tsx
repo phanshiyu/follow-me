@@ -77,7 +77,9 @@ test("on a phone the index gives way to the stack, and coverage moves into ⋯",
   expect(document.documentElement.scrollWidth).toBe(390);
 
   await page.getByRole("button", { name: "Page options" }).click();
-  await expect.element(page.getByText("Tests ran 66% of changed lines")).toBeVisible();
+  await expect
+    .element(page.getByRole("menu").getByText("Tests ran 66% of changed lines"))
+    .toBeVisible();
   await page.getByRole("menuitemcheckbox", { name: "Show coverage" }).click();
   expect(document.querySelector("[data-coverage]")).toBeNull();
 

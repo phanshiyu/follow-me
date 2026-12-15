@@ -97,11 +97,14 @@ test("a removed row has no tip line, so it gets no mark", () => {
   expect(page.commits[0]).toEqual({ total: 1, run: 0, partly: 0 });
 });
 
-test("the percentage rounds down, and the tone is red before amber", () => {
+test("the percentage rounds down, and the tone follows thresholds at 90% and 70%", () => {
   expect(percentOf({ total: 3, run: 2, partly: 0 })).toBe(66);
   expect(percentOf({ total: 1000, run: 999, partly: 0 })).toBe(99);
   expect(toneOf({ total: 3, run: 2, partly: 1 })).toBe("uncovered");
-  expect(toneOf({ total: 3, run: 3, partly: 1 })).toBe("partly");
+  expect(toneOf({ total: 100, run: 84, partly: 0 })).toBe("partly");
+  expect(toneOf({ total: 100, run: 70, partly: 0 })).toBe("partly");
+  expect(toneOf({ total: 100, run: 69, partly: 0 })).toBe("uncovered");
+  expect(toneOf({ total: 100, run: 90, partly: 3 })).toBe("covered");
   expect(toneOf({ total: 3, run: 3, partly: 0 })).toBe("covered");
 });
 
