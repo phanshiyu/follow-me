@@ -416,6 +416,7 @@ function RefChip({
 }) {
   const [peek, setPeek] = useState<"hover" | "pinned" | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const button = useRef<HTMLButtonElement>(null);
   const { ref } = placed;
   const where = refWhere(placed, own);
   const onPage = placed.kind === "on";
@@ -423,6 +424,7 @@ function RefChip({
     <Popover open={peek !== null} onOpenChange={(on) => (on ? undefined : setPeek(null))}>
       <PopoverAnchor asChild>
         <button
+          ref={button}
           type="button"
           className="ref-chip"
           data-ref-chip={ref.n}
@@ -467,6 +469,12 @@ function RefChip({
           // Focus never moves in, so a later focus change elsewhere (the code row taking it after
           // the click) is not leaving the peek. A click outside or Esc still closes it.
           onFocusOutside={(event) => event.preventDefault()}
+          // The chip toggles the peek itself: a press on it is not a press outside, or a glance
+          // that is showing would close on the press and the click could not pin it.
+          onPointerDownOutside={(event) => {
+            if (event.target instanceof Node && button.current?.contains(event.target))
+              event.preventDefault();
+          }}
         >
           <RefPeek placed={placed} />
         </PopoverContent>
