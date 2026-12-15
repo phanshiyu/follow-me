@@ -15,7 +15,6 @@ import { titleOf } from "../lib/commit.ts";
 import { isMac } from "../lib/definition.ts";
 import { continueAt } from "../lib/outline.ts";
 import { navigate } from "../lib/route.ts";
-import type { PlacedConcern, ProjectedCommit } from "../lib/wire.ts";
 import { goToThread, landOn, scrollToCommit, usePage } from "../page.tsx";
 import { useReview } from "../store.tsx";
 import { WriteButton } from "./Gate.tsx";
@@ -31,7 +30,10 @@ function firstOpenThread(): void {
   if (card !== null) landOn(card);
 }
 
-type Undecided = { readonly concern: PlacedConcern; readonly commit: ProjectedCommit };
+// Named from the store rather than wire.ts, which the contract keeps components from importing.
+type Commit = ReturnType<typeof useReview>["state"]["commits"][number];
+type Concern = NonNullable<Commit["concerns"]>[number];
+type Undecided = { readonly concern: Concern; readonly commit: Commit };
 
 /** One figure of the summary; a way to the first of what it counts, when there is one. */
 function Figure({
@@ -110,7 +112,7 @@ export function SubmitDialog({
     const first = list[0];
     return first === undefined ? null : () => go(() => goToThread(first.id, commitOf(first)));
   };
-  const decide = (id: PlacedConcern["id"], decision: "kept" | "dismissed") =>
+  const decide = (id: Concern["id"], decision: "kept" | "dismissed") =>
     run(() => api.decide(id, decision));
   const decideAll = (decision: "kept" | "dismissed") =>
     run(async () => {

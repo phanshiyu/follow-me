@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "vitest";
 import { render } from "vitest-browser-react";
-import { PageProvider, useCurrent, usePage } from "./page.tsx";
-import { ReviewProvider } from "./store.tsx";
-import { aState } from "./test/factories.ts";
-import { type FakeServer, fakeServer } from "./test/server.ts";
+import { PageProvider, useCurrent, usePage } from "../page.tsx";
+import { ReviewProvider } from "../store.tsx";
+import { aState } from "../test/factories.ts";
+import { type FakeServer, fakeServer } from "../test/server.ts";
 
 let server: FakeServer | null = null;
 afterEach(() => {
