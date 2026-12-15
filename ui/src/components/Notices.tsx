@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { jumpToThread } from "../lib/jump.ts";
+import { loadSet, saveSet } from "../lib/storage.ts";
 import { type Notice, noticeOf, titleOfNotice } from "../lib/unread.ts";
 import { usePage } from "../page.tsx";
 import { useReview } from "../store.tsx";
@@ -40,6 +41,33 @@ function useHidden(): boolean {
 }
 
 const OPEN_BELL = "follow-me:open-bell";
+
+/** Whether the browser could still ask for notifications: supported, and not yet answered. */
+function mayAsk(): boolean {
+  return "Notification" in window && Notification.permission === "default";
+}
+
+/**
+ * After the agent answered while this tab was in the background, once per session, an offer to
+ * be told next time. Either answer ends it; the browser's own prompt comes only from Turn on.
+ */
+function useNotifyOffer(missed: boolean) {
+  const { notify, setNotify } = usePage();
+  const [answered, setAnswered] = useState(() => loadSet("offers").has("notify"));
+  const answer = useCallback(() => {
+    setAnswered(true);
+    saveSet("offers", new Set([...loadSet("offers"), "notify"]));
+  }, []);
+  const show = missed && !answered && !notify && mayAsk();
+  return {
+    show,
+    accept: () => {
+      answer();
+      void setNotify(true);
+    },
+    decline: answer,
+  };
+}
 /** At most this many of the agent's toasts show at once; more fold into one. */
 const MAX_TOASTS = 2;
 
@@ -97,6 +125,8 @@ export function Notices() {
   const open = useOpen();
   const hidden = useHidden();
   const [toasts, setToasts] = useState<readonly Shown[]>([]);
+  const [missed, setMissed] = useState(false);
+  const offer = useNotifyOffer(missed);
   const handled = useRef(0);
   const latest = useRef(state);
   latest.current = state;
@@ -112,6 +142,7 @@ export function Notices() {
         : [{ key: notice.key, notice, title: titleOfNotice(notice, latest.current) }];
     });
     if (shown.length === 0) return;
+    if (document.hidden) setMissed(true);
     const toasted = shown.filter((s) => s.notice.kind !== "version");
     setToasts((before) => [
       ...before,
@@ -149,6 +180,17 @@ export function Notices() {
   return (
     <ToastStack>
       <FailureToasts />
+      {offer.show && !hidden ? (
+        <Toast
+          key="notify-offer"
+          title="Hear when the agent answers?"
+          preview="Get a notification when it replies while this tab is in the background."
+          action="Turn on"
+          ms={null}
+          onAction={offer.accept}
+          onDismiss={offer.decline}
+        />
+      ) : null}
       {live.length > MAX_TOASTS ? (
         <Toast
           key="folded"

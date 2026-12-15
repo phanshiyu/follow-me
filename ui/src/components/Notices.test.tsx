@@ -233,3 +233,36 @@ test("a write no one claimed fails into an error toast whose Retry runs it again
   // The header strip is only for a review that ended.
   expect(page.getByText("This review has ended").elements()).toHaveLength(0);
 });
+
+test("after the agent answered in a background tab, the page offers notifications once", async () => {
+  const asked = vi.fn(async () => "granted");
+  vi.stubGlobal(
+    "Notification",
+    Object.assign(class {}, { permission: "default", requestPermission: asked }),
+  );
+  const { server } = await awayFromThread();
+  const offer = () =>
+    page
+      .getByRole("article", { name: "Notification" })
+      .filter({ hasText: "Hear when the agent answers?" });
+  server.push(agentReply);
+  await expect.element(page.getByRole("button", { name: "1 new from the agent" })).toBeVisible();
+  expect(offer().elements()).toHaveLength(0);
+
+  hide(true);
+  server.push({ ...agentReply, reply: aReply({ id: JSON.parse('"r_hidden"'), body: "Later." }) });
+  await expect.element(page.getByRole("button", { name: "2 new from the agent" })).toBeVisible();
+  hide(false);
+  await expect.element(offer()).toBeVisible();
+  expect(asked).not.toHaveBeenCalled();
+  await offer().getByRole("button", { name: "Turn on" }).click();
+  await expect.poll(() => asked.mock.calls.length).toBe(1);
+  await expect.element(offer()).not.toBeInTheDocument();
+
+  hide(true);
+  server.push({ ...agentReply, reply: aReply({ id: JSON.parse('"r_again"'), body: "Again." }) });
+  await expect.element(page.getByRole("button", { name: "3 new from the agent" })).toBeVisible();
+  hide(false);
+  await new Promise((r) => setTimeout(r, 200));
+  expect(offer().elements()).toHaveLength(0);
+});
