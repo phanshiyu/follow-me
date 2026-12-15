@@ -671,6 +671,7 @@ export function Hunk({
                         className="my-2 ml-[var(--code-x)] max-w-[760px] max-sm:mx-1"
                         kind={box}
                         initialBody={boxBody ?? ""}
+                        draftKey={`pick|${commit.index}|${hunk.id}|${pick.lines.join(",")}`}
                         label={`${box === "ask" ? "Ask about" : "Flag"} ${describeRows(hunk.body, at, pick.lines)}`}
                         onCancel={() => setPick(null)}
                         actions={boxActions(post)}

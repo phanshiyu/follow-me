@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import { saveSet } from "../lib/storage.ts";
-import { aComment, aLongState, aReply } from "../test/factories.ts";
+import { aComment, aLongState, aReply, aState } from "../test/factories.ts";
 import { goToCommit } from "../test/pages.ts";
 import { renderReview } from "../test/render.tsx";
 import { Toast } from "./Toast.tsx";
@@ -139,11 +139,131 @@ test("permission is asked only when the reviewer turns the switch on", async () 
 test("a toast goes after its time, but not while the pointer is on it", async () => {
   const gone = vi.fn();
   await render(
-    <Toast title="Agent replied" preview="Because" ms={300} onView={() => {}} onDismiss={gone} />,
+    <Toast
+      title="Agent replied"
+      preview="Because"
+      ms={300}
+      action="View"
+      onAction={() => {}}
+      onDismiss={gone}
+    />,
   );
   await userEvent.hover(page.getByRole("article", { name: "Notification" }));
   await new Promise((r) => setTimeout(r, 600));
   expect(gone).not.toHaveBeenCalled();
   await userEvent.unhover(page.getByRole("article", { name: "Notification" }));
   await expect.poll(() => gone.mock.calls.length).toBe(1);
+});
+
+test("a toast also stays while focus is in it, so a keyboard reader gets the same time", async () => {
+  const gone = vi.fn();
+  await render(
+    <Toast title="Agent replied" ms={300} action="View" onAction={() => {}} onDismiss={gone} />,
+  );
+  page.getByRole("button", { name: "View" }).element().focus();
+  await new Promise((r) => setTimeout(r, 600));
+  expect(gone).not.toHaveBeenCalled();
+  page.getByRole("button", { name: "View" }).element().blur();
+  await expect.poll(() => gone.mock.calls.length).toBe(1);
+});
+
+function reply(id: string, commentId: string, body: string) {
+  return {
+    type: "reply" as const,
+    commentId: JSON.parse(`"${commentId}"`),
+    reply: aReply({ id: JSON.parse(`"${id}"`), body }),
+  };
+}
+
+test("a third answer folds the toasts into one that opens the list; previews are plain text", async () => {
+  const { server } = await awayFromThread();
+  server.push(reply("r_c1", "c_aaaaaa", "Because **a** is read `first`."));
+  const toasts = () => page.getByRole("article", { name: "Notification" });
+  await expect.element(toasts().getByText("Because a is read first.")).toBeVisible();
+  server.push(reply("r_c2", "c_aaaaaa", "Second."));
+  await expect.poll(() => toasts().elements().length).toBe(2);
+  server.push(reply("r_c3", "c_aaaaaa", "Third."));
+  await expect.element(page.getByText("3 new from the agent", { exact: true })).toBeVisible();
+  expect(toasts().elements()).toHaveLength(1);
+
+  await toasts().getByRole("button", { name: "Show all" }).click();
+  await expect.element(page.getByRole("menuitem", { name: /Mark all as read/ })).toBeVisible();
+  await page.getByRole("menuitem", { name: /Mark all as read/ }).click();
+  await expect
+    .element(page.getByRole("button", { name: /new from the agent/ }))
+    .not.toBeInTheDocument();
+  await expect.poll(() => toasts().elements().length).toBe(0);
+});
+
+test("a new plan version makes no toast; its banner says it", async () => {
+  const { server } = await awayFromThread();
+  server.push({
+    type: "version",
+    version: JSON.parse("2"),
+    hash: "h2",
+    carried: [
+      {
+        comment: aComment(),
+        unit: null,
+        offsets: null,
+        changed: true,
+        path: JSON.parse('"src/lib.js"'),
+        newLine: null,
+      },
+    ],
+  });
+  await expect.element(page.getByRole("button", { name: "1 new from the agent" })).toBeVisible();
+  expect(page.getByRole("article", { name: "Notification" }).elements()).toHaveLength(0);
+});
+
+test("a write no one claimed fails into an error toast whose Retry runs it again", async () => {
+  const { server } = await renderReview(aState({ comments: [aComment({ replies: [aReply()] })] }));
+  let attempts = 0;
+  server.on("POST", "/api/resolved", () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error("boom");
+    return { resolved: ["c_aaaaaa"] };
+  });
+  await page.getByRole("button", { name: "Resolve" }).click();
+  const error = page.getByRole("alert");
+  await expect.element(error.getByText("Couldn't save that")).toBeVisible();
+  await expect.element(error.getByText("boom. Nothing changed on the page.")).toBeVisible();
+  await error.getByRole("button", { name: "Retry" }).click();
+  await expect.poll(() => attempts).toBe(2);
+  await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  // The header strip is only for a review that ended.
+  expect(page.getByText("This review has ended").elements()).toHaveLength(0);
+});
+
+test("after the agent answered in a background tab, the page offers notifications once", async () => {
+  const asked = vi.fn(async () => "granted");
+  vi.stubGlobal(
+    "Notification",
+    Object.assign(class {}, { permission: "default", requestPermission: asked }),
+  );
+  const { server } = await awayFromThread();
+  const offer = () =>
+    page
+      .getByRole("article", { name: "Notification" })
+      .filter({ hasText: "Hear when the agent answers?" });
+  server.push(agentReply);
+  await expect.element(page.getByRole("button", { name: "1 new from the agent" })).toBeVisible();
+  expect(offer().elements()).toHaveLength(0);
+
+  hide(true);
+  server.push({ ...agentReply, reply: aReply({ id: JSON.parse('"r_hidden"'), body: "Later." }) });
+  await expect.element(page.getByRole("button", { name: "2 new from the agent" })).toBeVisible();
+  hide(false);
+  await expect.element(offer()).toBeVisible();
+  expect(asked).not.toHaveBeenCalled();
+  await offer().getByRole("button", { name: "Turn on" }).click();
+  await expect.poll(() => asked.mock.calls.length).toBe(1);
+  await expect.element(offer()).not.toBeInTheDocument();
+
+  hide(true);
+  server.push({ ...agentReply, reply: aReply({ id: JSON.parse('"r_again"'), body: "Again." }) });
+  await expect.element(page.getByRole("button", { name: "3 new from the agent" })).toBeVisible();
+  hide(false);
+  await new Promise((r) => setTimeout(r, 200));
+  expect(offer().elements()).toHaveLength(0);
 });

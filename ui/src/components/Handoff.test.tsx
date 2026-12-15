@@ -67,3 +67,27 @@ test("an item said before a swap names the version its code changed after and to
     body: { comment: "c_vvvvvv", excluded: true },
   });
 });
+
+test("an excluded item says so in words and stays readable; a quote shows its diff marks", async () => {
+  const added = aComment({
+    kind: undefined,
+    body: "Guard both arguments in one call.",
+    anchor: JSON.parse(
+      JSON.stringify({
+        kind: "hunk",
+        unit: "h_7da8387be1bf",
+        commit: 1,
+        changes: [2],
+        offsets: [3],
+      }),
+    ),
+  });
+  await renderHandoff(aState({ comments: [added, question] }), items);
+  const asked = page.getByRole("article", { name: "Question src/lib.js:4 (new)" });
+  await expect.element(asked.getByText("Excluded", { exact: true })).toBeVisible();
+  expect(getComputedStyle(asked.element()).opacity).toBe("1");
+  const flagged = page.getByRole("article", { name: "Flag src/lib.js:4-5 (new)" });
+  const row = flagged.getByText("  assertNumber(a);").element().parentElement;
+  expect(row?.className).toContain("bg-emerald-500/12");
+  expect(row?.textContent).toBe("+  assertNumber(a);");
+});

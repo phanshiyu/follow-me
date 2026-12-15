@@ -20,6 +20,7 @@ import { isConcernId, isOfferId, isPlanVersion } from "./plan.ts";
 import { type Earlier, renderReport, reportItems } from "./prompt.ts";
 import { coverageAt, isLockToken, readCoverageIn, SessionFileError } from "./session.ts";
 import type {
+  AgentPresence,
   Candidate,
   CarriedComment,
   CarriedConcern,
@@ -122,6 +123,8 @@ export type HostOptions = {
   readonly load: Loader;
   /** Where the built page lives; tests point it at a stand-in. */
   readonly uiDir?: URL;
+  /** How long an agent counts as listening after its last poll ends; tests shorten it. */
+  readonly agentGraceMs?: number;
 };
 
 /** The requested port is taken; host.ts decides whether that is our server or a stranger. */
@@ -312,51 +315,118 @@ function tildePath(path: string): string {
   return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
-type IndexRow = { readonly summary: HostedSummary; readonly openedAt: number };
+type IndexRow = {
+  readonly summary: HostedSummary;
+  readonly openedAt: number;
+  /** When anything last happened in the session: a comment, a reply, a decision, a swap. */
+  readonly activeAt: number;
+  /** Threads of the review not resolved. */
+  readonly open: number;
+  /** Whether an agent is listening to it now. */
+  readonly listening: boolean;
+};
 
-function indexPage(rows: readonly IndexRow[], now: number): string {
-  const items = rows.map(({ summary: s, openedAt }) => {
-    const mode =
-      s.mode === "walk"
-        ? '<span class="mode walk">code review</span>'
-        : `<span class="mode split">plan review v${s.version}</span>`;
-    const count = `${s.comments} comment${s.comments === 1 ? "" : "s"}`;
-    const repo = escapeHtml(basename(s.repo));
-    return `      <li>
-        <a class="session" href="${s.url}"><span class="repo">${repo}</span> <span class="branch">${escapeHtml(s.branch)}</span></a>
-        ${mode}
-        <span class="muted">${count} · opened ${ago(now - openedAt)}</span>
-        <span class="path muted">${escapeHtml(tildePath(s.repo))}</span>
-      </li>`;
-  });
-  const body =
-    items.length === 0
-      ? `    <section class="empty">
-      <h1>No sessions yet</h1>
-      <p>Ask your coding agent to review a branch with follow-me. Each review opens here.</p>
-      <p><a href="https://github.com/phanshiyu/follow-me#readme">How follow-me works</a></p>
-    </section>`
-      : `    <h1>Sessions</h1>
-    <ul class="session-index">
-${items.join("\n")}
-    </ul>`;
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** The review page's own stylesheet, so the server's pages share its fonts and colour tokens. */
+async function pageStyles(uiDir: URL): Promise<string> {
+  const html = (await readUi(uiDir, "index.html"))?.toString() ?? "";
+  const href = /<link rel="stylesheet"[^>]*href="(\/assets\/[\w.-]+\.css)"/.exec(html)?.[1];
+  return href === undefined ? "" : `\n    <link rel="stylesheet" href="${href}" />`;
+}
+
+/**
+ * The frame of the server's own pages: the page's stylesheet when built, then style.css, and the
+ * page's dark class set before the first paint from the reader's colour scheme.
+ */
+function serverPage(title: string, styles: string, main: string): string {
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>follow-me sessions</title>
+    <title>${escapeHtml(title)}</title>${styles}
     <link rel="stylesheet" href="/style.css" />
+    <script>document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches)</script>
   </head>
-  <body class="index">
-    <header class="topbar"><strong>follow-me</strong></header>
-    <main class="index-main">
-${body}
+  <body class="fm-server">
+    <header class="fm-top"><a class="fm-mark" href="/">follow-me</a></header>
+    <main class="fm-main">
+${main}
     </main>
   </body>
 </html>
 `;
+}
+
+/** A centred card: an icon, a title, one sentence and one way on. */
+function messageCard(icon: string, title: string, sentence: string, action: string): string {
+  return `      <section class="fm-card">
+        <span class="fm-icon" aria-hidden="true">${icon}</span>
+        <h1>${title}</h1>
+        <p>${sentence}</p>
+        ${action}
+      </section>`;
+}
+
+const ICON_INBOX =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>';
+const ICON_ENDED =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
+
+/** The page a link to a session that is not hosted gets. */
+async function endedPage(uiDir: URL): Promise<string> {
+  return serverPage(
+    "This review has ended · follow-me",
+    await pageStyles(uiDir),
+    messageCard(
+      ICON_ENDED,
+      "This review has ended",
+      "It was handed back to your agent, or the link is from a session that no longer runs.",
+      '<a class="fm-button" href="/">All sessions</a>',
+    ),
+  );
+}
+
+/** Every hosted session, the most recently active first; each whole row opens its review. */
+async function indexPage(rows: readonly IndexRow[], now: number, uiDir: URL): Promise<string> {
+  const sorted = [...rows].sort((a, b) => b.activeAt - a.activeAt);
+  const items = sorted.map(({ summary: s, openedAt, activeAt, open, listening }) => {
+    const mode = s.mode === "walk" ? "code review" : `plan v${s.version}`;
+    const meta = [
+      plural(open, "open thread"),
+      plural(s.comments, "comment"),
+      `opened ${ago(now - openedAt)}`,
+    ].join(" · ");
+    const agent = listening
+      ? '<span class="fm-agent"><span class="fm-dot" aria-hidden="true"></span>Agent listening</span>'
+      : "";
+    return `        <li>
+          <a class="fm-row" href="${s.url}">
+            <span class="fm-name"><span class="fm-repo">${escapeHtml(basename(s.repo))}</span> <span class="fm-branch">${escapeHtml(s.branch)}</span> <span class="fm-chip">${mode}</span></span>
+            <span class="fm-when">active ${ago(now - activeAt)}</span>
+            <span class="fm-meta">${meta}${agent}</span>
+            <span class="fm-path">${escapeHtml(tildePath(s.repo))}</span>
+          </a>
+        </li>`;
+  });
+  const main =
+    items.length === 0
+      ? messageCard(
+          ICON_INBOX,
+          "No sessions yet",
+          "Ask your coding agent to review a branch with follow-me. Each review opens here.",
+          '<a class="fm-button" href="https://github.com/phanshiyu/follow-me#readme">How follow-me works</a>',
+        )
+      : `      <h1 class="fm-title">Review sessions</h1>
+      <p class="fm-sub">${plural(items.length, "session")} on this computer, the most recently active first.</p>
+      <ul class="fm-list">
+${items.join("\n")}
+      </ul>`;
+  return serverPage("follow-me sessions", await pageStyles(uiDir), main);
 }
 
 async function readUi(dir: URL, name: string): Promise<Buffer | null> {
@@ -559,6 +629,8 @@ type EventBody = ServerEvent extends infer E ? (E extends unknown ? Omit<E, "seq
 const DEFAULT_POLL_MS = 25_000;
 const MAX_POLL_MS = 60_000;
 const STREAM_PING_MS = 15_000;
+/** How long an agent counts as listening after its last poll ends, to bridge its next poll. */
+const AGENT_GRACE_MS = 3_000;
 
 /** One hosted review: its comments, its event log, its autosave chain, and how it ends. */
 function hostSession(
@@ -567,6 +639,7 @@ function hostSession(
   loaded: Loaded,
   draft: ReviewDraft,
   load: Loader,
+  graceMs: number,
 ) {
   const openedAt = Date.now();
   let view = viewOf(registration, loaded, draft);
@@ -579,16 +652,52 @@ function hostSession(
   const events: ServerEvent[] = [];
   const waiters = new Set<() => void>();
   const listeners = new Set<() => void>();
+  let activeAt = openedAt;
   const emit = (body: EventBody): void => {
     events.push({ ...body, seq: events.length + 1 });
+    activeAt = Date.now();
     for (const wake of [...waiters]) wake();
     for (const listener of [...listeners]) listener();
   };
   for (const event of replayOf(view)) emit(event);
+
+  // Who is listening: each long poll and each agent stream holds one. Presence is not an event of
+  // the log, so an agent reading the log never sees it; only pages that ask for it hear it.
+  let agents = 0;
+  let presence: AgentPresence = { listening: false, since: new Date(openedAt).toISOString() };
+  let away: NodeJS.Timeout | undefined;
+  const watchers = new Set<(presence: AgentPresence) => void>();
+  const setListening = (listening: boolean): void => {
+    if (presence.listening === listening) return;
+    presence = { listening, since: new Date().toISOString() };
+    for (const watcher of [...watchers]) watcher(presence);
+  };
+  /** Holds the agent present until the returned release is called, once. */
+  const attend = (): (() => void) => {
+    agents += 1;
+    clearTimeout(away);
+    setListening(true);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      agents -= 1;
+      if (agents > 0) return;
+      clearTimeout(away);
+      away = setTimeout(() => {
+        if (agents === 0) setListening(false);
+      }, graceMs);
+    };
+  };
+
   const waitForEvents = (since: number, timeoutMs: number, signal: AbortSignal) =>
     new Promise<{ readonly seq: number; readonly events: readonly ServerEvent[] }>((resolve) => {
+      const leave = attend();
       const news = () => events.filter((e) => e.seq > since);
-      const answer = () => resolve({ seq: events.length, events: news() });
+      const answer = () => {
+        leave();
+        resolve({ seq: events.length, events: news() });
+      };
       if (news().length > 0 || timeoutMs === 0 || signal.aborted) return answer();
       const wake = () => {
         if (news().length === 0 && !signal.aborted) return;
@@ -766,7 +875,25 @@ function hostSession(
       seq: events.length,
       previous: previousOf(view),
       carried: carriedOf(view),
+      agent: presence,
     }),
+    agent: (): AgentPresence => presence,
+    /** What the session index shows beside the summary. */
+    activity: () => {
+      const said = [...view.comments.values(), ...(view.earlier ?? []).map((c) => c.comment)];
+      return {
+        activeAt,
+        open: said.filter((c) => !view.resolved.has(c.id)).length,
+        listening: presence.listening,
+      };
+    },
+    /** Calls `watcher` with the presence now and on every change, until the returned stop. */
+    watchAgent: (watcher: (presence: AgentPresence) => void): (() => void) => {
+      watchers.add(watcher);
+      watcher(presence);
+      return () => watchers.delete(watcher);
+    },
+    attend,
     /** Events after `since`, now and as they happen, until unfollowed or the review ends. */
     latest: () => events.length,
     follow: (since: number, send: (event: ServerEvent) => void, stop: () => void) => {
@@ -857,8 +984,15 @@ function hostSession(
             : offerProblem(view, parsed.offer);
         if (problem !== null) throw new HttpError(400, problem);
       }
+      // The server stamps an edit of the words; a client's own editedAt is ignored.
+      const { editedAt: _claimed, ...words } = parsed;
+      const editedAt =
+        before !== undefined && before.body !== parsed.body
+          ? new Date().toISOString()
+          : before?.editedAt;
+      const stamped: Comment = editedAt === undefined ? words : { ...words, editedAt };
       // Replies belong to the conversation, not to the page's copy of the comment.
-      const comment = withReplies(parsed, view.comments.get(target)?.replies);
+      const comment = withReplies(stamped, view.comments.get(target)?.replies);
       view.comments.set(comment.id, comment);
       emit({ type: "comment-updated", comment });
       await saveDraft();
@@ -870,6 +1004,7 @@ function hostSession(
       if (gone === undefined) throw new HttpError(404, "no such comment");
       view.comments.delete(target);
       view.excludedComments.delete(gone.id);
+      view.resolved.delete(gone.id);
       emit({ type: "comment-deleted", id: gone.id });
       await saveDraft();
     },
@@ -973,17 +1108,19 @@ function hostSession(
       emit({ type: "submitted" });
       return { released: 0 };
     },
+    /** Marks a thread of this review resolved or open again, on this version or an earlier one. */
     resolve: async (raw: unknown): Promise<readonly CommentId[]> => {
       open();
       const body = isRecord(raw) ? raw : {};
       const target = body["comment"];
-      const asked = view.comments.has(String(target)) ? undefined : findSaid(view, target);
-      if (asked === undefined || typeof body["resolved"] !== "boolean") {
+      if (!isCommentId(target) || typeof body["resolved"] !== "boolean") {
         throw new HttpError(
           400,
-          "expected { comment: <id of a question of an earlier version>, resolved }",
+          "expected { comment: <id of a comment of this review>, resolved }",
         );
       }
+      const asked = findSaid(view, target);
+      if (asked === undefined) throw new HttpError(404, "no such comment");
       if (body["resolved"]) view.resolved.add(asked.id);
       else view.resolved.delete(asked.id);
       emit({ type: "resolved", commentId: asked.id, resolved: body["resolved"] });
@@ -1062,8 +1199,12 @@ function hostSession(
       emit({ type: "ended", review: file });
       return { review: finished, file };
     },
-    finish: (finished: Review | null) => finish(finished),
+    finish: (finished: Review | null) => {
+      clearTimeout(away);
+      finish(finished);
+    },
     abandon: () => {
+      clearTimeout(away);
       view.loaded.release();
       finish(null);
     },
@@ -1178,6 +1319,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
           loaded,
           await loadDraft(loaded.reviewsDir, loaded.state.version),
           opts.load,
+          opts.agentGraceMs ?? AGENT_GRACE_MS,
         ),
       );
     pending.set(id, loading);
@@ -1229,8 +1371,9 @@ export function startServer(opts: HostOptions): Promise<Host> {
       const rows = [...registry.values()].map((h) => ({
         summary: h.summary(),
         openedAt: h.openedAt,
+        ...h.activity(),
       }));
-      return sendHtml(res, 200, indexPage(rows, Date.now()));
+      return sendHtml(res, 200, await indexPage(rows, Date.now(), uiDir));
     }
     if (method === "GET" && path === "/api/health") {
       return sendJson(res, 200, { app: HEALTH_APP, pid: process.pid });
@@ -1254,11 +1397,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
     }
     if (method === "GET" && (rest === "/" || rest === "/report")) {
       if (!isSessionId(rawId) || !registry.has(rawId)) {
-        return sendHtml(
-          res,
-          404,
-          '<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="color-scheme" content="light dark" /><title>follow-me</title><link rel="stylesheet" href="/style.css" /></head><body class="index"><header class="topbar"><strong>follow-me</strong></header><main class="index-main"><section class="empty"><h1>This session has ended</h1><p>It finished, or it never existed. <a href="/">All sessions</a></p></section></main></body></html>\n',
-        );
+        return sendHtml(res, 404, await endedPage(uiDir));
       }
       const page = await readUi(uiDir, "index.html");
       return page === null ? sendHtml(res, 503, NOT_BUILT) : sendHtml(res, 200, page.toString());
@@ -1279,6 +1418,14 @@ export function startServer(opts: HostOptions): Promise<Host> {
       });
       res.write(": follow-me\n\n");
       const ping = setInterval(() => res.write(": ping\n\n"), STREAM_PING_MS);
+      // The page asks for presence frames; any other follower is an agent and counts as one. A
+      // named frame carries no id, so it never moves the reconnect cursor.
+      const page = url.searchParams.get("presence") === "1";
+      const stopPresence = page
+        ? session.watchAgent((p) => {
+            if (!res.writableEnded) res.write(`event: agent\ndata: ${JSON.stringify(p)}\n\n`);
+          })
+        : session.attend();
       const unfollow = session.follow(
         since,
         (event) => res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`),
@@ -1286,6 +1433,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
       );
       res.on("close", () => {
         clearInterval(ping);
+        stopPresence();
         unfollow();
       });
       return;

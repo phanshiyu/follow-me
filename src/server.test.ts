@@ -191,6 +191,9 @@ test("a review session autosaves a draft and ends by writing the Review", async 
     body: JSON.stringify(edited),
   });
   assert.equal(put.status, 200);
+  // The words changed, so the server stamped the edit.
+  const { editedAt } = await jsonOf(put);
+  assert.match(editedAt, /^\d{4}-\d\d-\d\dT/);
 
   const message = await jsonOf(
     await post(run.url, "api/comments", {
@@ -206,7 +209,7 @@ test("a review session autosaves a draft and ends by writing the Review", async 
   assert.deepEqual(draft, {
     schema: "follow-me/review-draft@1",
     planVersion: 3,
-    comments: [edited],
+    comments: [{ ...edited, editedAt }],
   });
 
   const ended = await post(run.url, "api/end", {});
@@ -221,7 +224,7 @@ test("a review session autosaves a draft and ends by writing the Review", async 
     planVersion: 3,
     planHash: "hash-of-v3",
     endedAt: review?.endedAt,
-    comments: [edited],
+    comments: [{ ...edited, editedAt }],
   });
   await assert.rejects(stat(join(run.dir, "v3.draft.json")), { code: "ENOENT" });
   assert.equal((await fetch(new URL("api/state", run.url))).status, 404);
@@ -348,7 +351,10 @@ async function startWithUi(t: TestContext, uiDir: URL): Promise<Running> {
 test("the built page is served under /s/<id>/ and /report, its assets at the root", async (t) => {
   const ui = await tempDir(t);
   await mkdir(join(ui, "assets"));
-  await writeFile(join(ui, "index.html"), "<title>follow-me review</title>");
+  await writeFile(
+    join(ui, "index.html"),
+    '<title>follow-me review</title><link rel="stylesheet" crossorigin href="/assets/index-Cd34.css">',
+  );
   await writeFile(join(ui, "assets", "index-Ab12.js"), "export {};");
   await writeFile(join(ui, "assets", "geist-latin-wght-normal-Bg.woff2"), "font");
   await writeFile(join(ui, "style.css"), "body {}");
@@ -373,7 +379,17 @@ test("the built page is served under /s/<id>/ and /report, its assets at the roo
   for (const bad of ["/nope.js", "/assets/nope.js", "/assets/%2e%2e%2fstyle.css", "/index.html"]) {
     assert.equal((await fetch(new URL(bad, run.url))).status, 404, bad);
   }
-  assert.equal((await fetch(new URL("/s/000000000000/", run.url))).status, 404);
+  const gone = await fetch(new URL("/s/000000000000/", run.url));
+  assert.equal(gone.status, 404);
+  const ended = await gone.text();
+  assert.match(ended, /<h1>This review has ended<\/h1>/);
+  assert.match(ended, /<a class="fm-button" href="\/">All sessions<\/a>/);
+  // The server's pages share the built page's stylesheet, so its font and tokens.
+  assert.match(ended, /<link rel="stylesheet" href="\/assets\/index-Cd34\.css" \/>/);
+  assert.match(
+    await (await fetch(new URL("/", run.url))).text(),
+    /<link rel="stylesheet" href="\/assets\/index-Cd34\.css" \/>/,
+  );
   assert.equal((await fetch(new URL("/s/000000000000/api/state", run.url))).status, 404);
   await post(run.url, "api/end", {});
   await run.done;
@@ -384,6 +400,8 @@ test("without a build the page says how to make one", async (t) => {
   const page = await fetch(run.url);
   assert.equal(page.status, 503);
   assert.match(await page.text(), /npm run build/);
+  // The server's own pages stand on style.css alone when there is no page stylesheet to share.
+  assert.doesNotMatch(await (await fetch(new URL("/", run.url))).text(), /\/assets\/.*\.css/);
   assert.equal((await fetch(new URL("/assets/index-Ab12.js", run.url))).status, 404);
   await post(run.url, "api/end", {});
   await run.done;
@@ -431,14 +449,26 @@ test("one server hosts two sessions, lists them, and saves each review in its ow
       openedAt: second.summary.openedAt,
     },
   ]);
+  // The first session resolves its thread and an agent listens to it, so it was active last.
+  const firstId = (await jsonOf(await fetch(new URL("api/state", urlOf(first))))).comments[0].id;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await post(urlOf(first), "api/resolved", { comment: firstId, resolved: true });
+  const listening = eventsOf(urlOf(first), 2, 400);
+  await new Promise((resolve) => setTimeout(resolve, 50));
   const index = await (await fetch(host.url)).text();
+  await listening;
+  const rows = [...index.matchAll(/<a class="fm-row" href="([^"]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(rows, [`/s/${sessionIdOf(one)}/`, `/s/${sessionIdOf(two)}/`]);
   assert.ok(
     index.includes(
-      `<a class="session" href="/s/${sessionIdOf(two)}/"><span class="repo">${basename(two)}</span> <span class="branch">feature</span></a>`,
+      `<span class="fm-repo">${basename(two)}</span> <span class="fm-branch">feature</span> <span class="fm-chip">plan v3</span>`,
     ),
   );
-  assert.ok(index.includes('<span class="mode split">plan review v3</span>'));
-  assert.ok(index.includes('<span class="muted">2 comments · opened just now</span>'));
+  assert.ok(
+    index.includes('<span class="fm-meta">2 open threads · 2 comments · opened just now</span>'),
+  );
+  assert.match(index, /0 open threads · 1 comment · opened just now<span class="fm-agent">/);
+  assert.match(index, /<span class="fm-when">active just now<\/span>/);
 
   await Promise.all([post(urlOf(first), "api/end", {}), post(urlOf(second), "api/end", {})]);
   const [a, b] = await Promise.all([first.done, second.done]);
@@ -1413,4 +1443,121 @@ test("a reply's state map is stored with it and carried across a swap", async (t
   assert.deepEqual(carried?.comment.replies[0].map, map);
   const old = JSON.parse(await readFile(join(run.reviews, "v3.json"), "utf8"));
   assert.deepEqual(old.comments[0].replies[0].map, map);
+});
+
+/** Reads `agent` presence frames off a page's stream until `count` arrived. */
+async function presenceFrames(res: Response, count: number) {
+  const reader = res.body?.getReader();
+  assert.ok(reader, "the stream has a body");
+  const decoder = new TextDecoder();
+  let text = "";
+  const parsed = () =>
+    text
+      .split("\n\n")
+      .filter((f) => f.startsWith("event: agent\n"))
+      .map((f) => JSON.parse(/^data: (.*)$/m.exec(f)?.[1] ?? "null"));
+  while (parsed().length < count) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value, { stream: true });
+  }
+  return { frames: parsed(), text, reader };
+}
+
+test("presence: a long poll makes the agent listening until a grace after it ends", async (t) => {
+  const dir = await tempDir(t);
+  const host = await startServer({
+    port: 0,
+    idleMs: 60_000,
+    load: fixedLoader(new Map([[dir, twoCommitState()]])),
+    agentGraceMs: 150,
+  });
+  t.after(() => host.close());
+  const { summary } = await host.register(registration(dir));
+  const url = new URL(summary.url, host.url).href;
+
+  const initial = await jsonOf(await fetch(new URL("api/state", url)));
+  assert.equal(initial.agent.listening, false);
+  assert.match(initial.agent.since, /^\d{4}-\d\d-\d\dT/);
+
+  const page = await fetch(new URL("api/events/stream?since=0&presence=1", url));
+  const polling = eventsOf(url, 0, 400);
+  const seen = await presenceFrames(page, 3);
+  await polling;
+  assert.deepEqual(
+    seen.frames.map((f: { listening: boolean }) => f.listening),
+    [false, true, false],
+  );
+  // The page's own stream is not an agent, and presence frames carry no id, so a reconnecting
+  // page resumes from the last event, not from a presence frame.
+  assert.doesNotMatch(seen.text, /^id: /m);
+  await seen.reader.cancel();
+
+  const after = await jsonOf(await fetch(new URL("api/state", url)));
+  assert.equal(after.agent.listening, false);
+});
+
+test("presence: an agent's stream counts as listening and never receives presence frames", async (t) => {
+  const run = await start(t, twoCommitState());
+  await post(run.url, "api/comments", newComment("first"));
+  const agent = await fetch(new URL("api/events/stream?since=0", run.url));
+  const seen = await frames(agent, 1);
+  assert.equal((await jsonOf(await fetch(new URL("api/state", run.url)))).agent.listening, true);
+  assert.doesNotMatch(seen.text, /event: agent/);
+  assert.deepEqual(
+    seen.events.map((e) => e.data.type),
+    ["comment"],
+  );
+});
+
+test("resolving a thread of this version reaches the state, the event log and the report", async (t) => {
+  const run = await start(t, twoCommitState());
+  const { id } = await jsonOf(
+    await post(run.url, "api/comments", { ...newComment("guard both?"), kind: "question" }),
+  );
+  const res = await post(run.url, "api/resolved", { comment: id, resolved: true });
+  assert.equal(res.status, 200);
+  assert.deepEqual((await jsonOf(res)).resolved, [id]);
+  assert.deepEqual((await jsonOf(await fetch(new URL("api/state", run.url)))).resolved, [id]);
+  const log = await eventsOf(run.url, 1, 0);
+  assert.deepEqual(log.events, [{ seq: 2, type: "resolved", commentId: id, resolved: true }]);
+  const items = await jsonOf(await fetch(new URL("api/report?format=json", run.url)));
+  assert.equal(items.find((i: { id: string }) => i.id === id)?.resolved, true);
+
+  await post(run.url, "api/resolved", { comment: id, resolved: false });
+  assert.deepEqual((await jsonOf(await fetch(new URL("api/state", run.url)))).resolved, []);
+  await post(run.url, "api/resolved", { comment: id, resolved: true });
+  await fetch(new URL(`api/comments/${id}`, run.url), { method: "DELETE" });
+  assert.deepEqual((await jsonOf(await fetch(new URL("api/state", run.url)))).resolved, []);
+
+  assert.equal(
+    (await post(run.url, "api/resolved", { comment: "c_zzzzzz", resolved: true })).status,
+    404,
+  );
+  assert.equal((await post(run.url, "api/resolved", { comment: id })).status, 400);
+  assert.equal((await post(run.url, "api/resolved", { comment: "x", resolved: true })).status, 400);
+});
+
+test("a PUT that changes the words stamps editedAt, and a client cannot claim one", async (t) => {
+  const run = await start(t, twoCommitState());
+  const { id } = await jsonOf(await post(run.url, "api/comments", newComment("why drop old1?")));
+  const state = await jsonOf(await fetch(new URL("api/state", run.url)));
+  const saved = state.comments[0];
+  const put = (body: unknown) =>
+    fetch(new URL(`api/comments/${id}`, run.url), {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  const same = await jsonOf(await put({ ...saved, editedAt: "2000-01-01T00:00:00.000Z" }));
+  assert.equal(same.editedAt, undefined);
+  const changed = await jsonOf(await put({ ...saved, body: "why drop old1 here?" }));
+  assert.match(changed.editedAt, /^\d{4}-\d\d-\d\dT/);
+  assert.notEqual(changed.editedAt, "2000-01-01T00:00:00.000Z");
+  const kept = await jsonOf(await put({ ...saved, body: "why drop old1 here?" }));
+  assert.equal(kept.editedAt, changed.editedAt);
+  await post(run.url, "api/end", {});
+  const review = JSON.parse(await readFile(join(run.dir, "v3.json"), "utf8"));
+  assert.equal(review.comments[0].editedAt, changed.editedAt);
 });

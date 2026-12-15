@@ -14,6 +14,10 @@ export type FakeServer = {
   on(method: string, path: string | RegExp, handler: Handler): void;
   /** Delivers one event to every open stream, as the server would after a write. */
   push(event: EventBody): void;
+  /** Sends an `agent` presence frame to every open stream that asked for presence. */
+  presence(listening: boolean): void;
+  /** The URLs of the streams opened so far. */
+  readonly streams: string[];
   /** While down, every request fails as it does when nothing is listening. */
   setDown(down: boolean): void;
   /** Closes every open stream the way a dying server does. */
@@ -32,7 +36,9 @@ class FakeEventSource extends EventTarget {
     super();
     this.url = url;
     FakeEventSource.open.add(this);
+    FakeEventSource.opened.push(url);
   }
+  static opened: string[] = [];
   close() {
     this.readyState = 2;
     FakeEventSource.open.delete(this);
@@ -46,8 +52,20 @@ export function fakeServer(state: State): FakeServer {
   let down = false;
   const realFetch = globalThis.fetch;
   const realEventSource = globalThis.EventSource;
+  FakeEventSource.opened = [];
   const server: FakeServer = {
     calls,
+    get streams() {
+      return FakeEventSource.opened;
+    },
+    presence: (listening) => {
+      const data = JSON.stringify({ listening, since: new Date().toISOString() });
+      for (const source of FakeEventSource.open) {
+        if (source.url.includes("presence=1")) {
+          source.dispatchEvent(new MessageEvent("agent", { data }));
+        }
+      }
+    },
     on: (method, path, handler) => routes.unshift({ method, path, handler }),
     push: (event) => {
       seq += 1;

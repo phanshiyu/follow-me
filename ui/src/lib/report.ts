@@ -82,3 +82,29 @@ export function changedOf(item: ReportItem): string | null {
   if (item.changed === undefined) return null;
   return `code ${item.changed.gone ? "gone" : "changed"} after v${item.changed.since}`;
 }
+
+/**
+ * One quoted row of an item: where it sits in what it was quoted from (the hunk's row, or the
+ * snapshot's line), its diff mark, and its text without the line end.
+ */
+export type QuoteRow = { readonly at: number; readonly op: "+" | "-" | " "; readonly text: string };
+
+/**
+ * What the item quotes, as the diff showed it: the picked rows of this version's hunk with their
+ * marks, else the words snapshotted when it was said (an earlier version's rows), unmarked.
+ */
+export function quoteOf(comment: WireComment | null, state: State): QuoteRow[] {
+  if (comment === null) return [];
+  const { anchor } = comment;
+  const current = state.comments.some((c) => c.id === comment.id);
+  const unit =
+    anchor.kind === "hunk" && current ? state.units.find((u) => u.id === anchor.unit) : undefined;
+  if (anchor.kind === "hunk" && unit?.kind === "hunk" && anchor.offsets !== undefined) {
+    const rows = anchor.offsets.flatMap((at) => {
+      const line = unit.body[at];
+      return line === undefined ? [] : [{ at, op: line.op, text: line.text.replace(/\r?\n$/, "") }];
+    });
+    if (rows.length > 0) return rows;
+  }
+  return (comment.context.lines ?? []).map((text, at) => ({ at, op: " ", text }));
+}

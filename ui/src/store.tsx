@@ -17,16 +17,36 @@ import { type Coverage, type PageCoverage, pageCoverage } from "./lib/coverage.t
 import { applyEvent } from "./lib/live.ts";
 import { type LineNumber, lineNumbers, ownership } from "./lib/rows.ts";
 import { type Notice, noticeOf, unreadOf } from "./lib/unread.ts";
-import type { ServerEvent, State, Unit, UnitId } from "./lib/wire.ts";
+import type { AgentPresence, ServerEvent, State, Unit, UnitId } from "./lib/wire.ts";
+
+/** A write that failed where no one claimed it: shown as an error toast with Retry. */
+export type Failure = {
+  readonly id: number;
+  readonly message: string;
+  /** Runs the same write again; the failure goes away when it is retried or dismissed. */
+  readonly retry: () => Promise<boolean>;
+};
 
 type Store = {
   readonly state: State;
   readonly ended: boolean;
+  /**
+   * A failure that belongs to the page rather than to one action. Writes report where they
+   * happened instead (see `reportingTo` and `failures`), so this stays null today; the header's
+   * strip shows it, or that the review ended.
+   */
   readonly error: string | null;
   /** The server stopped answering; the page keeps its drafts and retries the same URL. */
   readonly reconnecting: boolean;
-  /** Runs one API call, shows its failure, and says whether it went through. */
+  /**
+   * Runs one API call and says whether it went through. A failure goes to whoever claimed it with
+   * `reportingTo` while the call started, such as the comment box that sent it, else to
+   * `failures`.
+   */
   run(action: () => Promise<unknown>): Promise<boolean>;
+  /** Failed writes no one claimed, oldest first, until retried or dismissed. */
+  readonly failures: readonly Failure[];
+  dismissFailure(id: number): void;
   refresh(): Promise<void>;
   /** The one-line notice that a new plan version arrived, until the reviewer dismisses it. */
   readonly arrived: string | null;
@@ -38,6 +58,8 @@ type Store = {
   markSeen(keys: readonly string[]): void;
   /** The last test run handed over, null until one arrives. */
   readonly coverage: Coverage | null;
+  /** Whether an agent is listening, or null when the server does not say. */
+  readonly agent: AgentPresence | null;
 };
 
 const ReviewContext = createContext<Store | null>(null);
@@ -49,6 +71,48 @@ export function useReview(): Store {
 }
 
 const RECONNECT_MS = 2000;
+
+/** Hears the failure of a write, with the server's words. */
+export type Reporter = (message: string) => void;
+
+let claimed: Reporter | null = null;
+
+/**
+ * Runs `start` so that every `run` it begins before its first await reports a failure to
+ * `report` instead of the page's error toast. The comment box sends this way, so a failed send
+ * shows in the box, beside the words it kept.
+ */
+export function reportingTo<T>(report: Reporter, start: () => T): T {
+  const before = claimed;
+  claimed = report;
+  try {
+    return start();
+  } finally {
+    claimed = before;
+  }
+}
+
+function messageOf(failure: unknown): string {
+  if (failure instanceof ApiError) return failure.message;
+  // fetch rejects with a TypeError when nothing answers.
+  if (failure instanceof TypeError) return "the review server did not answer";
+  return failure instanceof Error ? failure.message : String(failure);
+}
+
+/** A presence frame off the stream, or null when it is not one this page understands. */
+export function presenceOf(data: string): AgentPresence | null {
+  try {
+    const raw: unknown = JSON.parse(data);
+    if (typeof raw !== "object" || raw === null) return null;
+    const listening = "listening" in raw ? raw.listening : undefined;
+    const since = "since" in raw ? raw.since : undefined;
+    return typeof listening === "boolean" && typeof since === "string"
+      ? { listening, since }
+      : null;
+  } catch {
+    return null;
+  }
+}
 const HEADER_PX = 44;
 
 /** The commit at the top of the viewport by title, and how far below the header its section starts. */
@@ -79,11 +143,13 @@ function restoreTop(state: State, at: { title: string; offset: number }): void {
 export function ReviewProvider({ initial, children }: { initial: State; children: ReactNode }) {
   const [state, setState] = useState(initial);
   const [ended, setEnded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failures, setFailures] = useState<readonly Failure[]>([]);
+  const failed = useRef(0);
   const [reconnecting, setReconnecting] = useState(false);
   const [arrived, setArrived] = useState<string | null>(null);
   const [events, setEvents] = useState<readonly ServerEvent[]>([]);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
+  const [agent, setAgent] = useState<AgentPresence | null>(initial.agent ?? null);
   const seq = useRef(initial.seq);
   seq.current = state.seq;
   const latest = useRef(state);
@@ -103,6 +169,7 @@ export function ReviewProvider({ initial, children }: { initial: State; children
   const refresh = useCallback(async () => {
     const fresh = await api.state();
     setState(fresh);
+    setAgent(fresh.agent ?? null);
   }, []);
 
   useEffect(() => {
@@ -111,7 +178,15 @@ export function ReviewProvider({ initial, children }: { initial: State; children
     let retry: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     const connect = () => {
-      source = new EventSource(`${sessionPrefix}/api/events/stream?since=${seq.current}`);
+      // presence=1 asks for `agent` frames, which also tells the server this follower is a page.
+      source = new EventSource(
+        `${sessionPrefix}/api/events/stream?since=${seq.current}&presence=1`,
+      );
+      source.addEventListener("agent", (message) => {
+        if (!(message instanceof MessageEvent) || typeof message.data !== "string") return;
+        const presence = presenceOf(message.data);
+        if (presence !== null) setAgent(presence);
+      });
       source.onmessage = (message: MessageEvent<string>) => {
         const event: ServerEvent = JSON.parse(message.data);
         setState((current) => applyEvent(current, event));
@@ -165,16 +240,32 @@ export function ReviewProvider({ initial, children }: { initial: State; children
     if (at !== null) restoreTop(latest.current, at);
   }, [version]);
 
-  const run = useCallback(async (action: () => Promise<unknown>) => {
+  const run = useCallback(async (action: () => Promise<unknown>): Promise<boolean> => {
+    // Read before the first await: the claim holds only while the caller starts the write.
+    const report = claimed;
     try {
-      setError(null);
       await action();
       return true;
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      const message = messageOf(failure);
+      if (report !== null) {
+        report(message);
+        return false;
+      }
+      failed.current += 1;
+      const id = failed.current;
+      const retry = () => {
+        setFailures((before) => before.filter((f) => f.id !== id));
+        return run(action);
+      };
+      setFailures((before) => [...before, { id, message, retry }]);
       return false;
     }
   }, []);
+  const dismissFailure = useCallback(
+    (id: number) => setFailures((before) => before.filter((f) => f.id !== id)),
+    [],
+  );
 
   const unread = useMemo(() => unreadOf(seen, events), [seen, events]);
   const markSeen = useCallback(
@@ -186,9 +277,11 @@ export function ReviewProvider({ initial, children }: { initial: State; children
     () => ({
       state,
       ended,
-      error,
+      error: null,
       reconnecting,
       run,
+      failures,
+      dismissFailure,
       refresh,
       arrived: arrived === null ? null : arrival(state.version, state.carried ?? []),
       dismissArrived: () => setArrived(null),
@@ -196,8 +289,24 @@ export function ReviewProvider({ initial, children }: { initial: State; children
       unread,
       markSeen,
       coverage,
+      // A server that is down or done has no one listening; the page says it does not know.
+      agent: ended || reconnecting ? null : agent,
     }),
-    [state, ended, error, reconnecting, run, refresh, arrived, events, unread, markSeen, coverage],
+    [
+      state,
+      ended,
+      reconnecting,
+      run,
+      failures,
+      dismissFailure,
+      refresh,
+      arrived,
+      events,
+      unread,
+      markSeen,
+      coverage,
+      agent,
+    ],
   );
   return <ReviewContext value={store}>{children}</ReviewContext>;
 }
@@ -207,6 +316,14 @@ export type Derived = {
   readonly owners: ReadonlyMap<UnitId, ReadonlyMap<number, number>>;
   readonly numbers: ReadonlyMap<UnitId, readonly LineNumber[]>;
 };
+
+/**
+ * Whether an agent is listening to this review right now, or null when the server does not say
+ * (an older server) or the review ended. The header pill and the waiting line read it.
+ */
+export function useAgent(): AgentPresence | null {
+  return useReview().agent;
+}
 
 /** Lookups that change only with the plan, not with every comment. */
 export function useDerived(): Derived {

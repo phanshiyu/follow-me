@@ -2,6 +2,7 @@
 // the fields the server owner is landing beside this page (exclusions, the report).
 
 import type {
+  AgentPresence,
   CarriedComment,
   Comment,
   CommentId,
@@ -18,6 +19,7 @@ import type {
 } from "../../../src/types.ts";
 
 export type {
+  AgentPresence,
   Anchor,
   Candidate,
   CarriedComment as Carried,
@@ -69,6 +71,8 @@ export type State = {
   /** Hand-off items the reviewer left out of the merge request. */
   /** Offers the reviewer waved away; they never show again. */
   readonly dismissedOffers?: readonly OfferId[];
+  /** Whether an agent is listening right now; absent from a server that does not say. */
+  readonly agent?: AgentPresence;
   readonly excluded?: {
     readonly comments: readonly CommentId[];
     readonly concerns: readonly ConcernId[];

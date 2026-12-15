@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { announce } from "../lib/announce.ts";
 import { commitKey } from "../lib/commit.ts";
 import { flash } from "../lib/jump.ts";
@@ -17,7 +18,7 @@ import { useDocumentHidden } from "../lib/media.ts";
 import { saveHintSeen, useHintSeen, useSingleKeys } from "../lib/prefs.ts";
 import { navigate } from "../lib/route.ts";
 import { chromePx, PageProvider, scrollToCommit, useCurrent, usePage } from "../page.tsx";
-import { useCoverageData, useReview } from "../store.tsx";
+import { useAgent, useCoverageData, useReview } from "../store.tsx";
 import { AskBranch, BranchSummary } from "./Branch.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { CommitSection } from "./CommitSection.tsx";
@@ -244,6 +245,41 @@ function Reconnecting() {
       >
         <LoaderCircleIcon aria-hidden className="size-3.5 motion-safe:animate-spin" />
         <span className="max-sm:sr-only">Reconnecting…</span>
+      </span>
+    </Tip>
+  );
+}
+
+/**
+ * Whether the agent is listening right now: a violet dot while it waits on follow-me, a hollow
+ * one while it is away. Nothing when the server does not say.
+ */
+function AgentPill() {
+  const agent = useAgent();
+  if (agent === null) return null;
+  const { listening } = agent;
+  return (
+    <Tip
+      tip={
+        listening
+          ? "Your agent is waiting on follow-me, so it sees questions and flags the moment you send them."
+          : "Your agent isn't running follow-me right now. What you send waits until it does."
+      }
+    >
+      <span
+        role="status"
+        className="flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-muted-foreground text-xs"
+      >
+        <span
+          aria-hidden
+          className={cn(
+            "size-2 rounded-full",
+            listening
+              ? "bg-violet-500 motion-safe:animate-pulse"
+              : "border border-muted-foreground/60",
+          )}
+        />
+        <span className="max-lg:sr-only">{listening ? "Agent listening" : "Agent away"}</span>
       </span>
     </Tip>
   );
@@ -484,7 +520,7 @@ function Page() {
                   </div>
                   <div className="flex items-center justify-end gap-1.5 sm:gap-2">
                     {/* The server closes the stream once the review ends; that is not a reconnect. */}
-                    {reconnecting && !ended ? <Reconnecting /> : null}
+                    {reconnecting && !ended ? <Reconnecting /> : <AgentPill />}
                     <span className="contents max-sm:hidden">
                       <BranchCoverage />
                       <StaleCoverage />

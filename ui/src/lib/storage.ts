@@ -15,3 +15,31 @@ export function loadSet(name: string): Set<string> {
 export function saveSet(name: string, set: ReadonlySet<string>): void {
   localStorage.setItem(`follow-me:${sessionPrefix}:${name}`, JSON.stringify([...set]));
 }
+
+const DRAFT = (key: string) => `follow-me:${sessionPrefix}:draft:${key}`;
+
+/**
+ * Unsent words of a comment box, kept per tab in sessionStorage so closing the box, picking
+ * another line or reloading never loses them. Keys name what the box comments on.
+ */
+export function loadDraft(key: string): string | null {
+  try {
+    const text = sessionStorage.getItem(DRAFT(key));
+    return text === null || text.trim() === "" ? null : text;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDraft(key: string, text: string): void {
+  try {
+    if (text.trim() === "") sessionStorage.removeItem(DRAFT(key));
+    else sessionStorage.setItem(DRAFT(key), text);
+  } catch {
+    // Storage full or blocked: the box still holds the words while it is open.
+  }
+}
+
+export function clearDraft(key: string): void {
+  saveDraft(key, "");
+}

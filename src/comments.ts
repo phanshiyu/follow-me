@@ -329,7 +329,8 @@ type CommentFields =
   | "author"
   | "diagram"
   | "refs"
-  | "offer";
+  | "offer"
+  | "editedAt";
 
 /** Boundary parse of a comment, from a file or a request. Returns the reason when it is not one. */
 export function parseComment(v: unknown): Comment | string {
@@ -378,6 +379,8 @@ export function parseComment(v: unknown): Comment | string {
   if (refs.length > 0 && v.author !== "agent") return "refs are only for an agent's comment";
   const replies = parseList(v.replies, parseReply, "replies");
   if (typeof replies === "string") return replies;
+  const editedAt = v.editedAt;
+  if (editedAt !== undefined && typeof editedAt !== "string") return "editedAt is not a string";
   return {
     id: v.id,
     anchor,
@@ -396,6 +399,7 @@ export function parseComment(v: unknown): Comment | string {
     ...(v.diagram === undefined ? {} : { diagram: v.diagram }),
     ...(refs.length === 0 ? {} : { refs }),
     ...(offer === undefined ? {} : { offer }),
+    ...(editedAt === undefined ? {} : { editedAt }),
   };
 }
 

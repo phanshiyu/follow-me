@@ -55,6 +55,7 @@ export function AskBranch() {
           className="border-0 shadow-none"
           kind="ask"
           label="About the whole branch"
+          draftKey="branch"
           onCancel={() => setOpen(false)}
           actions={boxActions(post)}
         />

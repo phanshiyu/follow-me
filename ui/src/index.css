@@ -1018,6 +1018,21 @@
   }
 }
 /* === end stream C: E23 === */
+/* === B: E13 — an agent turn that just became read glows violet once, then settles. === */
+@keyframes turn-flash {
+  from {
+    background-color: var(--ref-tint);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .turn-flash {
+    animation: turn-flash 1.6s ease-out;
+  }
+}
+
 /* The row a jump to a definition lands on. */
 @keyframes row-flash {
   from {
@@ -1221,4 +1236,37 @@
 }
 .ref-chip[data-ref-state="stale"] .ref-badge {
   background: var(--muted-foreground);
+}
+
+/* === B: E24 — the toast stack rises above the agent's walkthrough bar while it shows. === */
+body:has(.ref-bar) .toast-stack {
+  bottom: 4rem;
+}
+
+/* === B: E68 — a card or turn that arrives while the page is open rises in 4px over 160ms. === */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rise-in {
+    animation: rise-in 160ms ease-out;
+  }
+  /* The class stays on, so a later flash has to name both animations to run. */
+  .rise-in.turn-flash {
+    animation:
+      rise-in 160ms ease-out,
+      turn-flash 1.6s ease-out;
+  }
+  .rise-in.thread-flash {
+    animation:
+      rise-in 160ms ease-out,
+      thread-flash 1.6s ease-out;
+  }
 }

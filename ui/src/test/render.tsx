@@ -1,4 +1,4 @@
-import { afterEach } from "vitest";
+import { afterEach, beforeEach } from "vitest";
 import { render } from "vitest-browser-react";
 import "../index.css";
 import { Handoff } from "../components/Handoff.tsx";
@@ -8,10 +8,13 @@ import { ReviewProvider } from "../store.tsx";
 import { type FakeServer, fakeServer } from "./server.ts";
 
 let current: FakeServer | null = null;
+// A comment box saves its words to sessionStorage as it unmounts, which can be after afterEach.
+beforeEach(() => sessionStorage.clear());
 afterEach(() => {
   current?.restore();
   current = null;
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 /** The review page over a fake server holding this state; `routes` answers more before it loads. */
