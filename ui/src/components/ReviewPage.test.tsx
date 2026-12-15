@@ -183,8 +183,11 @@ test("j, k, n and the index take focus to the commit they land on", async () => 
     .getByRole("button", { name: /^6 · / })
     .click();
   await expect.poll(() => document.activeElement).toBe(heading(6));
+  // A click from the index glides there, which a slow runner takes a while to finish.
   await expect
-    .poll(() => document.getElementById("commit-6")?.getBoundingClientRect().top)
+    .poll(() => document.getElementById("commit-6")?.getBoundingClientRect().top, {
+      timeout: 4000,
+    })
     .toBe(44);
 });
 
@@ -272,6 +275,23 @@ test("a first-run tip says how to start, and leaves after the first pick for goo
   await screen.unmount();
   await renderReview(aState());
   await expect.element(page.getByText(/^Click a line number/)).not.toBeInTheDocument();
+});
+
+test("the first-run tip waits for a drag to end, so the rows stay under the pointer", async () => {
+  await renderReview(aState());
+  const tip = page.getByRole("complementary", { name: "Getting started" });
+  await expect.element(tip).toBeVisible();
+  const rows = page.getByRole("listbox", { name: "Rows of src/lib.js" }).nth(1);
+  const from = rows.getByRole("option", { name: /^Context 3: export function add/ });
+  const to = rows.getByRole("option", { name: /^Added 5: assertNumber\(b\)/ });
+  const half = (el: Element) => el.getBoundingClientRect().height / 2;
+  await userEvent.dragAndDrop(from, to, {
+    sourcePosition: { x: 10, y: half(from.element()) },
+    targetPosition: { x: 10, y: half(to.element()) },
+  });
+  await expect.element(from).toHaveAttribute("aria-selected", "true");
+  await expect.element(to).toHaveAttribute("aria-selected", "true");
+  await expect.element(tip).not.toBeInTheDocument();
 });
 
 test("single-key shortcuts can be turned off in ⋯, and the theme chosen there sticks", async () => {

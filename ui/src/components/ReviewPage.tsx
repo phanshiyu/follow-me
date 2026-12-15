@@ -400,14 +400,34 @@ function Readout({ text }: { text: string | null }) {
   );
 }
 
+/** Whether a mouse button or finger is down anywhere on the page. */
+function usePointerPressed(): boolean {
+  const [pressed, setPressed] = useState(false);
+  useEffect(() => {
+    const down = () => setPressed(true);
+    const up = () => setPressed(false);
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  }, []);
+  return pressed;
+}
+
 /** Once, above the first commit: how to start talking to the agent. Gone after the first pick. */
 function FirstRunHint() {
   const { pick } = usePage();
   const seen = useHintSeen();
   const singleKeys = useSingleKeys();
+  const pressed = usePointerPressed();
   useEffect(() => {
-    if (pick !== null && !seen) saveHintSeen();
-  }, [pick, seen]);
+    // Not mid-drag: the hint leaving would pull the rows up under the pointer.
+    if (pick !== null && !seen && !pressed) saveHintSeen();
+  }, [pick, seen, pressed]);
   if (seen) return null;
   return (
     <aside
