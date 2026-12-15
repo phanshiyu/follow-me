@@ -43,15 +43,15 @@ test("an entry names its number, title and every mark, counted in words", () => 
   ).toBe("4 · Guard add · viewed · 2 open threads · 1 unread agent reply · 2 agent concerns");
 });
 
-test("the progress line counts viewed commits and open threads across the branch", () => {
-  expect(progressOf([{ ...none, viewed: true }, none, none])).toBe("1 of 3 viewed");
+test("the progress line counts read commits and open threads across the branch", () => {
+  expect(progressOf([{ ...none, viewed: true }, none, none])).toBe("1 of 3 read");
   expect(
     progressOf([
       { ...none, viewed: true, open: 1 },
       { ...none, open: 1 },
     ]),
-  ).toBe("1 of 2 viewed · 2 open threads");
-  expect(progressOf([{ ...none, viewed: true }])).toBe("All 1 viewed");
+  ).toBe("1 of 2 read · 2 open threads");
+  expect(progressOf([{ ...none, viewed: true }])).toBe("All 1 read");
 });
 
 test("the standing at the end adds undecided concerns", () => {
@@ -60,8 +60,8 @@ test("the standing at the end adds undecided concerns", () => {
       { ...none, viewed: true, open: 2 },
       { ...none, undecided: 1 },
     ]),
-  ).toBe("1 of 2 viewed · 2 open threads · 1 concern undecided");
-  expect(standingOf([{ ...none, viewed: true }])).toBe("All 1 viewed");
+  ).toBe("1 of 2 read · 2 open threads · 1 concern undecided");
+  expect(standingOf([{ ...none, viewed: true }])).toBe("All 1 read");
   expect(leftOf([{ ...none, viewed: true, open: 1 }])).toBe("1 open thread");
   expect(leftOf([{ ...none, viewed: true }])).toBe("Nothing left open. Submit when you're ready.");
 });

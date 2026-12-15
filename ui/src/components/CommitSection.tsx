@@ -1,6 +1,5 @@
 import {
   ArrowDownIcon,
-  BotIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -38,7 +37,7 @@ import { boxActions, Hunk } from "./Hunk.tsx";
 import { Manuscript, MarginNote } from "./Margin.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Offers } from "./Offers.tsx";
-import { ThreadCard } from "./Thread.tsx";
+import { Dot, Signature, ThreadCard } from "./Thread.tsx";
 
 function describeUnit(unit: Exclude<Unit, { kind: "hunk" }>): string {
   if (unit.kind === "mode") return `mode change ${unit.from} → ${unit.to}`;
@@ -84,22 +83,13 @@ export function TitleText({
 /** The agent's note in its own voice: a violet aside with the agent's mark. */
 function AgentNote({ children, small = false }: { children: string; small?: boolean }) {
   return (
-    <aside
-      aria-label="Agent's note"
-      className="flex max-w-[72ch] gap-2.5 border-[var(--ref-violet)] border-l-2 py-0.5 pl-3"
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--ref-violet)] text-white",
-          small ? "mt-0" : "mt-0.5",
-        )}
-      >
-        <BotIcon className="size-3" />
-      </span>
-      <p
-        className={cn("whitespace-pre-wrap", small ? "text-[13px] leading-5" : "text-sm leading-6")}
-      >
+    <aside aria-label="Agent's note" className={cn("max-w-[66ch]", small && "max-w-[72ch]")}>
+      <p className="caps mb-1 flex items-center gap-1.5 text-muted-foreground">
+        <Signature author="agent" />
+        <Dot />
+        <span>{small ? "on this hunk" : "on this commit"}</span>
+      </p>
+      <p className="voice-agent whitespace-pre-wrap border-[var(--ref-violet)] border-l-2 pl-3">
         {children}
       </p>
     </aside>

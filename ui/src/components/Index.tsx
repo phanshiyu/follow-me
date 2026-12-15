@@ -79,35 +79,28 @@ function useKeepInView(current: number) {
   return scroller;
 }
 
-/** The count of open threads, ringed in violet while the agent has the last word. */
+/**
+ * The count of open threads, raised after the title like a note's numeral, in violet; underlined
+ * while the agent has the last word.
+ */
 function OpenCount({ open, waiting }: { open: number; waiting: boolean }) {
   return (
-    <span
+    <sup
+      aria-hidden
       className={cn(
-        "rounded-full bg-muted px-1.5 font-medium text-muted-foreground tabular-nums leading-4",
-        waiting && "ring-1 ring-violet-500 ring-inset",
+        "ml-0.5 font-sans font-semibold text-[10px] text-violet-ink tabular-nums",
+        waiting && "underline decoration-violet-ink underline-offset-2",
       )}
     >
       {open}
-    </span>
+    </sup>
   );
 }
 
-const ConcernDot = () => <span className="size-1.5 rounded-full bg-amber-500" />;
+const ConcernDot = () => <span className="inline-block size-1.5 rounded-full bg-vermilion" />;
 const UnreadDot = ({ className }: { className?: string }) => (
-  <span className={cn("size-1.5 rounded-full bg-violet-500", className)} />
+  <span className={cn("size-1.5 rounded-full bg-violet-ink", className)} />
 );
-
-/** At most three quiet marks: viewed, open threads, concerns. Unread sits on the number. */
-function EntryMarks({ marks }: { marks: Marks }) {
-  return (
-    <span aria-hidden className="flex shrink-0 items-center gap-1.5 pt-0.5 text-[11px]">
-      {marks.undecided > 0 ? <ConcernDot /> : null}
-      {marks.open > 0 ? <OpenCount open={marks.open} waiting={marks.waiting > 0} /> : null}
-      {marks.viewed ? <CheckIcon className="size-3.5 text-emerald-600" /> : null}
-    </span>
-  );
-}
 
 /** What the marks in the index mean, from the ? in its footer. */
 function Legend() {
@@ -125,14 +118,14 @@ function Legend() {
       <PopoverContent side="top" align="start" className="w-64 text-sm">
         <dl className="grid grid-cols-[2rem_1fr] items-center gap-x-2 gap-y-2">
           <dt className="flex justify-center">
-            <CheckIcon aria-hidden className="size-3.5 text-emerald-600" />
+            <CheckIcon aria-hidden className="size-3.5 text-add" />
           </dt>
-          <dd>Viewed</dd>
-          <dt className="flex justify-center text-[11px]">
+          <dd>Read</dd>
+          <dt className="flex justify-center">
             <OpenCount open={2} waiting={false} />
           </dt>
           <dd>Open threads</dd>
-          <dt className="flex justify-center text-[11px]">
+          <dt className="flex justify-center">
             <OpenCount open={2} waiting />
           </dt>
           <dd>The agent spoke last; your turn</dd>
@@ -173,10 +166,8 @@ function IndexPanel() {
   const viewed = marks.filter((m) => m.viewed).length;
   return (
     <>
-      <div className="flex h-9 shrink-0 items-center justify-between pr-2 pl-3">
-        <span className="font-semibold text-[11px] text-muted-foreground tracking-widest">
-          INDEX
-        </span>
+      <div className="flex h-12 shrink-0 items-end justify-between pr-3 pb-1 pl-5">
+        <span className="smallcaps font-serif text-[17px] text-foreground">Contents</span>
         <button
           type="button"
           aria-label="Hide index"
@@ -188,11 +179,15 @@ function IndexPanel() {
         </button>
       </div>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside */}
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto pb-2" onKeyDown={onEntryKeys}>
+      <div
+        ref={scroller}
+        className="min-h-0 flex-1 overflow-y-auto pt-1 pb-3"
+        onKeyDown={onEntryKeys}
+      >
         {groups.map((group) => (
           <div key={`${group.section}-${group.commits[0]?.index}`}>
             {group.section === null ? null : (
-              <h3 className="px-3 pt-3 pb-1 font-medium text-muted-foreground text-xs">
+              <h3 className="flex items-center gap-2.5 pt-4 pr-4 pb-1 pl-5 font-normal font-serif text-entry text-muted-foreground italic after:h-px after:flex-1 after:bg-border">
                 {sectionLabel(group.section)}
               </h3>
             )}
@@ -218,26 +213,42 @@ function IndexPanel() {
                         scrollToCommit(commit.index, { smooth: fromPointer(event) })
                       }
                       className={cn(
-                        "flex w-full items-start gap-2 py-1 pr-2 pl-3 text-left text-[13px] leading-5 outline-none hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
-                        here &&
-                          "bg-muted shadow-[inset_3px_0_0] shadow-foreground/70 hover:bg-muted",
+                        "group/entry flex w-full items-start gap-2.5 py-[5px] pr-4 pl-5 text-left font-serif text-entry outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
+                        here
+                          ? "text-foreground shadow-[inset_2px_0_0_var(--ochre)]"
+                          : mine.viewed
+                            ? "text-muted-foreground hover:text-foreground"
+                            : "text-foreground/90 hover:text-foreground",
                       )}
                     >
-                      <span className="relative w-4 shrink-0 text-right text-muted-foreground tabular-nums">
+                      <span className="relative w-4 shrink-0 text-right text-ochre-ink tabular-nums oldstyle-nums">
                         {commit.index + 1}
                         {mine.unread > 0 ? (
-                          <UnreadDot className="absolute top-0.5 -left-1.5" />
+                          <UnreadDot className="absolute top-2 -left-2.5" />
                         ) : null}
                       </span>
-                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere] group-hover/entry:underline group-hover/entry:decoration-border group-hover/entry:underline-offset-4">
                         {titleOf(commit.message)}
+                        {mine.open > 0 ? (
+                          <OpenCount open={mine.open} waiting={mine.waiting > 0} />
+                        ) : null}
+                        {mine.undecided > 0 ? (
+                          <span
+                            aria-hidden
+                            className="ml-1.5 inline-flex -translate-y-px align-middle"
+                          >
+                            <ConcernDot />
+                          </span>
+                        ) : null}
                       </span>
-                      <EntryMarks marks={mine} />
+                      {mine.viewed ? (
+                        <CheckIcon aria-hidden className="mt-1 size-3.5 shrink-0 text-add" />
+                      ) : null}
                     </button>
                     {here ? (
                       <ul
                         aria-label={`Files in commit ${commit.index + 1}`}
-                        className="space-y-0.5 bg-muted/50 pt-0.5 pr-2 pb-1.5 pl-9 font-mono text-[11px] text-muted-foreground"
+                        className="space-y-0.5 pt-0.5 pr-4 pb-2 pl-[46px] font-mono text-caption text-muted-foreground"
                       >
                         {filesOf(commit, units).map((file) => (
                           <li key={file.path} className="[overflow-wrap:anywhere]">
@@ -253,23 +264,25 @@ function IndexPanel() {
           </div>
         ))}
       </div>
-      <div className="shrink-0 border-t px-3 py-2 text-muted-foreground text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <span>{progressOf(marks)}</span>
-          <Legend />
-        </div>
+      <div className="shrink-0 border-border border-t px-5 pt-2.5 pb-3 text-muted-foreground">
         <div
           role="progressbar"
-          aria-label="Commits viewed"
+          aria-label="Commits read"
           aria-valuemin={0}
           aria-valuemax={marks.length}
           aria-valuenow={viewed}
-          className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted"
+          className="mb-2 h-px bg-border"
         >
           <div
-            className="h-full rounded-full bg-emerald-500 transition-[width]"
+            className="h-px bg-foreground transition-[width] duration-300"
             style={{ width: `${marks.length === 0 ? 0 : (100 * viewed) / marks.length}%` }}
           />
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="smallcaps font-serif text-[14px] leading-5 oldstyle-nums">
+            {progressOf(marks)}
+          </span>
+          <Legend />
         </div>
       </div>
     </>
@@ -326,25 +339,23 @@ function IndexRail() {
                             scrollToCommit(commit.index, { smooth: fromPointer(event) })
                           }
                           className={cn(
-                            "relative flex h-7 w-full items-center justify-center text-muted-foreground text-xs tabular-nums outline-none hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
-                            mine?.viewed && "text-emerald-700 dark:text-emerald-400",
-                            here &&
-                              "bg-muted text-foreground shadow-[inset_3px_0_0] shadow-foreground/70",
+                            "relative flex h-7 w-full items-center justify-center font-serif text-entry text-muted-foreground italic oldstyle-nums outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
+                            here && "text-ochre-ink shadow-[inset_2px_0_0_var(--ochre)]",
                           )}
                         >
                           {commit.index + 1}
                           {mine?.viewed ? (
                             <CheckIcon
                               aria-hidden
-                              className="absolute top-0.5 right-1 size-2.5 text-emerald-600"
+                              className="absolute top-0.5 right-1 size-2.5 text-add"
                             />
                           ) : null}
                           <span aria-hidden className="absolute right-1 bottom-1 flex gap-0.5">
                             {mine !== undefined && mine.unread > 0 ? (
-                              <span className="size-1.5 rounded-full bg-violet-500" />
+                              <span className="size-1.5 rounded-full bg-violet-ink" />
                             ) : null}
                             {mine !== undefined && mine.undecided > 0 ? (
-                              <span className="size-1.5 rounded-full bg-amber-500" />
+                              <span className="size-1.5 rounded-full bg-vermilion" />
                             ) : null}
                           </span>
                         </button>
@@ -372,8 +383,8 @@ export function Index() {
       aria-label="Index"
       className={cn(
         // On a phone the stack menu in the header is the navigator, and the code needs the width.
-        "sticky top-[var(--chrome-h,2.75rem)] flex max-sm:hidden h-[calc(100vh-var(--chrome-h,2.75rem))] shrink-0 flex-col border-r bg-muted/20",
-        indexOpen ? "w-[240px]" : "w-10",
+        "sticky top-[var(--chrome-h,3.25rem)] flex max-sm:hidden h-[calc(100vh-var(--chrome-h,3.25rem))] shrink-0 flex-col border-border border-r bg-background",
+        indexOpen ? "w-[264px]" : "w-11",
       )}
     >
       {indexOpen ? <IndexPanel /> : <IndexRail />}

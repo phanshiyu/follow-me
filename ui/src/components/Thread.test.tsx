@@ -169,7 +169,7 @@ test("Resolve reaches the server, folds the thread with its reply count, and Reo
   const folded = page.getByRole("article", { name: "Resolved thread" });
   await expect
     .poll(() => folded.element().textContent)
-    .toBe("Resolved· Why check a before b? · 1 replyReopen");
+    .toBe("Resolved — Why check a before b? · 1 replyReopen");
 
   await folded.getByRole("button", { name: "Reopen" }).click();
   await expect.element(thread()).toBeVisible();

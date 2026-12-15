@@ -33,7 +33,7 @@ test("a concern sits under its line; Keep with a new severity records both, Dism
 
   await card.getByRole("button", { name: "Severity major" }).click();
   await page.getByRole("menuitem", { name: "blocker" }).click();
-  await card.getByRole("button", { name: "Keep", exact: true }).click();
+  await card.getByRole("button", { name: "Keep it", exact: true }).click();
   await expect.element(card.getByText("Kept · in your review")).toBeVisible();
   expect(server.calls.at(-1)?.body).toEqual({ decision: "kept", severity: "blocker" });
 

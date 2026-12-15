@@ -1072,9 +1072,10 @@
 .prose-fm code {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.85em;
-  background: var(--muted);
-  border-radius: 4px;
-  padding: 0 4px;
+  background: var(--code-paper);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 3px;
 }
 .prose-fm pre {
   overflow-x: auto;
@@ -1352,43 +1353,58 @@
 .ref-badge,
 [data-ref-badge]::before {
   display: inline-grid;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
   place-items: center;
   border-radius: 9999px;
   background: var(--ref-violet);
   color: var(--on-violet);
-  font: 600 10px / 1 var(--font-sans, system-ui, sans-serif);
+  font: 600 9px / 1 var(--font-sans, system-ui, sans-serif);
 }
+/*
+ * A ref in the agent's words reads as a marginal reference: a small violet numeral, raised like a
+ * superscript, then the path in mono, underlined on hover.
+ */
 .ref-chip {
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 8px 0 2px;
-  border: 1px solid var(--ref-chip-border);
-  border-radius: 9999px;
-  background: var(--ref-chip);
+  align-items: baseline;
+  gap: 3px;
+  padding: 0 1px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
   color: var(--ref-ink);
-  font: 12px var(--font-mono, ui-monospace, monospace);
+  font: 500 12.5px var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: normal;
   white-space: nowrap;
-  vertical-align: 1px;
   cursor: pointer;
+  text-decoration: none;
+}
+.ref-chip > .ref-badge {
+  align-self: flex-start;
+  transform: translateY(1px);
 }
 .ref-chip:hover,
 .ref-chip:focus-visible {
-  border-color: var(--ref-violet);
-  background: var(--ref-strong);
+  background: var(--ref-tint);
   outline: none;
+}
+.ref-chip:hover > span:nth-child(2),
+.ref-chip:focus-visible > span:nth-child(2) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.ref-chip:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus);
 }
 .ref-where {
   color: var(--muted-foreground);
-  font: 11.5px var(--font-sans, system-ui, sans-serif);
+  font: italic 12.5px var(--font-serif, serif);
 }
 /* The tip moved since the agent wrote it: grey, and its quote stands in for the code. */
 .ref-chip[data-ref-state="stale"] {
-  border-color: var(--border);
-  background: var(--muted);
   color: var(--muted-foreground);
 }
 .ref-chip[data-ref-state="stale"] .ref-badge {
@@ -1444,6 +1460,8 @@ body:has(.ref-bar) .toast-stack {
 }
 [data-manuscript="margin"] {
   padding-right: calc(var(--margin-w) + var(--margin-gap));
+  /* The commit clips its overflow, not its notes' hairline edge. */
+  overflow-clip-margin: 4px;
 }
 /* Unplaced for at most a frame: see-through rather than hidden, so focus can still land in it. */
 [data-note="margin"] {
@@ -1491,4 +1509,54 @@ body:has(.ref-bar) .toast-stack {
     color-mix(in oklch, var(--ochre) 13%, transparent),
     color-mix(in oklch, var(--ochre) 13%, transparent)
   );
+}
+
+/* The two voices: the reviewer in the sans at 14/22, the agent in the serif at 16/25. */
+.voice-reviewer {
+  font-size: 14px;
+  line-height: 22px;
+}
+.voice-agent {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 25px;
+  font-variant-numeric: oldstyle-nums;
+  color: var(--foreground);
+}
+.voice-agent :where(code),
+.voice-reviewer :where(code) {
+  font-size: 0.8em;
+  font-variant-numeric: normal;
+}
+.voice-agent .prose-fm,
+.voice-reviewer .prose-fm {
+  line-height: inherit;
+}
+.prose-fm ol {
+  list-style: none;
+  counter-reset: item;
+  padding-left: 1.5rem;
+}
+.prose-fm ol > li {
+  counter-increment: item;
+  position: relative;
+}
+.prose-fm ol > li::before {
+  content: counter(item) ".";
+  position: absolute;
+  left: -1.5rem;
+  width: 1.1rem;
+  text-align: right;
+  font-family: var(--font-serif);
+  font-style: italic;
+  color: var(--ochre-ink);
+  font-variant-numeric: oldstyle-nums;
+}
+.prose-fm ul > li::marker {
+  color: var(--ochre);
+}
+
+/* A note and its rows light together; the note's edge takes the ochre. */
+[data-note][data-lit] > article:not(.border-transparent) {
+  border-color: color-mix(in oklch, var(--ochre) 60%, var(--border));
 }

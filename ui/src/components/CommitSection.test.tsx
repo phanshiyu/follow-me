@@ -33,7 +33,7 @@ test("the commit body renders as markdown and the agent's note speaks in its own
   await renderReview(conventionalState());
   await expect.element(page.getByText("both", { exact: true })).toHaveProperty("tagName", "STRONG");
   const note = page.getByRole("complementary", { name: "Agent's note" }).first();
-  await expect.element(note).toHaveTextContent("Read the order of the checks first.");
+  await expect.element(note).toMatchTextContent(/Read the order of the checks first\.$/);
 });
 
 test("a file bar carries the path, a copy button and the file's own counts", async () => {

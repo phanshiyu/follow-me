@@ -1,4 +1,4 @@
-import { BotIcon, CheckIcon, EllipsisIcon, MoonIcon, UserIcon } from "lucide-react";
+import { CheckIcon, EllipsisIcon, MoonIcon, PenLineIcon } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -92,7 +92,7 @@ export function Card({
       data-open-thread={open ? "" : undefined}
       data-thread-id={threadId}
       className={cn(
-        "my-2 ml-[var(--code-x,6rem)] max-w-[760px] max-sm:mx-1 rounded-lg border bg-card p-3 font-sans text-sm shadow-xs",
+        "my-2 ml-[var(--code-x,6rem)] max-w-[680px] max-sm:mx-1 rounded-[4px] border border-border bg-card px-3.5 pt-2.5 pb-3 font-sans text-sm text-card-foreground",
         enter && "rise-in",
         className,
       )}
@@ -103,27 +103,33 @@ export function Card({
 }
 
 export function Text({ children }: { children: string }) {
-  return <p className="max-w-[72ch] whitespace-pre-wrap leading-6">{children}</p>;
+  return <p className="max-w-[72ch] whitespace-pre-wrap text-[14px] leading-[22px]">{children}</p>;
+}
+
+/** The agent's words, in the serif: its own voice beside the reviewer's sans. */
+export function AgentText({ children }: { children: string }) {
+  return <p className="voice-agent max-w-[72ch] whitespace-pre-wrap">{children}</p>;
 }
 
 type Author = "agent" | "reviewer";
 
-/** Violet with a bot for the agent, a neutral person for the reviewer, the same size everywhere. */
-export function Avatar({ author }: { author: Author }) {
+/** The agent signs in violet ink with a pen; the reviewer signs plainly. No avatars. */
+export function Signature({ author }: { author: Author }) {
+  if (author === "reviewer") return <span className="font-semibold text-foreground">You</span>;
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "grid size-5 shrink-0 place-items-center rounded-full",
-        author === "agent"
-          ? "bg-[var(--ref-violet)] text-white"
-          : "bg-muted text-muted-foreground ring-1 ring-border ring-inset",
-      )}
-    >
-      {author === "agent" ? <BotIcon className="size-3" /> : <UserIcon className="size-3" />}
+    <span className="flex items-center gap-1 font-semibold text-violet-ink">
+      Agent
+      <PenLineIcon aria-hidden className="size-3" />
     </span>
   );
 }
+
+/** The dot between a byline's parts, heard as nothing. */
+export const Dot = () => (
+  <span aria-hidden className="text-muted-foreground/70">
+    ·
+  </span>
+);
 
 /** "3 min ago", moving on by itself, with the exact time on hover. */
 export function When({ at }: { at: string }) {
@@ -160,13 +166,17 @@ export function TurnHead({
 }) {
   const editedMs = edited === undefined ? null : timeOf(edited);
   return (
-    <div className="mb-1 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
-      <Avatar author={author} />
-      <span className="font-medium text-foreground">{author === "agent" ? "Agent" : "You"}</span>
-      {verb === undefined ? null : <span>{verb}</span>}
+    <div className="caps mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
+      <Signature author={author} />
+      {verb === undefined ? null : (
+        <>
+          <Dot />
+          <span>{verb}</span>
+        </>
+      )}
       {at === undefined ? null : (
         <>
-          <span aria-hidden>·</span>
+          <Dot />
           <When at={at} />
         </>
       )}
@@ -176,8 +186,8 @@ export function TurnHead({
         </span>
       )}
       {fresh ? (
-        <span className="flex items-center gap-1 font-medium text-[var(--ref-ink)]">
-          <span aria-hidden className="size-2 rounded-full bg-[var(--ref-violet)]" />
+        <span className="ml-0.5 flex items-center gap-1 font-semibold text-violet-ink">
+          <span aria-hidden className="size-1.5 rounded-full bg-violet-ink" />
           New
         </span>
       ) : null}
@@ -227,7 +237,7 @@ export function Turn({
       ref={ref}
       data-turn={author}
       className={cn(
-        "mt-3 rounded-r-md border-l-2 py-0.5 pl-3",
+        "mt-3 border-l-2 py-0.5 pl-3",
         enter && "rise-in",
         author === "agent" ? "border-[var(--ref-violet)]" : "border-border",
       )}
@@ -255,7 +265,7 @@ export function WaitingLine({ since }: { since: string | null }) {
     <p
       role="status"
       data-waiting={away ? "away" : "listening"}
-      className="mt-3 flex items-center gap-1.5 text-muted-foreground text-xs"
+      className="mt-3 flex items-center gap-1.5 font-serif text-[14px] text-muted-foreground italic leading-5"
     >
       {away ? (
         <>
@@ -267,8 +277,8 @@ export function WaitingLine({ since }: { since: string | null }) {
         </>
       ) : (
         <>
-          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-[var(--ref-violet)]" />
-          <span className="shimmer font-medium">Waiting for the agent</span>
+          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-violet-ink" />
+          <span className="shimmer">Waiting for the agent</span>
           {agent?.listening ? <span>· it's listening</span> : null}
         </>
       )}
@@ -292,7 +302,7 @@ function WaitingFor({ comment }: { comment: WireComment }) {
 /** "Resolve" the same everywhere: a quiet button with a check. */
 export function ResolveButton({ onClick }: { onClick: () => void }) {
   return (
-    <WriteButton variant="ghost" size="xs" onClick={onClick}>
+    <WriteButton variant="text" size="xs" onClick={onClick}>
       <CheckIcon aria-hidden />
       Resolve
     </WriteButton>
@@ -319,15 +329,17 @@ export function ResolvedRow({
     <Card
       label={label}
       threadId={threadId}
-      className={cn("flex items-center gap-2 py-1.5 text-muted-foreground", className)}
+      className={cn(
+        "flex items-baseline gap-2 border-transparent bg-transparent py-1.5 text-muted-foreground",
+        className,
+      )}
     >
-      <CheckIcon aria-hidden className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-      <span className="shrink-0 font-medium text-foreground text-xs">Resolved</span>
-      <span className="min-w-0 truncate text-xs">
-        · {plainText(firstLine(text))}
+      <CheckIcon aria-hidden className="size-3.5 shrink-0 translate-y-0.5 text-add" />
+      <span className="min-w-0 truncate font-serif text-[15px] italic">
+        Resolved — {plainText(firstLine(text))}
         {replies === 0 ? "" : ` · ${replies} ${replies === 1 ? "reply" : "replies"}`}
       </span>
-      <WriteButton variant="ghost" size="xs" className="ml-auto" onClick={onReopen}>
+      <WriteButton variant="text" size="xs" className="ml-auto" onClick={onReopen}>
         Reopen
       </WriteButton>
     </Card>
@@ -379,17 +391,17 @@ function ConfirmDelete({
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   return (
-    <fieldset className="mt-3 flex flex-wrap items-center gap-2 rounded-md bg-destructive/5 px-3 py-2 text-sm">
+    <fieldset className="mt-3 flex flex-wrap items-center gap-2 border-vermilion border-l-2 py-1 pl-3 text-sm">
       <legend className="sr-only">Delete this {what}</legend>
       <span>
         Delete this {what}?{" "}
         <span className="text-muted-foreground">Your agent may already have seen it.</span>
       </span>
       <span className="ml-auto flex gap-1">
-        <Button ref={cancel} variant="ghost" size="xs" onClick={onCancel}>
+        <Button ref={cancel} variant="text" size="xs" onClick={onCancel}>
           Cancel
         </Button>
-        <WriteButton variant="destructive" size="xs" onClick={onDelete}>
+        <WriteButton variant="ink" size="xs" className="text-vermilion" onClick={onDelete}>
           Delete
         </WriteButton>
       </span>
@@ -412,9 +424,21 @@ function Body({
   own: number | null;
 }) {
   if (text.trim() === "") return null;
-  if (author !== "agent") return <Markdown text={text} />;
-  if (refs === undefined || refs.length === 0) return <Markdown text={text} />;
-  return <RefBody id={id} text={text} refs={refs} own={own} />;
+  if (author !== "agent")
+    return (
+      <div className="voice-reviewer">
+        <Markdown text={text} />
+      </div>
+    );
+  return (
+    <div className="voice-agent">
+      {refs === undefined || refs.length === 0 ? (
+        <Markdown text={text} />
+      ) : (
+        <RefBody id={id} text={text} refs={refs} own={own} />
+      )}
+    </div>
+  );
 }
 
 function verbOf(comment: WireComment): string | undefined {
@@ -594,8 +618,8 @@ export function ThreadCard({
           ]}
         />
       ) : (
-        <div className="mt-2 flex gap-1">
-          <WriteButton variant="ghost" size="xs" onClick={() => setReplying(true)}>
+        <div className="mt-2.5 flex gap-4">
+          <WriteButton variant="text" size="xs" onClick={() => setReplying(true)}>
             Reply
           </WriteButton>
           <ResolveButton onClick={() => void resolve(true)} />

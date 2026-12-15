@@ -4,10 +4,18 @@ import type { Severity } from "../lib/wire.ts";
 
 export const SEVERITIES: readonly Severity[] = ["blocker", "major", "minor"];
 
+/** Vermilion for a blocker, amber for major, ink for minor: words, never pills. */
 const TONE: Record<Severity, string> = {
-  blocker: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
-  major: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
-  minor: "bg-slate-500/15 text-slate-700 dark:text-slate-300",
+  blocker: "text-vermilion",
+  major: "text-amber-ink",
+  minor: "text-muted-foreground",
+};
+
+/** The picker's chosen chip carries a wash of its own ink. */
+const PRESSED: Record<Severity, string> = {
+  blocker: "bg-vermilion/10 text-vermilion ring-vermilion/50",
+  major: "bg-amber-ink/12 text-amber-ink ring-amber-ink/50",
+  minor: "bg-muted text-foreground ring-rule",
 };
 
 export function SeverityChip({
@@ -21,7 +29,13 @@ export function SeverityChip({
   children?: ReactNode;
 }) {
   return (
-    <span className={cn("rounded-full px-2 py-px font-medium text-xs", TONE[severity], className)}>
+    <span
+      className={cn(
+        "caps inline-flex items-center gap-0.5 font-semibold",
+        TONE[severity],
+        className,
+      )}
+    >
       {severity}
       {children}
     </span>
@@ -50,9 +64,11 @@ export function SeverityPicker({
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onChange(value === level ? null : level)}
           className={cn(
-            "h-6 rounded-full px-2.5 text-xs ring-1 ring-border transition-colors",
+            "caps h-6 rounded-sm px-2 font-medium ring-1 ring-border transition-colors",
             "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus,var(--ring))]",
-            value === level ? TONE[level] : "text-muted-foreground hover:bg-muted",
+            value === level
+              ? PRESSED[level]
+              : "text-muted-foreground hover:bg-muted hover:text-foreground",
           )}
         >
           {level}

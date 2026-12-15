@@ -11,16 +11,12 @@ import { useMarks } from "./Index.tsx";
 /** A tick that draws itself once (instantly under reduced motion). */
 function DrawnCheck() {
   return (
-    <svg
-      aria-hidden
-      viewBox="0 0 24 24"
-      className="mx-auto mb-2 size-9 rounded-full bg-emerald-500/15 p-1.5 text-emerald-600 dark:text-emerald-400"
-    >
+    <svg aria-hidden viewBox="0 0 24 24" className="mx-auto mb-1 size-8 text-add">
       <path
         d="M5 12.5l4.5 4.5L19 7.5"
         fill="none"
         stroke="currentColor"
-        strokeWidth="2.5"
+        strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
         className="check-draw"
@@ -69,29 +65,39 @@ export function Finish({ onSubmit }: { onSubmit: () => void }) {
     <aside
       ref={ref}
       aria-label="End of the branch"
-      className="mx-auto my-12 max-w-[560px] rounded-xl border bg-card px-6 py-7 text-center"
+      className="mx-auto mt-16 mb-24 max-w-[560px] border-border border-y px-6 pt-8 pb-9 text-center"
     >
       {done ? <DrawnCheck /> : null}
-      <h2 className="font-semibold text-lg">
-        {done ? `All ${marks.length} viewed` : "That's the whole branch"}
+      <p className="smallcaps font-serif text-entry text-muted-foreground">Finis</p>
+      <h2 className="mt-1 font-medium font-serif text-chapter text-foreground">
+        {done ? `All ${marks.length} read` : "That's the whole branch"}
       </h2>
-      <p className="mt-1 text-muted-foreground text-sm">
+      <p className="mt-2 font-serif text-[15px] text-muted-foreground italic oldstyle-nums">
         {done ? leftOf(marks) : standingOf(marks)}
       </p>
-      <div className="mt-5 flex flex-wrap justify-center gap-2">
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
         {next === null ? null : (
           <Button
-            variant="outline"
+            variant="text"
+            size="sm"
+            className="text-[13px]"
             onClick={(event) => scrollToCommit(next, { smooth: fromPointer(event) })}
           >
-            Next unviewed: commit {next + 1}
+            Next unread: commit {next + 1}
             <ArrowUpIcon aria-hidden />
           </Button>
         )}
         {ended ? (
-          <Button onClick={() => navigate("report")}>Open hand-off</Button>
+          <Button
+            className="h-[30px] rounded-[4px] px-3 text-[13px]"
+            onClick={() => navigate("report")}
+          >
+            Open hand-off
+          </Button>
         ) : (
-          <WriteButton onClick={onSubmit}>Finish and submit</WriteButton>
+          <WriteButton className="h-[30px] rounded-[4px] px-3 text-[13px]" onClick={onSubmit}>
+            Finish and submit
+          </WriteButton>
         )}
       </div>
     </aside>

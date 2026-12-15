@@ -1,4 +1,4 @@
-import { ChevronDownIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +20,17 @@ import { CommentBox } from "./CommentBox.tsx";
 import { WriteButton } from "./Gate.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { SEVERITIES, SeverityChip } from "./Severity.tsx";
-import { Card, ResolveButton, ResolvedRow, Text, Turn, TurnHead } from "./Thread.tsx";
+import {
+  AgentText,
+  Card,
+  Dot,
+  ResolveButton,
+  ResolvedRow,
+  Signature,
+  Text,
+  Turn,
+  TurnHead,
+} from "./Thread.tsx";
 
 function firstLine(text: string): string {
   return text.split("\n")[0] ?? "";
@@ -49,11 +59,16 @@ export function ConcernCard({
     return (
       <Card
         label="Dismissed concern"
-        className={cn("flex items-center gap-2 py-1.5 text-muted-foreground", className)}
+        className={cn(
+          "flex items-baseline gap-2 border-transparent bg-transparent py-1.5 text-muted-foreground",
+          className,
+        )}
       >
-        <span className="min-w-0 truncate">Dismissed · {firstLine(concern.text)}</span>
+        <span className="min-w-0 truncate font-serif text-[15px] italic">
+          Dismissed — {firstLine(concern.text)}
+        </span>
         <WriteButton
-          variant="link"
+          variant="text"
           size="xs"
           className="ml-auto"
           onClick={() => void decide("kept")}
@@ -65,21 +80,17 @@ export function ConcernCard({
   }
   const kept = decision?.decision === "kept";
   return (
-    <Card
-      label="Agent concern"
-      open={!kept}
-      threadId={concern.id}
-      className={cn(kept ? "border-amber-500/40" : "border-dashed border-amber-500/60", className)}
-    >
+    <Card label="Agent concern" open={!kept} threadId={concern.id} className={className}>
       <span ref={hover} hidden />
-      <div className="mb-1 flex items-center gap-2 text-muted-foreground text-xs">
-        <span className="font-medium text-foreground">Agent flagged</span>
+      <div className="caps mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
+        <Signature author="agent" />
+        <Dot />
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={`Severity ${severity}`}
-            className="rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus,var(--ring))]"
+            className="-mx-1 flex h-6 items-center gap-0.5 rounded-sm px-1 outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus,var(--ring))]"
           >
-            <SeverityChip severity={severity} className="flex h-6 items-center gap-1 px-2.5">
+            <SeverityChip severity={severity}>
               <ChevronDownIcon aria-hidden className="size-3 opacity-70" />
             </SeverityChip>
           </DropdownMenuTrigger>
@@ -94,20 +105,32 @@ export function ConcernCard({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <span>{concern.kind}</span>
-        {lines === null ? null : <span className="tabular-nums">· {lines.label}</span>}
-        {kept ? (
-          <span className="ml-auto text-amber-700 dark:text-amber-300">Kept · in your review</span>
-        ) : null}
+        <Dot />
+        <span className="text-vermilion">{concern.kind}</span>
+        {lines === null ? null : (
+          <span className="text-vermilion tabular-nums">
+            <span aria-hidden className="text-muted-foreground/70">
+              ·{" "}
+            </span>
+            {lines.label}
+          </span>
+        )}
       </div>
-      <Text>{concern.text}</Text>
-      <div className="mt-2 flex gap-1">
-        {kept ? null : (
-          <WriteButton size="xs" onClick={() => void decide("kept")}>
-            Keep
+      <div className="border-vermilion border-l-2 pl-3">
+        <AgentText>{concern.text}</AgentText>
+      </div>
+      <div className="mt-2.5 flex items-center gap-4">
+        {kept ? (
+          <span className="caps flex items-center gap-1 font-semibold text-add">
+            <CheckIcon aria-hidden className="size-3.5" />
+            Kept · in your review
+          </span>
+        ) : (
+          <WriteButton variant="ink" size="xs" onClick={() => void decide("kept")}>
+            Keep it
           </WriteButton>
         )}
-        <WriteButton variant="ghost" size="xs" onClick={() => void decide("dismissed")}>
+        <WriteButton variant="text" size="xs" onClick={() => void decide("dismissed")}>
           Dismiss
         </WriteButton>
       </div>
@@ -201,19 +224,23 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
       />
       <Text>{comment.body}</Text>
       {lines.length > 0 ? (
-        <pre className="mt-2 overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-xs">
+        <pre className="mt-2 overflow-x-auto rounded-sm bg-code-paper px-2 py-1 font-mono text-xs">
           {lines.join("\n")}
         </pre>
       ) : null}
       {response === null ? (
-        <p className="mt-2 text-muted-foreground text-xs">Not answered in v{state.version}.</p>
+        <p className="mt-2 font-serif text-[14px] text-muted-foreground italic">
+          Not answered in v{state.version}.
+        </p>
       ) : (
         <Turn author="agent" verb={`in v${state.version} · ${responseStatus(response.status)}`}>
-          <Markdown text={response.note} />
+          <div className="voice-agent">
+            <Markdown text={response.note} />
+          </div>
         </Turn>
       )}
       {place === null && comment.anchor.kind === "hunk" ? (
-        <p className="mt-2 text-muted-foreground text-xs">
+        <p className="mt-2 font-serif text-[14px] text-muted-foreground italic">
           The code you asked about has changed since.
         </p>
       ) : null}
@@ -240,8 +267,8 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
           ]}
         />
       ) : (
-        <div className="mt-2 flex gap-1">
-          <WriteButton variant="ghost" size="xs" onClick={() => setAsking(true)}>
+        <div className="mt-2.5 flex gap-4">
+          <WriteButton variant="text" size="xs" onClick={() => setAsking(true)}>
             Ask again
           </WriteButton>
           <ResolveButton onClick={() => void resolve(true)} />
