@@ -772,6 +772,42 @@
   --diff-del-gutter: color-mix(in oklch, var(--diff-del) 22%, transparent);
 }
 
+/* === stream A: E25 === a file added or deleted whole reads as one change: a faint tint. */
+:root {
+  --diff-add-whole: color-mix(in oklch, var(--diff-add) 5%, transparent);
+  --diff-del-whole: color-mix(in oklch, var(--diff-del) 5%, transparent);
+}
+.dark {
+  --diff-add-whole: color-mix(in oklch, var(--diff-add) 8%, transparent);
+  --diff-del-whole: color-mix(in oklch, var(--diff-del) 8%, transparent);
+}
+
+/*
+ * === stream A: E30 === where the code starts inside a hunk, so the bar under a pick, the comment
+ * box and the fold rows line up with it: coverage 8px, the + cell 24px, numbers 40px each, op 20px.
+ */
+[data-code-x] {
+  --cov-w: 0px;
+  --code-x: calc(124px + var(--cov-w));
+}
+[data-code-x="1"] {
+  --code-x: calc(84px + var(--cov-w));
+}
+[data-code-x][data-cov] {
+  --cov-w: 8px;
+}
+
+/* === stream A: E31 === a faint ↪ beside every wrapped line of a row, never beside its first. */
+.wrap-mark::after {
+  content: "";
+  position: absolute;
+  inset: 20px 0 0;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='20' viewBox='0 0 10 20'%3E%3Cpath d='M2 6v4.5a1.5 1.5 0 0 0 1.5 1.5H8M6 10l2 2-2 2' fill='none' stroke='%23888' stroke-width='1' stroke-linecap='round' stroke-linejoin='round' opacity='.7'/%3E%3C/svg%3E")
+    center top / 10px 20px repeat-y;
+  pointer-events: none;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

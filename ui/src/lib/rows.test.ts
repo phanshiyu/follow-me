@@ -5,6 +5,7 @@ import {
   describeRows,
   foldContext,
   type Gap,
+  hunkTitle,
   lineNumbers,
   opening,
   ownership,
@@ -12,6 +13,7 @@ import {
   type Row,
   rowsOf,
   scopeOf,
+  wholeFile,
 } from "./rows.ts";
 import type { Unit, UnitId } from "./wire.ts";
 
@@ -143,4 +145,24 @@ test("an edge gap opens ten rows nearest the change; a middle gap opens whole", 
   expect(opening({ ...top, edge: "bottom" })).toEqual(Array.from({ length: 10 }, (_, i) => i));
   expect(opening({ ...top, edge: null })).toHaveLength(30);
   expect(opening({ ...top, lines: top.lines.slice(0, 15) })).toHaveLength(15);
+});
+
+test("hunkTitle names the tip lines a commit shows, in words", () => {
+  const hunk = aHunk();
+  const numbers = lineNumbers([hunk]).get(hunk.id) ?? [];
+  expect(hunkTitle(hunk.body, numbers, [2, 3, 4, 5], null)).toBe("Lines 3–6");
+  expect(hunkTitle(hunk.body, numbers, [3], null)).toBe("Line 4");
+  expect(hunkTitle(hunk.body, numbers, [0, 1], "added")).toBe("New file · 2 lines");
+  const gone = aHunk({ body: [{ op: "-", text: "x\n", change: 0 }], changeCount: 1 });
+  const at = lineNumbers([gone]).get(gone.id) ?? [];
+  expect(hunkTitle(gone.body, at, [0], null)).toBe("Old line 1");
+  expect(hunkTitle(gone.body, at, [0], "deleted")).toBe("Deleted · 1 line");
+});
+
+test("wholeFile is a new or deleted file whose rows are all the commit's own", () => {
+  const added = aHunk({ body: [{ op: "+", text: "x\n", change: 0 }], changeCount: 1 });
+  expect(wholeFile(added.body, [{ kind: "line", line: 0, mine: true }])).toBe("added");
+  expect(wholeFile(added.body, [{ kind: "fold", lines: [0], commit: 2 }])).toBeNull();
+  const hunk = aHunk();
+  expect(wholeFile(hunk.body, [{ kind: "line", line: 0, mine: true }])).toBeNull();
 });

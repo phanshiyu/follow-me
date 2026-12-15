@@ -159,6 +159,43 @@ export function lineNumbers(units: readonly Unit[]): Map<UnitId, LineNumber[]> {
   return numbers;
 }
 
+/** A whole file shown in one commit: every shown row is that commit's addition, or removal. */
+export function wholeFile(
+  body: readonly HunkLine[],
+  rows: readonly (Row | Gap)[],
+): "added" | "deleted" | null {
+  if (rows.length === 0 || !rows.every((r) => r.kind === "line" && r.mine)) return null;
+  if (body.every((l) => l.op === "+")) return "added";
+  if (body.every((l) => l.op === "-")) return "deleted";
+  return null;
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * A hunk's title in words: "Lines 20–25", "Old lines 3–8" when only removals show, "New file · 60
+ * lines" or "Deleted · 8 lines". The @@ header stays for the tooltip.
+ */
+export function hunkTitle(
+  body: readonly HunkLine[],
+  numbers: readonly LineNumber[],
+  shown: readonly number[],
+  whole: "added" | "deleted" | null,
+): string {
+  if (whole === "added") return `New file · ${plural(shown.length, "line")}`;
+  if (whole === "deleted") return `Deleted · ${plural(shown.length, "line")}`;
+  const span = (ns: readonly number[]) => {
+    const lo = Math.min(...ns);
+    const hi = Math.max(...ns);
+    return lo === hi ? `${lo}` : `${lo}–${hi}`;
+  };
+  const tip = shown.flatMap((i) => (body[i]?.op === "-" ? [] : [numbers[i]?.new ?? []].flat()));
+  if (tip.length > 0) return `${tip.length === 1 ? "Line" : "Lines"} ${span(tip)}`;
+  const base = shown.flatMap((i) => [numbers[i]?.old ?? []].flat());
+  if (base.length > 0) return `${base.length === 1 ? "Old line" : "Old lines"} ${span(base)}`;
+  return "";
+}
+
 const DECLARATION =
   /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|def|fn|func|interface|struct|enum|impl|trait|module)\s+([A-Za-z_$][\w$]*)/;
 

@@ -170,3 +170,20 @@ test("long unchanged context folds into gaps that open in place", async () => {
   await rows.getByRole("button", { name: "Show 12 unchanged lines" }).click();
   await expect.element(rows.getByRole("option", { name: /^Context 1:/ })).toBeVisible();
 });
+
+test("rows an earlier commit wrote say so, and later lines fold into a row out of the Tab order", async () => {
+  await renderReview(aState());
+  const earlier = row(/^Context 1 \(added in commit 1\): import/);
+  await expect.element(earlier).toBeVisible();
+  expect(earlier.element().querySelector('[title="Added in commit 1"]')).not.toBeNull();
+  const first = page.getByRole("listbox", { name: "Rows of src/lib.js" }).nth(0);
+  const arrives = first.getByRole("button", { name: /2 lines arrive in commit 2/ });
+  await expect.element(arrives).toHaveAttribute("tabindex", "-1");
+});
+
+test("the hunk header names its lines in words and keeps the @@ form in the tooltip", async () => {
+  await renderReview(aState());
+  const header = guards().element().previousElementSibling;
+  expect(header?.textContent).toBe("Lines 1–7 · in add");
+  expect(header?.getAttribute("title")).toContain("@@ -1,3 +1,7 @@");
+});
