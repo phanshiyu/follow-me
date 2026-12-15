@@ -1,28 +1,19 @@
 import { ArrowDownIcon, CheckIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { cn } from "@/lib/utils";
 import { answeredCount } from "../lib/answers.ts";
 import { api } from "../lib/api.ts";
 import { composeComment, type Draft } from "../lib/compose.ts";
 import { flash, jumpToThread } from "../lib/jump.ts";
-import {
-  answersLine,
-  continueAt,
-  describeEntry,
-  firstAnswered,
-  type Marks,
-  viewedOf,
-} from "../lib/outline.ts";
+import { answersLine, continueAt, firstAnswered, viewedOf } from "../lib/outline.ts";
 import { commitStats } from "../lib/rows.ts";
-import { fromPointer, scrollToCommit, useCurrent } from "../page.tsx";
+import { fromPointer, scrollToCommit } from "../page.tsx";
 import { useAnswers, useDerived, usePlacements, useReview } from "../store.tsx";
 import { AnswerCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { CommentBox } from "./CommentBox.tsx";
-import { Tip, WriteButton } from "./Gate.tsx";
+import { WriteButton } from "./Gate.tsx";
 import { boxActions } from "./Hunk.tsx";
 import { useMarks } from "./Index.tsx";
 import { TitleSpine } from "./Spine.tsx";

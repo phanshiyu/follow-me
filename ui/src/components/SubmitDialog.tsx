@@ -47,11 +47,14 @@ function Figure({
 }) {
   const body = (
     <>
-      <span className="font-semibold text-base text-foreground tabular-nums">{value}</span>
-      <span className="text-muted-foreground text-xs">{label}</span>
+      <span className="font-serif text-chapter text-foreground leading-8 oldstyle-nums">
+        {value}
+      </span>
+      <span className="caps text-muted-foreground">{label}</span>
     </>
   );
-  const box = "flex min-w-0 flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left";
+  const box =
+    "flex min-w-0 flex-col items-start gap-0.5 border-border border-t px-1 pt-2 pb-1 text-left";
   if (onGo === null) return <div className={box}>{body}</div>;
   return (
     <button
@@ -60,7 +63,7 @@ function Figure({
       aria-label={`${value} ${label}: go to the first`}
       className={cn(
         box,
-        "outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2",
+        "group outline-none hover:border-ochre focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2",
       )}
     >
       {body}
@@ -161,7 +164,7 @@ export function SubmitDialog({
             opens the hand-off.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
           <Figure label="Flags" value={`${flags.length}`} onGo={toFirst(flags)} />
           <Figure label="Questions" value={`${questions.length}`} onGo={toFirst(questions)} />
           <Figure
@@ -176,7 +179,7 @@ export function SubmitDialog({
           />
         </div>
         {nothing ? (
-          <p className="text-muted-foreground">
+          <p className="font-serif text-[15px] text-muted-foreground italic">
             Nothing flagged. Submitting tells your agent the branch looks good.
           </p>
         ) : null}
@@ -190,31 +193,31 @@ export function SubmitDialog({
         {undecided.length === 0 ? null : (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium text-sm">
+              <span className="smallcaps font-serif text-entry text-vermilion">
                 {undecided.length} agent concern{undecided.length === 1 ? "" : "s"} undecided
               </span>
-              <span className="flex gap-1">
-                <WriteButton size="xs" variant="outline" onClick={() => void decideAll("kept")}>
+              <span className="flex gap-4">
+                <WriteButton size="xs" variant="ink" onClick={() => void decideAll("kept")}>
                   Keep all
                 </WriteButton>
-                <WriteButton size="xs" variant="ghost" onClick={() => void decideAll("dismissed")}>
+                <WriteButton size="xs" variant="text" onClick={() => void decideAll("dismissed")}>
                   Dismiss all
                 </WriteButton>
               </span>
             </div>
             <ul
               aria-label="Undecided concerns"
-              className="scroll-fade-y max-h-[40vh] divide-y overflow-y-auto rounded-lg border text-sm"
+              className="scroll-fade-y max-h-[40vh] divide-y divide-border overflow-y-auto border-border border-y text-sm"
             >
               {undecided.map(({ concern, commit }) => (
                 <li
                   key={concern.id}
-                  className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5 px-3 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
+                  className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
                 >
                   <SeverityChip severity={concern.severity} />
                   <button
                     type="button"
-                    className="rounded-sm text-left outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))]"
+                    className="voice-agent rounded-sm text-left text-[15px] leading-[22px] outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))]"
                     onClick={() => go(() => goToThread(concern.id, commit.index))}
                   >
                     {concern.text}
@@ -223,10 +226,10 @@ export function SubmitDialog({
                       · {commit.index + 1}. {titleOf(commit.message)}
                     </span>
                   </button>
-                  <span className="col-span-2 flex justify-end gap-1 sm:col-span-1">
+                  <span className="col-span-2 flex justify-end gap-3 sm:col-span-1">
                     <WriteButton
                       size="xs"
-                      variant="outline"
+                      variant="ink"
                       aria-label={`Keep: ${concern.text}`}
                       onClick={() => void decide(concern.id, "kept")}
                     >
@@ -234,7 +237,7 @@ export function SubmitDialog({
                     </WriteButton>
                     <WriteButton
                       size="xs"
-                      variant="ghost"
+                      variant="text"
                       aria-label={`Dismiss: ${concern.text}`}
                       onClick={() => void decide(concern.id, "dismissed")}
                     >
@@ -244,18 +247,22 @@ export function SubmitDialog({
                 </li>
               ))}
             </ul>
-            <p className="text-muted-foreground text-xs">
+            <p className="font-serif text-[14px] text-muted-foreground italic">
               Undecided concerns are left out of the report.
             </p>
           </div>
         )}
         <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="text" className="text-[13px]" onClick={() => onOpenChange(false)}>
             Go back
           </Button>
-          <WriteButton disabled={busy} onClick={() => void submit()}>
+          <WriteButton
+            className="h-[30px] rounded-[4px] px-3 text-[13px]"
+            disabled={busy}
+            onClick={() => void submit()}
+          >
             Submit and hand off
-            <kbd className="ml-1 rounded bg-primary-foreground/15 px-1 font-mono font-normal text-[11px]">
+            <kbd className="ml-1 rounded-sm bg-primary-foreground/15 px-1 font-mono font-normal text-[11px]">
               {SUBMIT_KEYS}
             </kbd>
           </WriteButton>

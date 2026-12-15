@@ -26,10 +26,12 @@ export type MarginLayout = {
 export const NOTE_GAP = 8;
 
 /**
- * Sets each note at its row, or just under the note above when they would overlap, and grows a
- * block whose notes run past its end. Notes keep their reading order: a later note never sits
- * above an earlier one. Growing a block moves everything after it down, so later wants shift by
- * the room added so far.
+ * Sets each note level with its row, or just under the note above when they would overlap, in
+ * reading order: a later note never sits above an earlier one. Notes may run on past their own
+ * block while nothing below needs the room. When a note would be pushed off its row by notes from
+ * an earlier block, the block just before its own grows instead, so the note and its row move
+ * down together; and the last block grows so no note runs out of the commit. A pad moves everything
+ * after it, so later wants shift by the room added so far.
  */
 export function layoutMargin(
   blocks: readonly MarginBlock[],
@@ -38,10 +40,8 @@ export function layoutMargin(
 ): MarginLayout {
   const tops: number[] = items.map(() => 0);
   const pads: number[] = blocks.map(() => 0);
-  let shift = 0;
-  let floor = Number.NEGATIVE_INFINITY;
-  // Items in reading order; an item with no block goes with the block whose span it starts in.
-  const order = items.map((item, i) => ({ item, i }));
+  const last = blocks.length - 1;
+  // An item with no block goes with the block whose span it starts in, or between blocks.
   const blockOf = (item: MarginItem): number => {
     if (item.block !== null) return item.block;
     const inside = blocks.findIndex((b) => item.want >= b.top && item.want < b.bottom);
@@ -49,28 +49,38 @@ export function layoutMargin(
     const after = blocks.findIndex((b) => b.top > item.want);
     return after < 0 ? blocks.length : after - 0.5;
   };
-  order.sort((a, b) => blockOf(a.item) - blockOf(b.item) || a.i - b.i);
-  let at = 0;
-  const place = (until: number) => {
-    while (at < order.length) {
-      const next = order[at];
-      if (next === undefined || blockOf(next.item) > until) return;
-      const top = Math.max(next.item.want + shift, floor + gap);
-      tops[next.i] = top;
-      floor = top + next.item.height;
-      at += 1;
-    }
-  };
-  blocks.forEach((block, b) => {
-    place(b - 0.5);
-    const before = floor;
-    place(b);
-    const end = block.bottom + shift;
-    const pad = floor > before ? Math.max(0, floor - end) : 0;
-    pads[b] = pad;
+  const order = items
+    .map((item, i) => ({ item, i, block: blockOf(item) }))
+    .sort((a, b) => a.block - b.block || a.i - b.i);
+  let shift = 0;
+  let floor = Number.NEGATIVE_INFINITY;
+  let floorBlock = Number.NEGATIVE_INFINITY;
+  let closed = false;
+  const close = () => {
+    const end = blocks[last];
+    if (closed || end === undefined) return;
+    closed = true;
+    const pad = Math.max(0, floor - (end.bottom + shift));
+    pads[last] = (pads[last] ?? 0) + pad;
     shift += pad;
-  });
-  place(Number.POSITIVE_INFINITY);
+  };
+  for (const { item, i, block } of order) {
+    if (block > last) close();
+    let top = item.want + shift;
+    const room = floor + gap;
+    if (top < room) {
+      const before = block - 1;
+      if (Number.isInteger(block) && block > floorBlock && before >= 0 && before < last) {
+        pads[before] = (pads[before] ?? 0) + (room - top);
+        shift += room - top;
+      }
+      top = room;
+    }
+    tops[i] = top;
+    floor = top + item.height;
+    floorBlock = block;
+  }
+  close();
   return { tops, pads };
 }
 

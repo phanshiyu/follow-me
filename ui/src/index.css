@@ -829,7 +829,7 @@
 }
 .dark {
   --focus: oklch(0.76 0.11 255);
-  --gutter-fg: oklch(0.66 0.015 75);
+  --gutter-fg: oklch(0.71 0.015 75);
   --diff-add-code: color-mix(in oklch, var(--add) 8%, transparent);
   --diff-add-gutter: color-mix(in oklch, var(--add) 8%, transparent);
   --diff-del-code: color-mix(in oklch, var(--del) 8%, transparent);
@@ -869,8 +869,8 @@
  */
 [data-concern-tint] {
   background-image: linear-gradient(
-    color-mix(in oklch, var(--color-amber-500) 12%, transparent),
-    color-mix(in oklch, var(--color-amber-500) 12%, transparent)
+    color-mix(in oklch, var(--vermilion) 10%, transparent),
+    color-mix(in oklch, var(--vermilion) 10%, transparent)
   );
 }
 
@@ -1000,10 +1000,10 @@
 
 /* The rows picked for a comment: the highlighter, with an ochre rule at the left. */
 :root {
-  --pick-wash: color-mix(in oklch, var(--ochre) 16%, transparent);
+  --pick-wash: color-mix(in oklch, var(--ochre) 11%, transparent);
 }
 .dark {
-  --pick-wash: color-mix(in oklch, var(--ochre) 18%, transparent);
+  --pick-wash: color-mix(in oklch, var(--ochre) 13%, transparent);
 }
 [role="option"][aria-selected="true"] {
   box-shadow: inset 2px 0 0 var(--ochre);
@@ -1117,10 +1117,10 @@
 
 @keyframes thread-flash {
   from {
-    box-shadow: 0 0 0 4px rgb(14 165 233 / 0.65);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--ochre) 60%, transparent);
   }
   to {
-    box-shadow: 0 0 0 4px rgb(14 165 233 / 0);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--ochre) 0%, transparent);
   }
 }
 .thread-flash {
@@ -1193,10 +1193,10 @@
 /* The row a jump to a definition lands on. */
 @keyframes row-flash {
   from {
-    background-color: rgb(14 165 233 / 0.35);
+    background-color: color-mix(in oklch, var(--ochre) 30%, transparent);
   }
   to {
-    background-color: rgb(14 165 233 / 0);
+    background-color: color-mix(in oklch, var(--ochre) 0%, transparent);
   }
 }
 .row-flash {
@@ -1416,11 +1416,11 @@ body:has(.ref-bar) .toast-stack {
   bottom: 4rem;
 }
 
-/* === B: E68 — a card or turn that arrives while the page is open rises in 4px over 160ms. === */
+/* A note or turn that arrives while the page is open fades in and rises 6px over 180ms. */
 @keyframes rise-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -1429,17 +1429,17 @@ body:has(.ref-bar) .toast-stack {
 }
 @media (prefers-reduced-motion: no-preference) {
   .rise-in {
-    animation: rise-in 160ms ease-out;
+    animation: rise-in 180ms ease-out;
   }
   /* The class stays on, so a later flash has to name both animations to run. */
   .rise-in.turn-flash {
     animation:
-      rise-in 160ms ease-out,
+      rise-in 180ms ease-out,
       turn-flash 1.6s ease-out;
   }
   .rise-in.thread-flash {
     animation:
-      rise-in 160ms ease-out,
+      rise-in 180ms ease-out,
       thread-flash 1.6s ease-out;
   }
 }
@@ -1559,4 +1559,47 @@ body:has(.ref-bar) .toast-stack {
 /* A note and its rows light together; the note's edge takes the ochre. */
 [data-note][data-lit] > article:not(.border-transparent) {
   border-color: color-mix(in oklch, var(--ochre) 60%, var(--border));
+}
+
+/*
+ * The spine. Reading a commit sweeps ink across its segment (a 240ms transform on its fill); the
+ * moment the last one is read, every segment fills again left to right in a 400ms cascade.
+ */
+@keyframes spine-cascade {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spine-cascade {
+    animation: spine-cascade 240ms ease-out both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-fill] {
+    transition: none;
+  }
+}
+
+/* A banner slides out from under the running head as a slim ruled strip. */
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .banner-in {
+    animation: banner-in 180ms ease-out;
+  }
+}
+
+/* A note placed in the margin fades in where it lands, rather than appearing at once. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-note="margin"] {
+    transition: opacity 180ms ease-out;
+  }
 }

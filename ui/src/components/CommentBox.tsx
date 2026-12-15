@@ -124,11 +124,18 @@ export function CommentBox({
     onCancel();
   };
   return (
-    <div className={cn("space-y-2 rounded-lg border bg-card p-3 font-sans shadow-sm", className)}>
-      <div className="flex items-center gap-2 text-muted-foreground text-xs">
-        <span>{label}</span>
+    <div
+      className={cn(
+        "space-y-2.5 rounded-[4px] border border-border bg-card px-3.5 pt-2.5 pb-3 font-sans",
+        className,
+      )}
+    >
+      <div className="caps flex min-h-6 items-center gap-2 text-muted-foreground">
+        <span className="font-semibold text-foreground">You</span>
+        <span aria-hidden>·</span>
+        <span className="min-w-0 truncate">{label}</span>
         {kinds ? (
-          <fieldset className="ml-auto flex rounded-md bg-muted p-0.5">
+          <fieldset className="ml-auto flex gap-3">
             <legend className="sr-only">Kind</legend>
             {KINDS.map((k) => (
               <button
@@ -141,8 +148,10 @@ export function CommentBox({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => setKind(k)}
                 className={cn(
-                  "h-6 rounded px-2.5 text-xs outline-none focus-visible:outline-2 focus-visible:outline-[var(--focus,var(--ring))]",
-                  kind === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground",
+                  "caps h-6 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-[var(--focus,var(--ring))]",
+                  kind === k
+                    ? "font-semibold text-foreground underline decoration-[1.5px] decoration-ochre underline-offset-[5px]"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {k === "ask" ? "Ask" : "Flag"}
@@ -192,7 +201,7 @@ export function CommentBox({
       {failure === null ? null : (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-md bg-destructive/10 px-3 py-2 text-destructive text-sm"
+          className="flex items-start gap-2 border-vermilion border-l-2 py-1 pl-3 text-sm text-vermilion"
         >
           <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 flex-1">
@@ -217,8 +226,8 @@ export function CommentBox({
         <span
           aria-live="polite"
           className={cn(
-            "ml-auto text-xs",
-            armed ? "font-medium text-foreground" : "hidden text-muted-foreground sm:inline",
+            "ml-auto text-caption",
+            armed ? "font-medium text-vermilion" : "hidden text-muted-foreground sm:inline",
           )}
         >
           {armed
@@ -226,9 +235,9 @@ export function CommentBox({
             : `${MOD}↵ ${available.some((a) => a.label === "Save") ? "save" : "send"} · Esc cancel`}
         </span>
         <Button
-          variant={armed ? "destructive" : "ghost"}
+          variant="text"
           size="sm"
-          className={cn(!armed && "max-sm:ml-auto")}
+          className={cn("text-[13px]", armed && "text-vermilion", !armed && "max-sm:ml-auto")}
           onClick={cancel}
         >
           {armed ? "Discard" : "Cancel"}
@@ -237,6 +246,7 @@ export function CommentBox({
           <WriteButton
             key={action.label}
             size="sm"
+            className="h-[30px] rounded-[4px] px-3 text-[13px]"
             variant={action.primary ? "default" : "outline"}
             disabled={busy || body.trim() === ""}
             aria-busy={busy}

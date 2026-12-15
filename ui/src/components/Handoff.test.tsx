@@ -88,6 +88,6 @@ test("an excluded item says so in words and stays readable; a quote shows its di
   expect(getComputedStyle(asked.element()).opacity).toBe("1");
   const flagged = page.getByRole("article", { name: "Flag src/lib.js:4-5 (new)" });
   const row = flagged.getByText("  assertNumber(a);").element().parentElement;
-  expect(row?.className).toContain("bg-emerald-500/12");
+  expect(row?.className).toContain("shadow-[inset_2px_0_0_var(--add)]");
   expect(row?.textContent).toBe("+  assertNumber(a);");
 });

@@ -37,7 +37,23 @@ describe("layoutMargin", () => {
     expect(tops).toEqual([300, 348]);
   });
 
-  it("grows a block whose notes run past its end, and moves later notes down by as much", () => {
+  it("lets notes run on past their block while nothing below needs the room", () => {
+    const { tops, pads } = layoutMargin(
+      [
+        { top: 0, bottom: 100 },
+        { top: 120, bottom: 300 },
+        { top: 320, bottom: 600 },
+      ],
+      [
+        { want: 20, height: 150, block: 0 },
+        { want: 400, height: 40, block: 2 },
+      ],
+    );
+    expect(tops).toEqual([20, 400]);
+    expect(pads).toEqual([0, 0, 0]);
+  });
+
+  it("grows the block before a note just enough for the note to stay level with its row", () => {
     const { tops, pads } = layoutMargin(
       [
         { top: 0, bottom: 100 },
@@ -48,9 +64,20 @@ describe("layoutMargin", () => {
         { want: 140, height: 40, block: 1 },
       ],
     );
-    expect(pads).toEqual([70, 0]);
-    // The second block now starts 70px lower, and so does its note's row.
-    expect(tops).toEqual([20, 210]);
+    // The first note ends at 170, so the second wants 178; its block, and its row, move 38px.
+    expect(pads).toEqual([38, 0]);
+    expect(tops).toEqual([20, 178]);
+  });
+
+  it("grows the last block so no note runs out of the commit", () => {
+    const { pads } = layoutMargin(
+      [
+        { top: 0, bottom: 100 },
+        { top: 120, bottom: 300 },
+      ],
+      [{ want: 200, height: 160, block: 1 }],
+    );
+    expect(pads).toEqual([0, 60]);
   });
 
   it("adds no room under a block without notes", () => {

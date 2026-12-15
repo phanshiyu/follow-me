@@ -184,7 +184,7 @@ function RunningHead({
       data-running-head
       data-stuck={stuck ? "" : undefined}
       className={cn(
-        "pointer-events-none sticky top-[var(--chrome-h,3.25rem)] z-20 -mb-9 flex h-9 items-center gap-2 border-b border-transparent [&>*]:pointer-events-auto",
+        "pointer-events-none sticky top-[var(--chrome-h,3.25rem)] z-20 flex h-9 items-center gap-2 border-b border-transparent [&>*]:pointer-events-auto",
         "-mr-[var(--page-pr)] -ml-[var(--page-pl)] pr-[var(--page-pr)] pl-[var(--page-pl)] transition-[background-color,border-color] duration-150",
         stuck && "border-border bg-background/90 backdrop-blur-md",
       )}
@@ -349,7 +349,8 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </RunningHead>
-      <header className="relative flex items-start gap-3 pt-2 pr-36 max-sm:pr-28">
+      {/* The running head's own row overlays this one, so Viewed sits level with the label. */}
+      <header className="relative -mt-9 flex items-start gap-3 pt-2 pr-36 max-sm:pr-28">
         <span
           aria-hidden
           data-folio

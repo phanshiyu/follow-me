@@ -198,7 +198,7 @@ export function CommandPalette({
         }}
       >
         <DialogTitle className="sr-only">Go to</DialogTitle>
-        <div className="flex items-center gap-2 border-b px-3">
+        <div className="flex items-center gap-2.5 border-border border-b px-4">
           <SearchIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <input
             role="combobox"
@@ -207,7 +207,7 @@ export function CommandPalette({
             aria-activedescendant={found.length === 0 ? undefined : optionId(at)}
             aria-label="Go to a commit, file, thread or action"
             placeholder="Go to a commit, file, thread or action…"
-            className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="h-12 min-w-0 flex-1 bg-transparent font-serif text-body outline-none placeholder:text-muted-foreground placeholder:italic"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -220,10 +220,12 @@ export function CommandPalette({
           id={list}
           role="listbox"
           aria-label="Results"
-          className="max-h-[min(60vh,420px)] overflow-y-auto p-1"
+          className="max-h-[min(60vh,420px)] overflow-y-auto p-1.5"
         >
           {found.length === 0 ? (
-            <p className="px-3 py-6 text-center text-muted-foreground text-sm">Nothing matches.</p>
+            <p className="px-3 py-6 text-center font-serif text-[15px] text-muted-foreground italic">
+              Nothing matches.
+            </p>
           ) : (
             found.map((entry, i) => (
               <div
@@ -239,14 +241,16 @@ export function CommandPalette({
                   choose(entry);
                 }}
                 className={cn(
-                  "flex cursor-default items-baseline gap-2 rounded-md px-2 py-1.5 text-sm",
-                  i === at && "bg-muted",
+                  "flex cursor-default items-baseline gap-3 rounded-[3px] px-2.5 py-1.5 text-sm",
+                  i === at && "bg-accent shadow-[inset_2px_0_0_var(--ochre)]",
                 )}
               >
-                <span className="w-12 shrink-0 text-muted-foreground text-xs">{entry.kind}</span>
+                <span className="caps w-14 shrink-0 text-muted-foreground">{entry.kind}</span>
                 <span className="min-w-0 flex-1 truncate">{entry.label}</span>
                 {entry.hint === "" ? null : (
-                  <span className="shrink-0 text-muted-foreground text-xs">{entry.hint}</span>
+                  <span className="shrink-0 font-mono text-caption text-muted-foreground">
+                    {entry.hint}
+                  </span>
                 )}
               </div>
             ))

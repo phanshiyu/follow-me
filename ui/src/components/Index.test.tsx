@@ -141,12 +141,7 @@ test("the list keeps to three quiet marks, and its legend says what they mean", 
     getComputedStyle(indexEntry(/^3 · /).element()).fontWeight,
   );
   await index().getByRole("button", { name: "What the marks mean" }).click();
-  for (const meaning of [
-    "Read",
-    "Open threads",
-    "New from the agent",
-    "Agent concerns to decide",
-  ])
+  for (const meaning of ["Read", "Open threads", "New from the agent", "Agent concerns to decide"])
     await expect
       .element(page.getByRole("dialog").getByText(meaning, { exact: true }))
       .toBeVisible();
