@@ -18,7 +18,7 @@ import {
   viewedOf,
 } from "../lib/outline.ts";
 import { commitStats } from "../lib/rows.ts";
-import { fromPointer, scrollToCommit, usePage } from "../page.tsx";
+import { fromPointer, scrollToCommit, useCurrent } from "../page.tsx";
 import { useAnswers, useDerived, usePlacements, useReview } from "../store.tsx";
 import { AnswerCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
@@ -83,7 +83,7 @@ function toFirstAnswer(id: string | null): void {
  */
 function Progress({ marks }: { marks: readonly Marks[] }) {
   const { state } = useReview();
-  const { current } = usePage();
+  const current = useCurrent();
   return (
     <ol aria-label="Commits" className="flex gap-1">
       {state.commits.map((commit) => {

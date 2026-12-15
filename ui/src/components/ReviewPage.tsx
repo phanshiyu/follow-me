@@ -16,7 +16,7 @@ import { flash } from "../lib/jump.ts";
 import { useDocumentHidden } from "../lib/media.ts";
 import { saveHintSeen, useHintSeen, useSingleKeys } from "../lib/prefs.ts";
 import { navigate } from "../lib/route.ts";
-import { chromePx, PageProvider, scrollToCommit, usePage } from "../page.tsx";
+import { chromePx, PageProvider, scrollToCommit, useCurrent, usePage } from "../page.tsx";
 import { useCoverageData, useReview } from "../store.tsx";
 import { AskBranch, BranchSummary } from "./Branch.tsx";
 import { CommitSection } from "./CommitSection.tsx";
@@ -92,8 +92,8 @@ function usePageKeys(
 ) {
   const { state, ended } = useReview();
   const singleKeys = useSingleKeys();
+  const current = useCurrent();
   const {
-    current,
     isViewed,
     setViewed,
     pick,

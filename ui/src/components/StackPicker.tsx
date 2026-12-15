@@ -10,7 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 import { titleOf } from "../lib/commit.ts";
 import { badgesOf } from "../lib/stack.ts";
-import { scrollToCommit, usePage } from "../page.tsx";
+import { scrollToCommit, useCurrent, usePage } from "../page.tsx";
 import { usePlacements, useReview } from "../store.tsx";
 import { Tip } from "./Gate.tsx";
 
@@ -28,7 +28,8 @@ export function StackPicker({
   compact?: boolean;
 }) {
   const { state } = useReview();
-  const { current, isViewed, resolved } = usePage();
+  const { isViewed, resolved } = usePage();
+  const current = useCurrent();
   const placements = usePlacements();
   const picked = useRef(false);
   const total = state.commits.length;

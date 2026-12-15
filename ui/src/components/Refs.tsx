@@ -27,7 +27,7 @@ import {
   refWhere,
 } from "../lib/refs.ts";
 import type { Candidate, CodeRef } from "../lib/wire.ts";
-import { HEADER_PX, usePage } from "../page.tsx";
+import { HEADER_PX, useCurrent, usePage } from "../page.tsx";
 import { useDerived, useReview } from "../store.tsx";
 import { Peek, useDepart } from "./Definition.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -500,7 +500,7 @@ export function RefBody({
   own: number | null;
 }) {
   const api = useRefsApi();
-  const { current } = usePage();
+  const current = useCurrent();
   const placed = usePlaced(refs);
   const [arrows, setArrows] = useState<ReadonlyMap<number, "↑" | "↓" | null>>(new Map());
   const numberOf = useCallback((code: string) => refNumberOf(code, refs), [refs]);

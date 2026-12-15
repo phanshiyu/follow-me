@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { filesOf, sectionLabel, titleOf } from "../lib/commit.ts";
 import { describeEntry, groupsOf, type Marks, progressOf, unreadByCommit } from "../lib/outline.ts";
 import { badgesOf } from "../lib/stack.ts";
-import { fromPointer, scrollToCommit, useCoverage, usePage } from "../page.tsx";
+import { fromPointer, scrollToCommit, useCoverage, useCurrent, usePage } from "../page.tsx";
 import { useDerived, usePlacements, useReview } from "../store.tsx";
 
 /** The marks of every commit, by index. */
@@ -165,7 +165,8 @@ function Kbd({ children }: { children: string }) {
 function IndexPanel() {
   const { state } = useReview();
   const { units } = useDerived();
-  const { current, setIndexOpen } = usePage();
+  const { setIndexOpen } = usePage();
+  const current = useCurrent();
   const marks = useMarks();
   const scroller = useKeepInView(current);
   const groups = groupsOf(state.commits);
@@ -278,7 +279,8 @@ function IndexPanel() {
 /** The collapsed index: a rail of numbers with the same marks, named in full by a tooltip. */
 function IndexRail() {
   const { state } = useReview();
-  const { current, setIndexOpen } = usePage();
+  const { setIndexOpen } = usePage();
+  const current = useCurrent();
   const marks = useMarks();
   const scroller = useKeepInView(current);
   const groups = groupsOf(state.commits);

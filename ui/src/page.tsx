@@ -24,8 +24,6 @@ export type PagePick = Pick & { readonly commit: number; readonly unit: UnitId }
 import { useCoverageData, useReview } from "./store.tsx";
 
 type Page = {
-  /** The commit at the top of the viewport. */
-  readonly current: number;
   isViewed(commit: ProjectedCommit): boolean;
   setViewed(commit: ProjectedCommit, viewed: boolean): void;
   isFileViewed(commit: ProjectedCommit, path: string): boolean;
@@ -61,6 +59,16 @@ type Page = {
 };
 
 const PageContext = createContext<Page | null>(null);
+
+/**
+ * The commit at the reading line, in its own context: it changes on scroll, and only the few
+ * places that show it (the picker, the index, the overview) should render again when it does.
+ */
+const CurrentContext = createContext(0);
+
+export function useCurrent(): number {
+  return useContext(CurrentContext);
+}
 
 export function usePage(): Page {
   const page = useContext(PageContext);
@@ -297,7 +305,6 @@ export function PageProvider({ children }: { children: ReactNode }) {
   const page = useMemo<Page>(() => {
     const fileKey = (commit: ProjectedCommit, path: string) => `${commitKey(commit)}|${path}`;
     return {
-      current,
       isViewed: (commit) => viewed.has(commitKey(commit)),
       setViewed: (commit, on) => {
         toggle(commitKey(commit), on);
@@ -335,7 +342,6 @@ export function PageProvider({ children }: { children: ReactNode }) {
       setCoverageOn,
     };
   }, [
-    current,
     viewed,
     toggle,
     state.commits,
@@ -357,5 +363,9 @@ export function PageProvider({ children }: { children: ReactNode }) {
     setCoverageOn,
   ]);
 
-  return <PageContext value={page}>{children}</PageContext>;
+  return (
+    <CurrentContext value={current}>
+      <PageContext value={page}>{children}</PageContext>
+    </CurrentContext>
+  );
 }
