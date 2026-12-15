@@ -1,13 +1,16 @@
-import { ArrowLeftIcon, CopyIcon, DownloadIcon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { announce } from "../lib/announce.ts";
 import { api, sessionPrefix } from "../lib/api.ts";
 import {
   changedOf,
   isIncluded,
   locationOf,
   markdownOf,
+  type QuoteRow,
+  quoteOf,
   sourceOf,
   splitAnswer,
 } from "../lib/report.ts";
@@ -31,13 +34,37 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       onClick={() =>
         void navigator.clipboard.writeText(text).then(() => {
           setDone(true);
+          announce("Copied");
           setTimeout(() => setDone(false), 1200);
         })
       }
     >
-      <CopyIcon />
+      {done ? <CheckIcon /> : <CopyIcon />}
       {done ? "Copied" : label}
     </Button>
+  );
+}
+
+/** The quoted rows as the diff showed them: green for added, red for removed. */
+function Quote({ rows }: { rows: readonly QuoteRow[] }) {
+  return (
+    <div className="mb-2 overflow-x-auto rounded-md border bg-muted/40 py-1 font-mono text-xs leading-5">
+      {rows.map((row) => (
+        <div
+          key={row.at}
+          className={cn(
+            "flex whitespace-pre px-2",
+            row.op === "+" && "bg-emerald-500/12 text-emerald-900 dark:text-emerald-200",
+            row.op === "-" && "bg-rose-500/12 text-rose-900 dark:text-rose-200",
+          )}
+        >
+          <span aria-hidden className="w-4 shrink-0 select-none opacity-70">
+            {row.op === " " ? "" : row.op === "-" ? "−" : "+"}
+          </span>
+          <span>{row.text}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -57,7 +84,7 @@ function ItemCard({
   item: ReportItem;
   included: boolean;
   onInclude: (included: boolean) => void;
-  lines: readonly string[];
+  lines: readonly QuoteRow[];
   toggleable: boolean;
 }) {
   const location = locationOf(item);
@@ -69,7 +96,10 @@ function ItemCard({
   return (
     <article
       aria-label={`${KIND[item.kind]} ${location ?? "on the branch"}`}
-      className={cn("rounded-lg border bg-card p-4 text-sm", !included && "opacity-60")}
+      className={cn(
+        "rounded-lg border p-4 text-sm transition-colors",
+        included ? "bg-card" : "border-dashed bg-muted/50",
+      )}
     >
       <div className="mb-2 flex flex-wrap items-center gap-2">
         {toggleable ? (
@@ -81,13 +111,25 @@ function ItemCard({
             Include
           </Check>
         ) : null}
+        {included ? null : (
+          <span className="rounded-full bg-muted px-2 py-px font-medium text-muted-foreground text-xs ring-1 ring-border ring-inset">
+            Excluded
+          </span>
+        )}
         {item.kind === "question" && !item.resolved ? (
-          <span className="text-amber-700 text-xs dark:text-amber-300">still open</span>
+          <span className="rounded-full bg-amber-500/15 px-2 py-px text-amber-800 text-xs dark:text-amber-300">
+            still open
+          </span>
         ) : null}
         <span className="font-mono text-xs">{location ?? "General"}</span>
         {item.severity === null ? null : <SeverityChip severity={item.severity} />}
         <span className="text-muted-foreground text-xs">{KIND[item.kind]}</span>
-        {item.resolved ? <span className="text-muted-foreground text-xs">✓ resolved</span> : null}
+        {item.resolved ? (
+          <span className="flex items-center gap-1 text-muted-foreground text-xs">
+            <CheckIcon aria-hidden className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+            Resolved
+          </span>
+        ) : null}
         {changed === null ? null : (
           <span className="text-amber-700 text-xs dark:text-amber-300">{changed}</span>
         )}
@@ -98,11 +140,7 @@ function ItemCard({
           )}
         </span>
       </div>
-      {lines.length > 0 ? (
-        <pre className="mb-2 overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-xs">
-          {lines.join("\n")}
-        </pre>
-      ) : null}
+      {lines.length > 0 ? <Quote rows={lines} /> : null}
       {/* The chip already shows the severity line the body opens with. */}
       <Markdown text={said.replace(/^\*\*(blocker|major|minor)\*\*\n\n/, "")} />
       {answer === null ? null : (
@@ -178,8 +216,8 @@ export function Handoff() {
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 h-11 border-b bg-background/95 backdrop-blur">
-        <div className="mx-auto flex h-full max-w-[1232px] items-center gap-3 px-6 text-sm">
-          <strong>follow-me</strong>
+        <div className="mx-auto flex h-full max-w-[920px] items-center gap-3 px-6 text-sm">
+          <strong className="shrink-0">follow-me</strong>
           <span className="min-w-0 truncate text-muted-foreground">
             · {state.anchor.branch} → {state.anchor.baseRef} · plan v{state.version} · hand-off
           </span>
@@ -187,11 +225,11 @@ export function Handoff() {
             <Button
               variant="ghost"
               size="sm"
-              className="ml-auto"
+              className="ml-auto shrink-0"
               onClick={() => navigate("review")}
             >
               <ArrowLeftIcon />
-              Back to review
+              Back<span className="max-sm:hidden"> to review</span>
             </Button>
           )}
         </div>
@@ -218,9 +256,9 @@ export function Handoff() {
               </Button>
             </div>
           )}
-          <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
             <span className="text-muted-foreground">Or ask your agent to run</span>
-            <code className="font-mono">{COMMAND}</code>
+            <code className="whitespace-nowrap font-mono">{COMMAND}</code>
             <span className="ml-auto">
               <CopyButton text={COMMAND} label="Copy" />
             </span>
@@ -247,7 +285,7 @@ export function Handoff() {
                 <ItemCard
                   key={source?.id ?? `item-${i}`}
                   item={item}
-                  lines={source?.comment?.context.lines ?? []}
+                  lines={quoteOf(source?.comment ?? null, state)}
                   toggleable={source !== null}
                   included={isIncluded(item, overrides, source?.id ?? null)}
                   onInclude={(on) => source !== null && void toggle(source.id, on)}
@@ -256,7 +294,8 @@ export function Handoff() {
             })}
           </section>
         ))}
-        <section className="flex items-center gap-3 border-t pt-6 text-sm">
+        {/* The way out stays in reach however long the list is. */}
+        <section className="sticky bottom-0 -mx-6 flex items-center gap-3 border-t bg-background/95 px-6 py-3 text-sm backdrop-blur">
           {ended || handedBack ? (
             <p className="text-muted-foreground">
               The review is handed back. Your agent reads it with{" "}
