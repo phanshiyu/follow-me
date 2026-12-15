@@ -11,7 +11,7 @@ import { useDerived, usePlacements, useReview } from "../store.tsx";
 import { TONE } from "./Coverage.tsx";
 
 /** The marks of every commit, by index. */
-function useMarks(): readonly Marks[] {
+export function useMarks(): readonly Marks[] {
   const { state, unread } = useReview();
   const { isViewed, resolved } = usePage();
   const placements = usePlacements();
@@ -23,7 +23,7 @@ function useMarks(): readonly Marks[] {
     for (const p of placements) if (p.commit !== null) commitOf.set(p.comment.id, p.commit);
     const unreadAt = unreadByCommit(unread, commitOf);
     return state.commits.map((commit) => {
-      const badges = badgesOf(commit, state.comments, state.concerns, resolved);
+      const badges = badgesOf(commit, state.comments, state.concerns, resolved, placements);
       const tally = coverage?.commits[commit.index];
       return {
         ...(tally === undefined ? {} : { coverage: tally }),

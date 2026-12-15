@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { titleOf } from "../lib/commit.ts";
 import { badgesOf } from "../lib/stack.ts";
 import { scrollToCommit, usePage } from "../page.tsx";
-import { useReview } from "../store.tsx";
+import { usePlacements, useReview } from "../store.tsx";
 
 /**
  * "Commit 3 of 8 · Guard add ▾" with Prev and Next; the menu lists every commit in full. Compact,
@@ -27,6 +27,7 @@ export function StackPicker({
 }) {
   const { state } = useReview();
   const { current, isViewed, resolved } = usePage();
+  const placements = usePlacements();
   const total = state.commits.length;
   const here = state.commits[current];
   return (
@@ -63,7 +64,7 @@ export function StackPicker({
           className="max-h-[70vh] w-[min(440px,calc(100vw-24px))]"
         >
           {state.commits.map((commit) => {
-            const badges = badgesOf(commit, state.comments, state.concerns, resolved);
+            const badges = badgesOf(commit, state.comments, state.concerns, resolved, placements);
             return (
               <DropdownMenuItem
                 key={commit.index}

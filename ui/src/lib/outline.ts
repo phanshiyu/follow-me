@@ -4,7 +4,7 @@
 import { sectionOf, titleOf } from "./commit.ts";
 import { percentOf, type Tally } from "./coverage.ts";
 import type { Notice } from "./unread.ts";
-import type { ProjectedCommit, Section } from "./wire.ts";
+import type { PreviousVersion, ProjectedCommit, Section } from "./wire.ts";
 
 export type Group = {
   /** null for commits of a plan without sections, or for a run of commits that has none. */
@@ -89,4 +89,29 @@ export function indexOpenAtStart(saved: ReadonlySet<string>, width: number): boo
   if (saved.has("open")) return true;
   if (saved.has("closed")) return false;
   return width >= INDEX_OPEN_FROM_PX;
+}
+
+/**
+ * What the agent's new plan version says to the reviewer's earlier questions, or null when it
+ * answered none: "v2 answers your question", "v3 answers 1 of your 2 questions".
+ */
+export function answersLine(version: number, answered: number, asked: number): string | null {
+  if (answered === 0) return null;
+  if (asked === 1) return answered === 1 ? `v${version} answers your question` : null;
+  return `v${version} answers ${answered} of your ${asked} questions`;
+}
+
+/** The first earlier question the new version answered, in the order they were asked. */
+export function firstAnswered(previous: PreviousVersion | null): string | null {
+  if (previous === null) return null;
+  const answered = new Set(
+    previous.responses.filter((r) => r.status === "answered").map((r) => r.comment),
+  );
+  return previous.comments.find((c) => c.kind === "question" && answered.has(c.id))?.id ?? null;
+}
+
+/** The commit to read next: the first one not marked Viewed, or null when all are. */
+export function continueAt(marks: readonly Marks[]): number | null {
+  const at = marks.findIndex((m) => !m.viewed);
+  return at < 0 ? null : at;
 }

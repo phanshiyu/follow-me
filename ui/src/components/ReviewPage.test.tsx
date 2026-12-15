@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { aCoverage, aState } from "../test/factories.ts";
+import { aComment, aCoverage, aGuardedState, aReply, aState, HUNK } from "../test/factories.ts";
 import { renderReview } from "../test/render.tsx";
 
 afterEach(async () => {
@@ -93,4 +93,67 @@ test("with the index open the header keeps ‹1/2› and the name links to every
   await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeVisible();
   await expect.element(page.getByRole("button", { name: "Next commit" })).toBeVisible();
   await expect.element(page.getByRole("link", { name: "follow-me" })).toHaveAttribute("href", "/");
+});
+
+test("the overview names the branch, shows progress per commit and carries on where reading stopped", async () => {
+  await renderReview(aGuardedState());
+  await expect
+    .element(page.getByRole("heading", { level: 1 }))
+    .toMatchTextContent("feature → main");
+  await expect.element(page.getByText("plan v1", { exact: true })).toBeVisible();
+  expect(document.title).toBe("feature · v1 · follow-me");
+  const bars = page.getByRole("list", { name: "Commits" }).getByRole("button");
+  await expect.poll(() => bars.all().length).toBe(8);
+
+  await page.getByRole("checkbox", { name: "Viewed commit 1" }).click();
+  const overview = page.getByRole("region", { name: "Branch" });
+  await expect.element(overview.getByText("1 of 8 viewed")).toBeVisible();
+  window.scrollTo(0, 0);
+  await page.getByRole("button", { name: "Continue: commit 2" }).click();
+  await expect
+    .poll(() => document.getElementById("commit-2")?.getBoundingClientRect().top)
+    .toBe(44);
+
+  window.scrollTo(0, 0);
+  await bars.nth(4).click();
+  await expect
+    .poll(() => document.getElementById("commit-5")?.getBoundingClientRect().top)
+    .toBe(44);
+});
+
+test("after a plan swap, First answer goes to the carried thread the agent answered", async () => {
+  const question = aComment({ body: "Why check a first?", replies: [aReply()] });
+  await renderReview(
+    aGuardedState({
+      version: JSON.parse("2"),
+      previous: {
+        version: JSON.parse("1"),
+        comments: [question],
+        responses: [{ comment: question.id, status: "answered", note: "It fails fast." }],
+      },
+      carried: [
+        {
+          comment: question,
+          unit: JSON.parse(JSON.stringify(HUNK)),
+          offsets: null,
+          changed: false,
+          path: JSON.parse('"src/lib.js"'),
+          newLine: 4,
+        },
+      ],
+    }),
+  );
+  await expect.element(page.getByText("v2 answers your question")).toBeVisible();
+  // The carried question is open in commit 2, so it counts there.
+  await expect
+    .element(page.getByRole("button", { name: /^2 · .* · 1 open thread/ }).first())
+    .toBeVisible();
+  await page.getByRole("button", { name: "First answer →" }).click();
+  await expect
+    .poll(() => {
+      const card = document.querySelector(`[data-thread-id="${question.id}"]`);
+      const box = card?.getBoundingClientRect();
+      return box !== undefined && box.top >= 0 && box.bottom <= window.innerHeight;
+    })
+    .toBe(true);
 });

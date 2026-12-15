@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { commitKey } from "../lib/commit.ts";
+import { useDocumentHidden } from "../lib/media.ts";
 import { navigate } from "../lib/route.ts";
 import { chromePx, PageProvider, scrollToCommit, usePage } from "../page.tsx";
 import { useCoverageData, useReview } from "../store.tsx";
@@ -236,6 +237,24 @@ function Banners() {
   );
 }
 
+/**
+ * "feature · v2 · follow-me" in the tab, so several open reviews tell apart; while the tab is in
+ * the background it leads with the count of agent words not yet seen.
+ */
+function useTabTitle(): void {
+  const { state, unread } = useReview();
+  const hidden = useDocumentHidden();
+  const base = `${state.anchor.branch} · v${state.version} · follow-me`;
+  const count = hidden ? unread.length : 0;
+  useEffect(() => {
+    const before = document.title;
+    document.title = count > 0 ? `(${count}) ${base}` : base;
+    return () => {
+      document.title = before;
+    };
+  }, [base, count]);
+}
+
 function Page() {
   const { state, reconnecting } = useReview();
   const { indexOpen } = usePage();
@@ -245,6 +264,7 @@ function Page() {
     () => ({ goTo, goToPlaces, depart, departures }),
     [goTo, goToPlaces, depart, departures],
   );
+  useTabTitle();
   const [stackOpen, setStackOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
