@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { render } from "vitest-browser-react";
 import { aComment, aHunk, aLongState, aReply, aState, HUNK } from "../test/factories.ts";
 import { goToCommit } from "../test/pages.ts";
 import { renderReview } from "../test/render.tsx";
+import { Ticked } from "./Thread.tsx";
 
 const thread = () => page.getByRole("article", { name: "Question thread" });
 const bell = () => page.getByRole("button", { name: /new from the agent/ });
@@ -270,4 +272,14 @@ test("a thread that arrives while the page is open rises in; the ones it opened 
   const later = page.getByRole("article", { name: "Thread" });
   await expect.element(later).toHaveClass(/rise-in/);
   expect(first.element().className).not.toMatch(/rise-in/);
+});
+
+test("short notes set their `code spans` as code and leave a lone backtick alone", async () => {
+  const screen = await render(
+    <p>
+      <Ticked text="a caller with `cost` tokens, and a stray ` here" />
+    </p>,
+  );
+  expect(screen.container.querySelector("code")?.textContent).toBe("cost");
+  expect(screen.container.textContent).toBe("a caller with cost tokens, and a stray ` here");
 });

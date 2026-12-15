@@ -28,6 +28,7 @@ import {
   ResolvedRow,
   Signature,
   Text,
+  Ticked,
   Turn,
   TurnHead,
 } from "./Thread.tsx";
@@ -65,7 +66,7 @@ export function ConcernCard({
         )}
       >
         <span className="min-w-0 truncate font-serif text-[15px] italic">
-          Dismissed — {firstLine(concern.text)}
+          Dismissed — <Ticked text={firstLine(concern.text)} />
         </span>
         <WriteButton
           variant="text"

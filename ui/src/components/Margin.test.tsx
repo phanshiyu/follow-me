@@ -136,3 +136,13 @@ test("when an earlier commit folds away as Viewed, notes below stay level with t
   await settled();
   expect(Math.abs(box(noteOf("c_aaaaaa")).top - box(rowAt(3)).top)).toBeLessThan(1.5);
 });
+
+test("a chapter with nothing beside its code gives the code the full width", async () => {
+  await renderReview(aState({ comments: [aComment()] }));
+  await expect.poll(() => noteOf("c_aaaaaa").dataset["placed"]).toBe("");
+  const modes = [...document.querySelectorAll<HTMLElement>("[data-manuscript]")].map(
+    (m) => m.dataset["manuscript"],
+  );
+  // Commit 1 says nothing beside its code; commit 2 has the thread.
+  expect(modes).toEqual(["inline", "margin"]);
+});

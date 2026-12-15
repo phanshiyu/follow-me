@@ -20,6 +20,7 @@ import { useReview } from "../store.tsx";
 import { WriteButton } from "./Gate.tsx";
 import { useMarks } from "./Index.tsx";
 import { SeverityChip } from "./Severity.tsx";
+import { Ticked } from "./Thread.tsx";
 
 /** The Submit shortcut as this platform writes it. */
 export const SUBMIT_KEYS = isMac(navigator.platform) ? "⌘⇧↵" : "Ctrl+Shift+Enter";
@@ -220,7 +221,7 @@ export function SubmitDialog({
                     className="voice-agent rounded-sm text-left text-[15px] leading-[22px] outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))]"
                     onClick={() => go(() => goToThread(concern.id, commit.index))}
                   >
-                    {concern.text}
+                    <Ticked text={concern.text} />
                     <span className="text-muted-foreground">
                       {" "}
                       · {commit.index + 1}. {titleOf(commit.message)}

@@ -34,7 +34,7 @@ import { CommentBox } from "./CommentBox.tsx";
 import { CommitCoverage, FileCoverage, FileStale } from "./Coverage.tsx";
 import { Diagram } from "./Diagram.tsx";
 import { boxActions, Hunk } from "./Hunk.tsx";
-import { Manuscript, MarginNote } from "./Margin.tsx";
+import { Manuscript, MarginMode, MarginNote, useInMargin } from "./Margin.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Offers } from "./Offers.tsx";
 import { Dot, Signature, ThreadCard } from "./Thread.tsx";
@@ -288,6 +288,18 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
       .filter((p) => p.commit === commit.index && p.unit === null)
       .map((placed) => <CarriedCard key={placed.comment.id} placement={placed} className="ml-0" />),
   ];
+  // A chapter with nothing to say beside its code gives the code the margin's width too; a box
+  // opened there stays inline, so picking a line never reflows the chapter.
+  const marginOn = useInMargin();
+  const hasNotes =
+    note !== null ||
+    commitCards.length > 0 ||
+    said.length > 0 ||
+    commit.refs.some((r) => (r.narration?.trim() ?? "") !== "") ||
+    (commit.concerns ?? []).length > 0 ||
+    shownUnits.some((u) => cardsAt(answers, commit.index, u, shownUnits).length > 0) ||
+    state.comments.some((c) => c.anchor.kind === "hunk" && c.anchor.commit === commit.index) ||
+    placements.some((p) => p.commit === commit.index);
   const heading = useRef<HTMLHeadingElement>(null);
   const parts = conventional(title);
   const titleRest = parts === null ? title : parts.rest;
@@ -413,102 +425,104 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
           )}
         >
           {/* clip, not hidden: hidden would make a scroller and unstick the file bars. */}
-          <Manuscript className="min-h-0 min-w-0 space-y-4 overflow-clip pt-4">
-            <div data-margin-block className="flex flex-col gap-4">
-              {body === "" ? null : (
-                <div
-                  data-margin-anchor
-                  className="prose-fm prose-serif max-w-[66ch] font-serif text-body text-foreground"
-                >
-                  <Markdown text={body} title={`Diagram in commit ${n}'s message`} />
-                </div>
-              )}
-              {note === null &&
-              commitCards.length === 0 &&
-              said.length === 0 &&
-              box === null ? null : (
-                <MarginNote anchor="block" className="space-y-2">
-                  {note === null ? null : <AgentNote>{note}</AgentNote>}
-                  {commitCards}
-                  {said.map((comment) => (
-                    <ThreadCard key={comment.id} comment={comment} className="ml-0" />
-                  ))}
-                  {box === null ? null : (
-                    <CommentBox
-                      className="max-w-[760px]"
-                      kind={box.kind}
-                      label={
-                        box.anchor === "message"
-                          ? "Comment on the commit message"
-                          : "Where should this commit go?"
-                      }
-                      onCancel={() => setBox(null)}
-                      draftKey={`${box.anchor}|${commit.index}`}
-                      actions={boxActions(post(box.anchor))}
-                    />
-                  )}
-                </MarginNote>
-              )}
-              {commit.diagram?.trim() ? (
-                <Diagram source={commit.diagram} title={`Diagram of commit ${n}`} />
-              ) : null}
-              <Offers commit={commit} unit={null} />
-            </div>
-            {files.map((file) => {
-              const fileViewed = isFileViewed(commit, file.path);
-              const own = fileStats(file, commit.index, owners);
-              return (
-                <div key={file.path} className="space-y-1">
-                  {/* Sticks under the running head, so a long file never loses its name. */}
+          <MarginMode on={marginOn && hasNotes}>
+            <Manuscript className="min-h-0 min-w-0 space-y-4 overflow-clip pt-4">
+              <div data-margin-block className="flex flex-col gap-4">
+                {body === "" ? null : (
                   <div
-                    data-file-head
-                    className="sticky top-[calc(var(--chrome-h,3.25rem)+var(--running-h))] z-10 flex h-9 items-center gap-2 bg-background/90 text-ui backdrop-blur-sm"
+                    data-margin-anchor
+                    className="prose-fm prose-serif max-w-[66ch] font-serif text-body text-foreground"
                   >
-                    <FilePath path={file.path} />
-                    <CopyPath path={file.path} />
-                    <Stats added={own.added} removed={own.removed} />
-                    <FileCoverage tally={coverage?.files.get(fileKey(commit.index, file.path))} />
-                    <FileStale path={file.path} />
-                    <Check
-                      className="ml-auto"
-                      checked={fileViewed}
-                      onChange={(on) => setFileViewed(commit, file.path, on)}
-                      name={`Viewed ${file.path} in commit ${n}`}
-                    >
-                      Viewed
-                    </Check>
+                    <Markdown text={body} title={`Diagram in commit ${n}'s message`} />
                   </div>
-                  {fileViewed && !isRevealed(commit.index, file.path)
-                    ? null
-                    : file.parts.map(({ ref, unit }) =>
-                        unit.kind === "hunk" ? (
-                          <HunkBlock key={ref.unit} unitRef={ref} hunk={unit} commit={commit}>
-                            {cardsAt(answers, commit.index, unit.id, shownUnits).map((card) => (
-                              <AnswerCard key={card.id} card={card} className="ml-0" />
-                            ))}
-                          </HunkBlock>
-                        ) : (
-                          <div
-                            key={ref.unit}
-                            className="caps border-border border-t py-2.5 text-muted-foreground"
-                          >
-                            {describeUnit(unit)}
-                          </div>
-                        ),
-                      )}
-                </div>
-              );
-            })}
-            {viewed ? null : (
-              <EndOfCommit
-                n={n}
-                open={open}
-                last={last}
-                onViewed={() => setViewed(commit, true)}
-                onSkip={() => scrollToCommit(commit.index + 1)}
-              />
-            )}
-          </Manuscript>
+                )}
+                {note === null &&
+                commitCards.length === 0 &&
+                said.length === 0 &&
+                box === null ? null : (
+                  <MarginNote anchor="block" className="space-y-2">
+                    {note === null ? null : <AgentNote>{note}</AgentNote>}
+                    {commitCards}
+                    {said.map((comment) => (
+                      <ThreadCard key={comment.id} comment={comment} className="ml-0" />
+                    ))}
+                    {box === null ? null : (
+                      <CommentBox
+                        className="max-w-[760px]"
+                        kind={box.kind}
+                        label={
+                          box.anchor === "message"
+                            ? "Comment on the commit message"
+                            : "Where should this commit go?"
+                        }
+                        onCancel={() => setBox(null)}
+                        draftKey={`${box.anchor}|${commit.index}`}
+                        actions={boxActions(post(box.anchor))}
+                      />
+                    )}
+                  </MarginNote>
+                )}
+                {commit.diagram?.trim() ? (
+                  <Diagram source={commit.diagram} title={`Diagram of commit ${n}`} />
+                ) : null}
+                <Offers commit={commit} unit={null} />
+              </div>
+              {files.map((file) => {
+                const fileViewed = isFileViewed(commit, file.path);
+                const own = fileStats(file, commit.index, owners);
+                return (
+                  <div key={file.path} className="space-y-1">
+                    {/* Sticks under the running head, so a long file never loses its name. */}
+                    <div
+                      data-file-head
+                      className="sticky top-[calc(var(--chrome-h,3.25rem)+var(--running-h))] z-10 flex h-9 items-center gap-2 bg-background/90 text-ui backdrop-blur-sm"
+                    >
+                      <FilePath path={file.path} />
+                      <CopyPath path={file.path} />
+                      <Stats added={own.added} removed={own.removed} />
+                      <FileCoverage tally={coverage?.files.get(fileKey(commit.index, file.path))} />
+                      <FileStale path={file.path} />
+                      <Check
+                        className="ml-auto"
+                        checked={fileViewed}
+                        onChange={(on) => setFileViewed(commit, file.path, on)}
+                        name={`Viewed ${file.path} in commit ${n}`}
+                      >
+                        Viewed
+                      </Check>
+                    </div>
+                    {fileViewed && !isRevealed(commit.index, file.path)
+                      ? null
+                      : file.parts.map(({ ref, unit }) =>
+                          unit.kind === "hunk" ? (
+                            <HunkBlock key={ref.unit} unitRef={ref} hunk={unit} commit={commit}>
+                              {cardsAt(answers, commit.index, unit.id, shownUnits).map((card) => (
+                                <AnswerCard key={card.id} card={card} className="ml-0" />
+                              ))}
+                            </HunkBlock>
+                          ) : (
+                            <div
+                              key={ref.unit}
+                              className="caps border-border border-t py-2.5 text-muted-foreground"
+                            >
+                              {describeUnit(unit)}
+                            </div>
+                          ),
+                        )}
+                  </div>
+                );
+              })}
+              {viewed ? null : (
+                <EndOfCommit
+                  n={n}
+                  open={open}
+                  last={last}
+                  onViewed={() => setViewed(commit, true)}
+                  onSkip={() => scrollToCommit(commit.index + 1)}
+                />
+              )}
+            </Manuscript>
+          </MarginMode>
         </div>
       )}
     </section>

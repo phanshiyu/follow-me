@@ -108,7 +108,28 @@ export function Text({ children }: { children: string }) {
 
 /** The agent's words, in the serif: its own voice beside the reviewer's sans. */
 export function AgentText({ children }: { children: string }) {
-  return <p className="voice-agent max-w-[72ch] whitespace-pre-wrap">{children}</p>;
+  return (
+    <p className="voice-agent prose-fm prose-serif max-w-[72ch] whitespace-pre-wrap">
+      <Ticked text={children} />
+    </p>
+  );
+}
+
+/**
+ * Plain text with its `code spans` set as code, for the short notes (concerns, their summaries)
+ * that are not full markdown. An unclosed backtick stays a backtick.
+ */
+export function Ticked({ text }: { text: string }) {
+  let at = 0;
+  return text.split(/(`[^`\n]+`)/).map((part) => {
+    const from = at;
+    at += part.length;
+    return part.length > 2 && part.startsWith("`") && part.endsWith("`") ? (
+      <code key={from}>{part.slice(1, -1)}</code>
+    ) : (
+      part
+    );
+  });
 }
 
 type Author = "agent" | "reviewer";
