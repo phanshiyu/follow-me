@@ -28,6 +28,31 @@ function firstLine(text: string): string {
   return text.split("\n")[0] ?? "";
 }
 
+const SETTLE_MS = 1000;
+const known = new Set<string>();
+let settled = false;
+
+/**
+ * Whether something said should rise in as it appears: only what arrives after the page settled,
+ * and only the first time, so a resolve, a reopen or a scroll never replays it.
+ */
+function useEntrance(id: string | undefined): boolean {
+  const [enter] = useState(() => {
+    if (id === undefined) return false;
+    const fresh = settled && !known.has(id);
+    known.add(id);
+    return fresh;
+  });
+  useEffect(() => {
+    if (settled) return;
+    const timer = setTimeout(() => {
+      settled = true;
+    }, SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return enter;
+}
+
 /** Card chrome shared by threads, concerns and answers: indented to the code column. */
 export function Card({
   children,
@@ -46,6 +71,7 @@ export function Card({
   threadId?: string;
   ref?: Ref<HTMLElement>;
 }) {
+  const enter = useEntrance(threadId);
   return (
     <article
       ref={ref}
@@ -54,6 +80,7 @@ export function Card({
       data-thread-id={threadId}
       className={cn(
         "my-2 ml-24 max-w-[760px] rounded-lg border bg-card p-3 font-sans text-sm shadow-xs",
+        enter && "rise-in",
         className,
       )}
     >
@@ -181,12 +208,14 @@ export function Turn({
   children: ReactNode;
 }) {
   const { fresh, ref } = useFresh(notice);
+  const enter = useEntrance(notice ?? undefined);
   return (
     <div
       ref={ref}
       data-turn={author}
       className={cn(
         "mt-3 rounded-r-md border-l-2 py-0.5 pl-3",
+        enter && "rise-in",
         author === "agent" ? "border-[var(--ref-violet)]" : "border-border",
       )}
     >

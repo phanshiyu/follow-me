@@ -61,9 +61,17 @@ test("a failed save keeps the text and says why; Escape twice then discards it",
   await userEvent.keyboard("a");
   await userEvent.keyboard("Why?");
   await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
-  await expect.element(page.getByRole("alert")).toHaveTextContent("not found");
+  // The failure shows in the box, beside the kept words, not in the page header.
+  const alert = page.getByRole("textbox", { name: "Ask about line 4" }).element().closest("div");
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Couldn't send: not found. Your text is kept.Retry");
+  expect(alert?.parentElement?.querySelector('[role="alert"]')).not.toBeNull();
+  expect(page.getByRole("banner").getByRole("alert").elements()).toHaveLength(0);
   await expect.element(page.getByRole("textbox", { name: "Ask about line 4" })).toHaveValue("Why?");
   expect(server.calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  server.on("POST", "/api/comments", () => ({ id: "c_bbbbbb" }));
+  // Retry sends the same words again; here the reviewer discards them instead.
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByText("Press Esc again to discard")).toBeVisible();
   await expect.element(page.getByRole("textbox", { name: "Ask about line 4" })).toHaveValue("Why?");
@@ -165,4 +173,20 @@ test("the send button says it is sending without changing its width", async () =
   release(undefined);
   await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
   globalThis.fetch = realFetch;
+});
+
+test("Retry in the box sends the same words again once the server takes them", async () => {
+  const { server } = await renderReview(aState());
+  await pickRowFour();
+  await userEvent.keyboard("a");
+  await userEvent.keyboard("Why?");
+  await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+  await expect.element(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  server.on("POST", "/api/comments", () => ({ id: "c_bbbbbb" }));
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+  expect(server.calls.filter((c) => c.path === "/api/comments").map((c) => c.body)).toEqual([
+    expect.objectContaining({ body: "Why?" }),
+    expect.objectContaining({ body: "Why?" }),
+  ]);
 });

@@ -1,11 +1,12 @@
-import { BellIcon, EllipsisIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { BellIcon, CheckCheckIcon, EllipsisIcon } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { jumpToThread } from "../lib/jump.ts";
@@ -38,9 +39,57 @@ function useHidden(): boolean {
   return hidden;
 }
 
+const OPEN_BELL = "follow-me:open-bell";
+/** At most this many of the agent's toasts show at once; more fold into one. */
+const MAX_TOASTS = 2;
+
+/** The failed writes no one claimed, each with Retry, until retried or dismissed. */
+function FailureToasts() {
+  const { failures, dismissFailure } = useReview();
+  return failures.map((failure) => (
+    <Toast
+      key={`failure-${failure.id}`}
+      tone="error"
+      title="Couldn't save that"
+      preview={`${failure.message}. Nothing changed on the page.`}
+      action="Retry"
+      ms={null}
+      onAction={() => void failure.retry()}
+      onDismiss={() => dismissFailure(failure.id)}
+    />
+  ));
+}
+
 /**
- * The agent's answers as they arrive: a stacked toast for each, a native notification when the tab
- * is in the background and the reviewer asked for them, and the unread count in the tab title.
+ * The page's toasts in one corner, above the walkthrough bar when it shows. Notifications are
+ * polite; an error toast is an alert of its own.
+ */
+function ToastStack({ children }: { children: ReactNode }) {
+  return (
+    <section
+      aria-label="Notifications"
+      aria-live="polite"
+      className="toast-stack pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col items-end gap-2"
+    >
+      {children}
+    </section>
+  );
+}
+
+/** Failed writes for a page without the agent's notices, such as the hand-off. */
+export function FailureNotices() {
+  return (
+    <ToastStack>
+      <FailureToasts />
+    </ToastStack>
+  );
+}
+
+/**
+ * The agent's answers as they arrive: a toast for each, at most two at once and a third folding
+ * them into one "N new from the agent" that opens the bell; a native notification when the tab is
+ * in the background and the reviewer asked for them, and the unread count in the tab title. A new
+ * plan version has its own banner, so it makes no toast.
  */
 export function Notices() {
   const { state, events, unread } = useReview();
@@ -63,9 +112,10 @@ export function Notices() {
         : [{ key: notice.key, notice, title: titleOfNotice(notice, latest.current) }];
     });
     if (shown.length === 0) return;
+    const toasted = shown.filter((s) => s.notice.kind !== "version");
     setToasts((before) => [
       ...before,
-      ...shown.filter((s) => !before.some((b) => b.key === s.key)),
+      ...toasted.filter((s) => !before.some((b) => b.key === s.key)),
     ]);
     if (document.hidden && notify && Notification.permission === "granted") {
       for (const { notice, title } of shown) {
@@ -79,6 +129,10 @@ export function Notices() {
     }
   }, [events, notify, open]);
 
+  // A toast whose words the reviewer has read in place has nothing left to say.
+  const unreadKeys = new Set(unread.map((n) => n.key));
+  const live = toasts.filter((t) => unreadKeys.has(t.key));
+
   useEffect(() => {
     document.title =
       hidden && unread.length > 0 ? `(${unread.length}) ${base.current}` : base.current;
@@ -91,35 +145,54 @@ export function Notices() {
     (key: string) => setToasts((before) => before.filter((t) => t.key !== key)),
     [],
   );
+  const dismissAll = useCallback(() => setToasts([]), []);
   return (
-    <section
-      aria-label="Notifications"
-      aria-live="polite"
-      className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col gap-2"
-    >
-      {toasts.map(({ key, notice, title }) => (
+    <ToastStack>
+      <FailureToasts />
+      {live.length > MAX_TOASTS ? (
         <Toast
-          key={key}
-          title={title}
-          preview={notice.preview}
-          onView={() => {
-            open(notice);
-            dismiss(key);
+          key="folded"
+          title={`${live.length} new from the agent`}
+          preview={live.map((t) => t.title).join(" · ")}
+          action="Show all"
+          onAction={() => {
+            dismissAll();
+            window.dispatchEvent(new Event(OPEN_BELL));
           }}
-          onDismiss={() => dismiss(key)}
+          onDismiss={dismissAll}
         />
-      ))}
-    </section>
+      ) : (
+        live.map(({ key, notice, title }) => (
+          <Toast
+            key={key}
+            title={title}
+            preview={notice.preview}
+            action="View"
+            onAction={() => {
+              open(notice);
+              dismiss(key);
+            }}
+            onDismiss={() => dismiss(key)}
+          />
+        ))
+      )}
+    </ToastStack>
   );
 }
 
 /** "2 new" in the header: each answer not yet seen, by place and first words. */
 export function UnreadMenu() {
-  const { state, unread } = useReview();
+  const { state, unread, markSeen } = useReview();
   const open = useOpen();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    const show = () => setMenuOpen(true);
+    window.addEventListener(OPEN_BELL, show);
+    return () => window.removeEventListener(OPEN_BELL, show);
+  }, []);
   if (unread.length === 0) return null;
   return (
-    <DropdownMenu>
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm" aria-label={`${unread.length} new from the agent`}>
           <BellIcon />
@@ -139,6 +212,11 @@ export function UnreadMenu() {
             </span>
           </DropdownMenuItem>
         ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => markSeen(unread.map((n) => n.key))}>
+          <CheckCheckIcon />
+          Mark all as read
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -1,4 +1,4 @@
-import { LoaderCircleIcon } from "lucide-react";
+import { CircleAlertIcon, LoaderCircleIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -7,6 +7,7 @@ import { announce } from "../lib/announce.ts";
 import type { BoxKind, Draft } from "../lib/compose.ts";
 import { clearDraft, loadDraft, saveDraft } from "../lib/storage.ts";
 import type { Severity } from "../lib/wire.ts";
+import { reportingTo } from "../store.tsx";
 import { SEVERITIES, SeverityPicker } from "./Severity.tsx";
 
 const KINDS: readonly BoxKind[] = ["ask", "flag"];
@@ -85,6 +86,8 @@ export function CommentBox({
   const [severity, setSeverity] = useState<Severity | null>(null);
   const [busy, setBusy] = useState(false);
   const [armed, setArmed] = useState(false);
+  /** Why the last send failed, and which action to try again. */
+  const [failure, setFailure] = useState<{ message: string; action: BoxAction } | null>(null);
   useEffect(() => {
     if (!armed) return;
     const timer = setTimeout(() => setArmed(false), ARMED_MS);
@@ -94,11 +97,12 @@ export function CommentBox({
   const run = async (action: BoxAction | undefined) => {
     if (action === undefined || body.trim() === "" || busy) return;
     setBusy(true);
-    const ok = await action.run({
-      body: body.trim(),
-      kind,
-      severity: kind === "flag" ? severity : null,
-    });
+    setFailure(null);
+    const draft: Draft = { body: body.trim(), kind, severity: kind === "flag" ? severity : null };
+    const ok = await reportingTo(
+      (message) => setFailure({ message, action }),
+      () => action.run(draft),
+    );
     setBusy(false);
     if (!ok) return;
     discard();
@@ -182,6 +186,27 @@ export function CommentBox({
           }
         }}
       />
+      {failure === null ? null : (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-md bg-destructive/10 px-3 py-2 text-destructive text-sm"
+        >
+          <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0 flex-1">
+            Couldn't {failure.action.label === "Save" ? "save" : "send"}: {failure.message}. Your
+            text is kept.
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            className="shrink-0"
+            disabled={busy}
+            onClick={() => void run(failure.action)}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {kind === "flag" && kinds ? (
           <SeverityPicker value={severity} onChange={setSeverity} />

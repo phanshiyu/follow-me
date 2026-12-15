@@ -16,6 +16,7 @@ import type { ReportItem } from "../lib/wire.ts";
 import { useReview } from "../store.tsx";
 import { Check } from "./Check.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { FailureNotices } from "./Notices.tsx";
 import { SeverityChip } from "./Severity.tsx";
 import { TurnHead } from "./Thread.tsx";
 
@@ -273,6 +274,7 @@ export function Handoff() {
           )}
         </section>
       </main>
+      <FailureNotices />
     </div>
   );
 }

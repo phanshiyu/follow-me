@@ -240,3 +240,24 @@ test("Esc leaves an unchanged edit at once; only new words ask before they go", 
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
 });
+
+test("a thread that arrives while the page is open rises in; the ones it opened with do not", async () => {
+  const { server } = await renderReview(
+    aState({ comments: [aComment({ id: JSON.parse('"c_first1"') })] }),
+  );
+  const first = page.getByRole("article", { name: "Question thread" }).first();
+  await expect.element(first).toBeVisible();
+  await new Promise((r) => setTimeout(r, 1100));
+  server.push({
+    type: "comment",
+    comment: aComment({
+      id: JSON.parse('"c_later1"'),
+      author: "agent",
+      kind: undefined,
+      body: "Read take() first.",
+    }),
+  });
+  const later = page.getByRole("article", { name: "Thread" });
+  await expect.element(later).toHaveClass(/rise-in/);
+  expect(first.element().className).not.toMatch(/rise-in/);
+});
