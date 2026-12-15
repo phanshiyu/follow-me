@@ -1,4 +1,4 @@
-import { ArrowDownIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { ArrowDownIcon, CheckIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import {
   describeEntry,
   firstAnswered,
   type Marks,
+  viewedOf,
 } from "../lib/outline.ts";
 import { commitStats } from "../lib/rows.ts";
 import { fromPointer, scrollToCommit, usePage } from "../page.tsx";
@@ -152,7 +153,6 @@ export function BranchSummary() {
   const general = state.comments.filter((c) => c.anchor.kind === "plan");
   const homeless = answers.filter((a) => a.place === null);
   const lost = usePlacements().filter((p) => p.commit === null);
-  const viewed = marks.filter((m) => m.viewed).length;
   const open = marks.reduce((sum, m) => sum + m.open, 0);
   const undecided = marks.reduce((sum, m) => sum + m.undecided, 0);
   const next = continueAt(marks);
@@ -182,8 +182,14 @@ export function BranchSummary() {
         <div className="space-y-1.5">
           <Progress marks={marks} />
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
-            <span className="text-muted-foreground tabular-nums">
-              {viewed} of {marks.length} viewed
+            <span
+              className={cn(
+                "flex items-center gap-1 tabular-nums",
+                next === null ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground",
+              )}
+            >
+              {next === null ? <CheckIcon aria-hidden className="size-4" /> : null}
+              {viewedOf(marks)}
             </span>
             <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
               {said === null ? null : (

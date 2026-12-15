@@ -7,8 +7,10 @@ import {
   firstAnswered,
   groupsOf,
   indexOpenAtStart,
+  leftOf,
   type Marks,
   progressOf,
+  standingOf,
   unreadByCommit,
 } from "./outline.ts";
 import type { Notice } from "./unread.ts";
@@ -49,6 +51,19 @@ test("the progress line counts viewed commits and open threads across the branch
       { ...none, open: 1 },
     ]),
   ).toBe("1 of 2 viewed · 2 open threads");
+  expect(progressOf([{ ...none, viewed: true }])).toBe("All 1 viewed");
+});
+
+test("the standing at the end adds undecided concerns", () => {
+  expect(
+    standingOf([
+      { ...none, viewed: true, open: 2 },
+      { ...none, undecided: 1 },
+    ]),
+  ).toBe("1 of 2 viewed · 2 open threads · 1 concern undecided");
+  expect(standingOf([{ ...none, viewed: true }])).toBe("All 1 viewed");
+  expect(leftOf([{ ...none, viewed: true, open: 1 }])).toBe("1 open thread");
+  expect(leftOf([{ ...none, viewed: true }])).toBe("Nothing left open. Submit when you're ready.");
 });
 
 test("unread replies count on the commit their thread sits in; plan notices do not", () => {

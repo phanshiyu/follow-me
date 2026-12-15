@@ -21,8 +21,9 @@ import { AskBranch, BranchSummary } from "./Branch.tsx";
 import { CommitSection } from "./CommitSection.tsx";
 import { BranchCoverage, CoverageToggle, StaleCoverage, useUncoveredSteps } from "./Coverage.tsx";
 import { GoToProvider, useDefinitions } from "./Definition.tsx";
+import { Finish } from "./Finish.tsx";
 import { Tip, WriteButton } from "./Gate.tsx";
-import { focusIndex, Index } from "./Index.tsx";
+import { focusIndex, Index, useMarks } from "./Index.tsx";
 import { KeySheet } from "./KeySheet.tsx";
 import { Notices, UnreadMenu } from "./Notices.tsx";
 import { PageMenu } from "./PageMenu.tsx";
@@ -246,6 +247,7 @@ function SubmitButton({ onOpen }: { onOpen: () => void }) {
     );
   return (
     <WriteButton
+      data-submit
       size="sm"
       tip={`Finish and hand the review to your agent (${SUBMIT_KEYS})`}
       onClick={onOpen}
@@ -357,6 +359,21 @@ function SkipLink() {
   );
 }
 
+/** The moment the last commit is marked Viewed, Submit pulses once to say what comes next. */
+function useAllViewedCue(): void {
+  const marks = useMarks();
+  const done = marks.length > 0 && marks.every((m) => m.viewed);
+  const before = useRef(done);
+  useEffect(() => {
+    if (done && !before.current) {
+      const submit = document.querySelector("[data-submit]");
+      if (submit !== null) flash(submit, "submit-pulse");
+      announce(`All ${marks.length} commits viewed. Submit when you're ready.`);
+    }
+    before.current = done;
+  }, [done, marks.length]);
+}
+
 function Page() {
   const { state, reconnecting } = useReview();
   const { indexOpen } = usePage();
@@ -367,6 +384,7 @@ function Page() {
     [goTo, goToPlaces, depart, departures],
   );
   useTabTitle();
+  useAllViewedCue();
   const [stackOpen, setStackOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
@@ -434,6 +452,7 @@ function Page() {
                   {state.commits.map((commit) => (
                     <CommitSection key={commitKey(commit)} commit={commit} />
                   ))}
+                  <Finish onSubmit={() => setSubmitOpen(true)} />
                   <WalkthroughBar />
                 </div>
               </main>

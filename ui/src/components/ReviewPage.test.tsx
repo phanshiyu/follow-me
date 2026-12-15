@@ -26,7 +26,7 @@ test("a banner sits in the sticky chrome and the commit headers stick below it",
 test("once the review ends, Submit becomes the way to the hand-off", async () => {
   const { server } = await renderReview(aState());
   server.push({ type: "ended", review: "/tmp/v1.json" });
-  await page.getByRole("button", { name: "Open hand-off" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Open hand-off" }).click();
   await expect.poll(() => location.pathname.endsWith("/report")).toBe(true);
   history.replaceState(null, "", "/");
 });
@@ -219,4 +219,31 @@ test("marking a commit viewed says so and names the next one", async () => {
   await renderReview(aState());
   await page.getByRole("checkbox", { name: "Viewed commit 1" }).click();
   await expect.poll(announced).toBe("Viewed. Next: commit 2 of 2.");
+});
+
+test("after the last commit a card says where the review stands, and all viewed is a moment", async () => {
+  await renderReview(aState());
+  const end = page.getByRole("complementary", { name: "End of the branch" });
+  await expect.element(end.getByRole("heading", { name: "That's the whole branch" })).toBeVisible();
+  await expect.element(end.getByText("0 of 2 viewed")).toBeVisible();
+  await end.getByRole("button", { name: /^Next unviewed: commit 1/ }).click();
+  await expect.poll(() => document.activeElement).toBe(heading(1));
+
+  await page.getByRole("checkbox", { name: "Viewed commit 1" }).click();
+  await page.getByRole("checkbox", { name: "Viewed commit 2" }).click();
+  await expect.element(end.getByRole("heading", { name: "All 2 viewed" })).toBeVisible();
+  await expect.poll(announced).toBe("All 2 commits viewed. Submit when you're ready.");
+  await expect
+    .element(page.getByRole("region", { name: "Branch" }).getByText("All 2 viewed"))
+    .toBeVisible();
+  await end.getByRole("button", { name: "Finish and submit" }).click();
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+});
+
+test("the last commit can still scroll to the top with the finish card under it", async () => {
+  await renderReview(aState());
+  await userEvent.keyboard("j");
+  await expect
+    .poll(() => document.getElementById("commit-2")?.getBoundingClientRect().top)
+    .toBe(44);
 });

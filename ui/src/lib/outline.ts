@@ -59,11 +59,41 @@ export function describeEntry(commit: ProjectedCommit, marks: Marks): string {
   return parts.join(" · ");
 }
 
+/** "3 of 8 viewed", or "All 8 viewed" once nothing is left. */
+export function viewedOf(marks: readonly Marks[]): string {
+  const viewed = marks.filter((m) => m.viewed).length;
+  return viewed === marks.length && viewed > 0
+    ? `All ${viewed} viewed`
+    : `${viewed} of ${marks.length} viewed`;
+}
+
+/**
+ * "5 of 7 viewed · 2 open threads · 1 concern undecided", each later part only when there are any:
+ * where the review stands at its end.
+ */
+export function standingOf(marks: readonly Marks[]): string {
+  return [viewedOf(marks), ...stillOpen(marks)].join(" · ");
+}
+
+/** "2 open threads · 1 concern undecided", or what to say when nothing is: once all is viewed. */
+export function leftOf(marks: readonly Marks[]): string {
+  const open = stillOpen(marks);
+  return open.length === 0 ? "Nothing left open. Submit when you're ready." : open.join(" · ");
+}
+
+function stillOpen(marks: readonly Marks[]): string[] {
+  const open = marks.reduce((sum, m) => sum + m.open, 0);
+  const undecided = marks.reduce((sum, m) => sum + m.undecided, 0);
+  const parts: string[] = [];
+  if (open > 0) parts.push(count(open, "open thread", "open threads"));
+  if (undecided > 0) parts.push(count(undecided, "concern undecided", "concerns undecided"));
+  return parts;
+}
+
 /** "3 of 8 viewed · 2 open threads", the open part only when there are any. */
 export function progressOf(marks: readonly Marks[]): string {
-  const viewed = marks.filter((m) => m.viewed).length;
   const open = marks.reduce((sum, m) => sum + m.open, 0);
-  const line = `${viewed} of ${marks.length} viewed`;
+  const line = viewedOf(marks);
   return open === 0 ? line : `${line} · ${count(open, "open thread", "open threads")}`;
 }
 
