@@ -48,7 +48,7 @@ test("dragging the gutter over context and added rows posts their offsets and ow
   await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
 });
 
-test("selecting code text picks the rows it spans and offers Flag and Ask", async () => {
+test("selecting code text offers a comment on the rows it spans, and picks them on a press", async () => {
   await renderReview(aState());
   const from = row(/^Added 4/)
     .element()
@@ -62,6 +62,12 @@ test("selecting code text picks the rows it spans and offers Flag and Ask", asyn
   selection?.removeAllRanges();
   selection?.addRange(range);
   to.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  // The selection is still there to copy; nothing is picked until the offer is taken.
+  const offer = page.getByRole("button", { name: "Comment on lines 4–6" });
+  await expect.element(offer).toBeVisible();
+  await expect.element(row(/^Added 4/)).toHaveAttribute("aria-selected", "false");
+  expect(window.getSelection()?.isCollapsed).toBe(false);
+  await offer.click();
   await expect.element(row(/^Added 5/)).toHaveAttribute("aria-selected", "true");
   await expect.element(row(/^Context 6/)).toHaveAttribute("aria-selected", "true");
   await expect.element(row(/^Context 3/)).toHaveAttribute("aria-selected", "false");

@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ChevronsUpDownIcon, PlusIcon } from "lucide-react";
+import { ArrowDownIcon, ChevronsUpDownIcon, MessageSquarePlusIcon, PlusIcon } from "lucide-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -213,11 +213,11 @@ export function boxActions(post: (draft: Draft) => Promise<boolean>) {
 
 /**
  * One hunk as one commit shows it. The commit's own rows are the change, earlier commits' lines
- * read as context, later ones fold into a row that links down the page. Long lines wrap rather
- * than scroll, so the cards under a row and the buttons at its right edge stay in view.
+ * read as context, later ones fold into a row that links down the page. Long lines wrap with a
+ * hanging indent; on a phone they scroll sideways while the cards under a row stay in view.
  *
  * Any shown row can be picked: click or drag the gutter, shift-click to extend, or select text
- * in the code. A pick stays inside this hunk.
+ * in the code and take the "Comment on lines" it offers. A pick stays inside this hunk.
  */
 export function Hunk({
   hunk,
@@ -263,6 +263,30 @@ export function Hunk({
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
   const container = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  /** Rows a text selection covers, offered for a comment at the end of the selection. */
+  const [offer, setOffer] = useState<{
+    readonly lines: readonly number[];
+    readonly from: number;
+    readonly top: number;
+    readonly left: number;
+  } | null>(null);
+  // The offer goes with the selection, and with Escape.
+  useEffect(() => {
+    if (offer === null) return;
+    const gone = () => {
+      if (window.getSelection()?.isCollapsed ?? true) setOffer(null);
+    };
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setOffer(null);
+    };
+    document.addEventListener("selectionchange", gone);
+    window.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("selectionchange", gone);
+      window.removeEventListener("keydown", onEscape);
+    };
+  }, [offer]);
   /** The row whose coverage mark was clicked, and the mark it hangs from. */
   const [details, setDetails] = useState<number | null>(null);
   const markAt = useRef<HTMLElement | null>(null);
@@ -345,16 +369,26 @@ export function Hunk({
     setDrag({ from: row, to: row });
   };
 
+  // Selecting code is usually for copying it, so it offers a comment rather than picking.
   const onCodeUp = () => {
     const root = container.current;
+    const frame = card.current;
     const selection = window.getSelection();
-    if (root === null || selection === null || selection.isCollapsed) return;
+    if (root === null || frame === null || selection === null || selection.isCollapsed) return;
     const picked = rowsBetween(
       visible,
       rowOf(selection.anchorNode, root),
       rowOf(selection.focusNode, root),
     );
-    if (picked !== null) choose(picked.lines, picked.from);
+    if (picked === null) return;
+    const rects = selection.getRangeAt(0).getClientRects();
+    const end = rects[rects.length - 1] ?? selection.getRangeAt(0).getBoundingClientRect();
+    const box = frame.getBoundingClientRect();
+    setOffer({
+      ...picked,
+      top: end.bottom - box.top + 6,
+      left: Math.max(8, Math.min(end.right - box.left - 40, box.width - 220)),
+    });
   };
 
   const onRowKey = (event: KeyboardEvent, row: number) => {
@@ -399,8 +433,9 @@ export function Hunk({
 
   return (
     <div
+      ref={card}
       className={cn(
-        "rounded-lg border bg-card",
+        "relative rounded-lg border bg-card",
         whole === "added" && "border-l-[3px] border-l-emerald-500/70",
         whole === "deleted" && "border-l-[3px] border-l-rose-500/70",
       )}
@@ -628,6 +663,23 @@ export function Hunk({
           })}
         </div>
       </div>
+      {offer === null ? null : (
+        <Button
+          size="xs"
+          className="absolute z-20 font-sans shadow-md"
+          style={{ top: offer.top, left: offer.left }}
+          // Keeps the selection, so the text stays copyable until the pick replaces it.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            choose(offer.lines, offer.from);
+            setOffer(null);
+            window.getSelection()?.removeAllRanges();
+          }}
+        >
+          <MessageSquarePlusIcon />
+          Comment on {describeRows(hunk.body, at, offer.lines).replaceAll("-", "–")}
+        </Button>
+      )}
       {loose.length > 0 ? <div className="border-t px-1 pb-1">{loose}</div> : null}
       <CoverageDetails
         row={details}
