@@ -138,6 +138,9 @@ const SMOOTH_SCREENS = 3;
  * and a screen reader names it. A jump the pointer asked for glides when it is short and motion is
  * allowed; one from the keyboard lands at once, with only the ring on its number as a cue.
  */
+/** Fired with the commit's index the moment a jump to it starts. */
+const ARRIVING = "follow-me:arriving";
+
 export function scrollToCommit(index: number, how: { smooth?: boolean } = {}): void {
   const section = document.getElementById(`commit-${index + 1}`);
   if (section === null) return;
@@ -146,6 +149,9 @@ export function scrollToCommit(index: number, how: { smooth?: boolean } = {}): v
     how.smooth === true &&
     Math.abs(by) <= SMOOTH_SCREENS * window.innerHeight &&
     !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The page knows where it is going now, not a frame later when the scroll is measured, so a
+  // quick j j k steps from here and not from where the page was.
+  window.dispatchEvent(new CustomEvent(ARRIVING, { detail: index }));
   const heading = headingOf(index);
   // Until every heading carries tabIndex={-1}, give it one so focus can land there.
   if (heading !== null && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
@@ -244,10 +250,16 @@ function useCurrentCommit(): number {
     const onScroll = () => {
       if (frame === 0) frame = requestAnimationFrame(measure);
     };
+    const onArriving = (event: Event) => {
+      if (event instanceof CustomEvent && typeof event.detail === "number")
+        setCurrent(event.detail);
+    };
     measure();
     window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener(ARRIVING, onArriving);
     return () => {
       window.removeEventListener("scroll", onScroll);
+      window.removeEventListener(ARRIVING, onArriving);
       cancelAnimationFrame(frame);
     };
   }, []);

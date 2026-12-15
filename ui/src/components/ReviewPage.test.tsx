@@ -170,6 +170,8 @@ const announced = () => document.querySelector("[data-announcer]")?.textContent 
 
 test("j, k, n and the index take focus to the commit they land on", async () => {
   await renderReview(aGuardedState());
+  // The whole branch is on the page before the first key.
+  await expect.poll(() => heading(6)).not.toBeNull();
   await userEvent.keyboard("j");
   await expect.poll(() => document.activeElement).toBe(heading(2));
   await userEvent.keyboard("j");
