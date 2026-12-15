@@ -272,3 +272,21 @@ test("a reply with one ref is no walkthrough", async () => {
   await expect.element(page.getByRole("button", { name: "Back to the reply" })).toBeVisible();
   await expect.element(bar()).not.toBeInTheDocument();
 });
+
+test("a pinned peek stays open when focus moves elsewhere, and a click outside closes it", async () => {
+  const old = aRef({ tip: JSON.parse(`"${"9".repeat(40)}"`) });
+  await renderReview(
+    aGuardedState({
+      comments: [aComment({ replies: [aReply({ body: "See `src/lib.js:4-5`.", refs: [old] })] })],
+    }),
+  );
+  await chip(1).click();
+  const peek = page.getByRole("dialog", { name: "Ref 1 at src/lib.js:4-5" });
+  await expect.element(peek).toBeVisible();
+  // Something else on the page takes focus, as the code row can just after the click.
+  page.getByRole("button", { name: "Reply" }).element().focus();
+  await new Promise((r) => setTimeout(r, 300));
+  await expect.element(peek).toBeVisible();
+  await page.getByRole("banner").click({ position: { x: 5, y: 5 } });
+  await expect.element(peek).not.toBeInTheDocument();
+});

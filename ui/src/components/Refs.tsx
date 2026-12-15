@@ -464,6 +464,9 @@ function RefChip({
           // A glance must not take focus from the reply it belongs to.
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
+          // Focus never moves in, so a later focus change elsewhere (the code row taking it after
+          // the click) is not leaving the peek. A click outside or Esc still closes it.
+          onFocusOutside={(event) => event.preventDefault()}
         >
           <RefPeek placed={placed} />
         </PopoverContent>
