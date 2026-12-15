@@ -166,6 +166,36 @@ export function scrollToCommit(index: number, how: { smooth?: boolean } = {}): v
   setTimeout(land, 700);
 }
 
+/** Centres a card, flashes it and gives it focus, so the next Tab starts there. */
+export function landOn(card: HTMLElement): void {
+  card.scrollIntoView({ block: "center" });
+  if (!card.hasAttribute("tabindex")) card.tabIndex = -1;
+  card.focus({ preventScroll: true });
+  flash(card);
+}
+
+/** A thread's or concern's card when it is on the page, else the commit it belongs to. */
+export function goToThread(id: string, commit: number | null): void {
+  const card = document.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(id)}"]`);
+  if (card !== null) landOn(card);
+  else if (commit !== null) scrollToCommit(commit);
+}
+
+/** A file's code in a commit, under the sticky headers, with focus on its first row. */
+export function goToFile(commit: number, path: string): void {
+  const rows = document.querySelector<HTMLElement>(
+    `#commit-${commit + 1} [role="listbox"][aria-label="Rows of ${CSS.escape(path)}"]`,
+  );
+  if (rows === null) {
+    scrollToCommit(commit);
+    return;
+  }
+  // The commit's own sticky header sits under the page chrome; land below both, with a gap.
+  window.scrollBy(0, rows.getBoundingClientRect().top - chromePx() - HEADER_PX - 40);
+  rows.querySelector<HTMLElement>('[role="option"][tabindex="0"]')?.focus({ preventScroll: true });
+  flash(rows, "row-flash");
+}
+
 /** A click from the pointer has a detail count; Enter or Space on a button has none. */
 export function fromPointer(event: { readonly detail: number }): boolean {
   return event.detail > 0;

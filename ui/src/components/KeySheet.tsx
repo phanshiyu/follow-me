@@ -11,6 +11,7 @@ const GROUPS: readonly Group[] = [
   {
     title: "Move",
     keys: [
+      [`${MOD} K`, "Go to a commit, file, thread or action"],
       ["j  k", "Next or previous commit"],
       ["n", "Next unviewed commit"],
       ["s", "All commits, or the index when it is open"],

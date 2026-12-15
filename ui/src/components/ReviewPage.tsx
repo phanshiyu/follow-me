@@ -19,6 +19,7 @@ import { navigate } from "../lib/route.ts";
 import { chromePx, PageProvider, scrollToCommit, useCurrent, usePage } from "../page.tsx";
 import { useCoverageData, useReview } from "../store.tsx";
 import { AskBranch, BranchSummary } from "./Branch.tsx";
+import { CommandPalette } from "./CommandPalette.tsx";
 import { CommitSection } from "./CommitSection.tsx";
 import { BranchCoverage, CoverageToggle, StaleCoverage, useUncoveredSteps } from "./Coverage.tsx";
 import { GoToProvider, useDefinitions } from "./Definition.tsx";
@@ -88,6 +89,7 @@ function usePageKeys(
   openStack: () => void,
   openSheet: () => void,
   openSubmit: () => void,
+  openPalette: () => void,
   say: (text: string) => void,
 ) {
   const { state, ended } = useReview();
@@ -112,6 +114,11 @@ function usePageKeys(
         event.preventDefault();
         if (ended) navigate("report");
         else openSubmit();
+        return;
+      }
+      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey) {
+        event.preventDefault();
+        openPalette();
         return;
       }
       if (event.key === "Escape" && pick !== null) {
@@ -196,6 +203,7 @@ function usePageKeys(
     ended,
     say,
     singleKeys,
+    openPalette,
   ]);
 }
 
@@ -430,11 +438,15 @@ function Page() {
   const [stackOpen, setStackOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const openSubmit = useCallback(() => setSubmitOpen(true), []);
+  const openSheet = useCallback(() => setSheetOpen(true), []);
   const [readout, say] = useReadout();
   usePageKeys(
     () => setStackOpen(true),
     () => setSheetOpen(true),
     () => setSubmitOpen(true),
+    () => setPaletteOpen(true),
     say,
   );
   return (
@@ -505,6 +517,12 @@ function Page() {
             <Readout text={readout} />
             <KeySheet open={sheetOpen} onOpenChange={setSheetOpen} />
             <SubmitDialog open={submitOpen} onOpenChange={setSubmitOpen} />
+            <CommandPalette
+              open={paletteOpen}
+              onOpenChange={setPaletteOpen}
+              onSubmit={openSubmit}
+              onKeys={openSheet}
+            />
           </div>
         </TooltipProvider>
       </RefsProvider>

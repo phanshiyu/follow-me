@@ -1,0 +1,258 @@
+import { SearchIcon } from "lucide-react";
+import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { filesOf, titleOf } from "../lib/commit.ts";
+import { useMedia } from "../lib/media.ts";
+import { continueAt } from "../lib/outline.ts";
+import { saveTheme } from "../lib/prefs.ts";
+import { goToFile, goToThread, scrollToCommit, usePage } from "../page.tsx";
+import { useCoverageData, useDerived, useReview } from "../store.tsx";
+import { useMarks } from "./Index.tsx";
+import { SUBMIT_KEYS } from "./SubmitDialog.tsx";
+
+type Kind = "Commit" | "File" | "Thread" | "Action";
+
+/** One thing the palette can go to or do. */
+type Entry = {
+  readonly key: string;
+  readonly kind: Kind;
+  readonly label: string;
+  /** Muted words after the label: where it is. */
+  readonly hint: string;
+  readonly run: () => void;
+};
+
+/** How many entries the list shows at once; typing narrows the rest in. */
+const SHOWN = 60;
+
+/** Every word typed appears somewhere in the label, hint or kind, in any order. */
+export function matches(entry: Pick<Entry, "kind" | "label" | "hint">, query: string): boolean {
+  const haystack = `${entry.kind} ${entry.label} ${entry.hint}`.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((word) => word !== "")
+    .every((word) => haystack.includes(word));
+}
+
+function useEntries(actions: { submit: () => void; keys: () => void }): readonly Entry[] {
+  const { state } = useReview();
+  const { units } = useDerived();
+  const { indexOpen, setIndexOpen, coverageOn, setCoverageOn } = usePage();
+  const hasCoverage = useCoverageData() !== null;
+  const marks = useMarks();
+  const phone = useMedia("(max-width: 639px)");
+  return useMemo(() => {
+    const commits = state.commits.map(
+      (c): Entry => ({
+        key: `c${c.index}`,
+        kind: "Commit",
+        label: `${c.index + 1} · ${titleOf(c.message)}`,
+        hint: "",
+        run: () => scrollToCommit(c.index),
+      }),
+    );
+    const files = state.commits.flatMap((c) =>
+      filesOf(c, units).map(
+        (f): Entry => ({
+          key: `f${c.index}|${f.path}`,
+          kind: "File",
+          label: f.path,
+          hint: `in commit ${c.index + 1}`,
+          run: () => goToFile(c.index, f.path),
+        }),
+      ),
+    );
+    const said = [...state.comments, ...(state.carried ?? []).map((c) => c.comment)];
+    const threads = said.map((c): Entry => {
+      const commit = c.anchor.kind === "plan" ? null : c.anchor.commit;
+      return {
+        key: `t${c.id}`,
+        kind: "Thread",
+        label: c.body.split("\n")[0] ?? "",
+        hint: commit === null ? "on the branch" : `in commit ${commit + 1}`,
+        run: () => goToThread(c.id, commit),
+      };
+    });
+    const next = continueAt(marks);
+    const act = (key: string, label: string, run: () => void, hint = ""): Entry => ({
+      key: `a${key}`,
+      kind: "Action",
+      label,
+      hint,
+      run,
+    });
+    const doing = [
+      act("submit", "Submit review", actions.submit, SUBMIT_KEYS),
+      ...(next === null
+        ? []
+        : [act("next", `Next unviewed commit (${next + 1})`, () => scrollToCommit(next), "n")]),
+      // On a phone the index is hidden whatever its setting, so there is nothing to toggle.
+      ...(phone
+        ? []
+        : [
+            act(
+              "index",
+              indexOpen ? "Hide the index" : "Show the index",
+              () => setIndexOpen(!indexOpen),
+              "[",
+            ),
+          ]),
+      ...(hasCoverage
+        ? [
+            act(
+              "coverage",
+              coverageOn ? "Hide coverage" : "Show coverage",
+              () => setCoverageOn(!coverageOn),
+              "g",
+            ),
+          ]
+        : []),
+      act("keys", "Keyboard shortcuts", actions.keys, "?"),
+      act("light", "Theme: Light", () => saveTheme("light")),
+      act("dark", "Theme: Dark", () => saveTheme("dark")),
+      act("system", "Theme: System", () => saveTheme("system")),
+    ];
+    return [...doing, ...commits, ...files, ...threads];
+  }, [
+    state.commits,
+    state.comments,
+    state.carried,
+    units,
+    marks,
+    indexOpen,
+    setIndexOpen,
+    coverageOn,
+    setCoverageOn,
+    hasCoverage,
+    actions,
+    phone,
+  ]);
+}
+
+/**
+ * ⌘K: one box to go to any commit, file or thread, or to run a page action. The arrows move, Enter
+ * goes there and focus follows; the dialog closes first so the jump keeps it.
+ */
+export function CommandPalette({
+  open,
+  onOpenChange,
+  onSubmit,
+  onKeys,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: () => void;
+  onKeys: () => void;
+}) {
+  const actions = useMemo(() => ({ submit: onSubmit, keys: onKeys }), [onSubmit, onKeys]);
+  const entries = useEntries(actions);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const pending = useRef<(() => void) | null>(null);
+  const list = useId();
+  const found = useMemo(
+    () => entries.filter((e) => matches(e, query)).slice(0, SHOWN),
+    [entries, query],
+  );
+  const at = Math.min(active, Math.max(0, found.length - 1));
+  const optionId = (i: number) => `${list}-${i}`;
+
+  const choose = (entry: Entry | undefined) => {
+    if (entry === undefined) return;
+    pending.current = entry.run;
+    onOpenChange(false);
+  };
+  const move = (to: number) => {
+    const next = (to + found.length) % Math.max(1, found.length);
+    setActive(next);
+    document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown") move(at + 1);
+    else if (event.key === "ArrowUp") move(at - 1);
+    else if (event.key === "Enter") choose(found[at]);
+    else return;
+    event.preventDefault();
+  };
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        onOpenChange(next);
+        if (!next) return;
+        setQuery("");
+        setActive(0);
+      }}
+    >
+      <DialogContent
+        showCloseButton={false}
+        className="top-[15vh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+        onCloseAutoFocus={(event) => {
+          const run = pending.current;
+          if (run === null) return;
+          pending.current = null;
+          event.preventDefault();
+          run();
+        }}
+      >
+        <DialogTitle className="sr-only">Go to</DialogTitle>
+        <div className="flex items-center gap-2 border-b px-3">
+          <SearchIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <input
+            role="combobox"
+            aria-expanded
+            aria-controls={list}
+            aria-activedescendant={found.length === 0 ? undefined : optionId(at)}
+            aria-label="Go to a commit, file, thread or action"
+            placeholder="Go to a commit, file, thread or action…"
+            className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActive(0);
+            }}
+            onKeyDown={onKeyDown}
+          />
+        </div>
+        <div
+          id={list}
+          role="listbox"
+          aria-label="Results"
+          className="max-h-[min(60vh,420px)] overflow-y-auto p-1"
+        >
+          {found.length === 0 ? (
+            <p className="px-3 py-6 text-center text-muted-foreground text-sm">Nothing matches.</p>
+          ) : (
+            found.map((entry, i) => (
+              <div
+                key={entry.key}
+                id={optionId(i)}
+                role="option"
+                tabIndex={-1}
+                aria-selected={i === at}
+                onPointerMove={() => setActive(i)}
+                // On press, and without taking focus from the box, as a combobox's options do.
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  choose(entry);
+                }}
+                className={cn(
+                  "flex cursor-default items-baseline gap-2 rounded-md px-2 py-1.5 text-sm",
+                  i === at && "bg-muted",
+                )}
+              >
+                <span className="w-12 shrink-0 text-muted-foreground text-xs">{entry.kind}</span>
+                <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+                {entry.hint === "" ? null : (
+                  <span className="shrink-0 text-muted-foreground text-xs">{entry.hint}</span>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -13,11 +13,10 @@ import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
 import { titleOf } from "../lib/commit.ts";
 import { isMac } from "../lib/definition.ts";
-import { flash } from "../lib/jump.ts";
 import { continueAt } from "../lib/outline.ts";
 import { navigate } from "../lib/route.ts";
 import type { PlacedConcern, ProjectedCommit } from "../lib/wire.ts";
-import { scrollToCommit, usePage } from "../page.tsx";
+import { goToThread, landOn, scrollToCommit, usePage } from "../page.tsx";
 import { useReview } from "../store.tsx";
 import { WriteButton } from "./Gate.tsx";
 import { useMarks } from "./Index.tsx";
@@ -26,25 +25,10 @@ import { SeverityChip } from "./Severity.tsx";
 /** The Submit shortcut as this platform writes it. */
 export const SUBMIT_KEYS = isMac(navigator.platform) ? "⌘⇧↵" : "Ctrl+Shift+Enter";
 
-/** Centres a card, flashes it and gives it focus, so the next Tab starts there. */
-function land(card: HTMLElement): void {
-  card.scrollIntoView({ block: "center" });
-  if (!card.hasAttribute("tabindex")) card.tabIndex = -1;
-  card.focus({ preventScroll: true });
-  flash(card);
-}
-
-/** A thread's card when it is on the page, else the commit it belongs to. */
-function goToThread(id: string, commit: number | null): void {
-  const card = document.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(id)}"]`);
-  if (card !== null) land(card);
-  else if (commit !== null) scrollToCommit(commit);
-}
-
 /** The first unresolved thread on the page. */
 function firstOpenThread(): void {
   const card = document.querySelector<HTMLElement>("article[data-open-thread]");
-  if (card !== null) land(card);
+  if (card !== null) landOn(card);
 }
 
 type Undecided = { readonly concern: PlacedConcern; readonly commit: ProjectedCommit };
