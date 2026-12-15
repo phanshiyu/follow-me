@@ -48,8 +48,11 @@ test("a flag reaches the agent when saved, and Submit review only finishes the r
   });
 
   await page.getByRole("button", { name: "Submit review" }).click();
-  await expect.element(page.getByText(/already reached the agent/)).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Submit review" }).click();
+  await expect.element(page.getByText(/already has every flag and question/)).toBeVisible();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Submit and hand off/ })
+    .click();
   await expect.poll(() => location.pathname.endsWith("/report")).toBe(true);
   expect(server.calls.some((c) => c.method === "POST" && c.path === "/api/submit")).toBe(true);
   history.replaceState(null, "", "/");

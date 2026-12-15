@@ -53,6 +53,7 @@ export function ConcernCard({
     <Card
       label="Agent concern"
       open={!kept}
+      threadId={concern.id}
       className={cn(kept ? "border-amber-500/40" : "border-dashed border-amber-500/60", className)}
     >
       <div className="mb-1 flex items-center gap-2 text-muted-foreground text-xs">

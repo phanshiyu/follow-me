@@ -28,7 +28,7 @@ import { Notices, UnreadMenu } from "./Notices.tsx";
 import { PageMenu } from "./PageMenu.tsx";
 import { RefsProvider, WalkthroughBar } from "./Refs.tsx";
 import { StackPicker } from "./StackPicker.tsx";
-import { SubmitDialog } from "./SubmitDialog.tsx";
+import { SUBMIT_KEYS, SubmitDialog } from "./SubmitDialog.tsx";
 
 /** Keys typed into a field, or with a modifier, belong to the field or the browser. */
 export function isTyping(event: KeyboardEvent): boolean {
@@ -245,7 +245,11 @@ function SubmitButton({ onOpen }: { onOpen: () => void }) {
       </Button>
     );
   return (
-    <WriteButton size="sm" tip="Finish and hand the review to your agent (⌘⇧↵)" onClick={onOpen}>
+    <WriteButton
+      size="sm"
+      tip={`Finish and hand the review to your agent (${SUBMIT_KEYS})`}
+      onClick={onOpen}
+    >
       Submit<span className="max-sm:sr-only"> review</span>
     </WriteButton>
   );
