@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
@@ -165,6 +166,38 @@ function useKept(
     for (const row of bodyIndexes(hunk.body, concern.lines ?? [])) kept.add(row);
   }
   return kept;
+}
+
+/**
+ * Ask and Flag for the rows just picked, in a bar under the last of them where the code starts, so
+ * they never sit on the code. Pressing one keeps focus on the rows; the box takes it.
+ */
+function PickBar({ onBox }: { onBox: (kind: BoxKind) => void }) {
+  const hold = (event: MouseEvent) => event.preventDefault();
+  return (
+    <div className="flex h-7 items-center gap-1.5 bg-sky-500/5 pl-[var(--code-x)] font-sans shadow-[inset_3px_0_0] shadow-sky-500">
+      <Button
+        size="xs"
+        title="Ask about these lines (a)"
+        onMouseDown={hold}
+        onClick={() => onBox("ask")}
+      >
+        Ask
+      </Button>
+      <Button
+        size="xs"
+        variant="outline"
+        title="Flag these lines (f)"
+        onMouseDown={hold}
+        onClick={() => onBox("flag")}
+      >
+        Flag
+      </Button>
+      <span aria-hidden className="ml-1 hidden text-muted-foreground text-xs sm:inline">
+        or press <kbd className="font-mono">a</kbd> · <kbd className="font-mono">f</kbd>
+      </span>
+    </div>
+  );
 }
 
 /** What the box offers. Both kinds reach the agent as soon as they are saved. */
@@ -550,39 +583,22 @@ export function Hunk({
                 </span>
                 <span
                   data-code
-                  className="min-w-0 flex-1 whitespace-pre-wrap pr-28 [overflow-wrap:anywhere] [tab-size:4]"
+                  className="min-w-0 flex-1 whitespace-pre-wrap pr-3 [overflow-wrap:anywhere] [tab-size:4]"
                   // Wrapped code hangs under its own indent plus four, so it never reads as a new line.
                   style={{ paddingLeft: `${indent}ch`, textIndent: `-${indent}ch` }}
                 >
                   <Code line={line} spans={spans?.[row.line]} changed={changed.get(row.line)} />
                 </span>
-                {row.line === last && box === null && drag === null ? (
-                  <span className="absolute top-0 right-2 flex gap-1 font-sans">
-                    <button
-                      type="button"
-                      className="h-5 rounded bg-background px-2 text-xs shadow ring-1 ring-border hover:bg-muted"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => setBox("flag")}
-                    >
-                      Flag
-                    </button>
-                    <button
-                      type="button"
-                      className="h-5 rounded bg-primary px-2 text-primary-foreground text-xs shadow hover:bg-primary/85"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => setBox("ask")}
-                    >
-                      Ask
-                    </button>
-                  </span>
-                ) : null}
               </div>
+              {row.line === last && box === null && drag === null && pick !== null ? (
+                <PickBar onBox={setBox} />
+              ) : null}
               {under?.get(row.line)}
               {threads.get(row.line)}
               {row.line === last && box !== null && pick !== null ? (
                 <CommentBox
                   key={`${box}|${boxBody}`}
-                  className="my-2 ml-24 max-w-[760px]"
+                  className="my-2 ml-[var(--code-x)] max-w-[760px]"
                   kind={box}
                   initialBody={boxBody ?? ""}
                   label={`${box === "ask" ? "Ask about" : "Flag"} ${describeRows(hunk.body, at, pick.lines)}`}

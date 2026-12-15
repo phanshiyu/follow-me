@@ -187,3 +187,19 @@ test("the hunk header names its lines in words and keeps the @@ form in the tool
   expect(header?.textContent).toBe("Lines 1–7 · in add");
   expect(header?.getAttribute("title")).toContain("@@ -1,3 +1,7 @@");
 });
+
+test("a pick offers Ask, then Flag, as 24px buttons in a bar under its last row", async () => {
+  await renderReview(aState());
+  const start = row(/^Added 4/).element();
+  if (!(start instanceof HTMLElement)) throw new Error("a row is an element");
+  start.focus();
+  await userEvent.keyboard(" ");
+  const ask = guards().getByRole("button", { name: "Ask", exact: true });
+  await expect.element(ask).toBeVisible();
+  const bar = ask.element().parentElement;
+  const names = [...(bar?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+  expect(names).toEqual(["Ask", "Flag"]);
+  expect(ask.element().getBoundingClientRect().height).toBe(24);
+  // The bar sits under the row, not on its code.
+  expect(bar?.previousElementSibling).toBe(start);
+});
