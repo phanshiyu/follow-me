@@ -55,6 +55,8 @@ test("a reply taller than the screen counts as read once it fills half of it", a
 
   const turn = () => thread().element().querySelector('[data-turn="agent"]');
   await expect.poll(() => turn()?.getBoundingClientRect().height ?? 0).toBeGreaterThan(1800);
+  // In the margin the hunk grows to hold the reply on the next frame; read it once it has.
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   turn()?.scrollIntoView({ block: "center" });
   await expect.element(bell()).not.toBeInTheDocument();
 });

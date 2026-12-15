@@ -28,6 +28,7 @@ import { Finish } from "./Finish.tsx";
 import { Tip, WriteButton } from "./Gate.tsx";
 import { focusIndex, Index, useMarks } from "./Index.tsx";
 import { KeySheet } from "./KeySheet.tsx";
+import { MarginMode, useMarginOn } from "./Margin.tsx";
 import { Notices, UnreadMenu } from "./Notices.tsx";
 import { PageMenu } from "./PageMenu.tsx";
 import { RefsProvider, WalkthroughBar } from "./Refs.tsx";
@@ -484,6 +485,7 @@ function useAllViewedCue(): void {
 function Page() {
   const { state, reconnecting, ended } = useReview();
   const { indexOpen } = usePage();
+  const marginOn = useMarginOn();
   const definitions = useDefinitions();
   const { goTo, goToPlaces, depart, departures } = definitions;
   const going = useMemo(
@@ -563,13 +565,20 @@ function Page() {
               </Chrome>
               <div className="flex">
                 <Index />
-                <main className="min-w-0 flex-1">
-                  <div className="mx-auto max-w-[1232px] px-3 sm:px-6">
-                    <BranchSummary />
-                    <FirstRunHint />
-                    {state.commits.map((commit) => (
-                      <CommitSection key={commitKey(commit)} commit={commit} />
-                    ))}
+                <main className="min-w-0 flex-1" data-margin={marginOn ? "on" : undefined}>
+                  <div
+                    className={cn(
+                      "mx-auto px-3 sm:px-6",
+                      marginOn ? "max-w-[1320px]" : "max-w-[1232px]",
+                    )}
+                  >
+                    <MarginMode on={marginOn}>
+                      <BranchSummary />
+                      <FirstRunHint />
+                      {state.commits.map((commit) => (
+                        <CommitSection key={commitKey(commit)} commit={commit} />
+                      ))}
+                    </MarginMode>
                     <Finish onSubmit={() => setSubmitOpen(true)} />
                     <WalkthroughBar />
                   </div>

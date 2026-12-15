@@ -110,7 +110,7 @@ test("keyboard focus draws a 2px outline in the focus colour on rows and buttons
   expect(style.outlineWidth).toBe("2px");
   expect(style.outlineOffset).toBe("-2px");
   const focus = getComputedStyle(document.documentElement).getPropertyValue("--focus").trim();
-  expect(focus).toBe("oklch(0.55 0.2 260)");
+  expect(focus).toBe("oklch(0.46 0.14 258)");
 });
 
 test("line numbers use the gutter ink, which passes AA on the changed rows' tint", async () => {

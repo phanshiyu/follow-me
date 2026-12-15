@@ -7,7 +7,7 @@ import {
   CopyIcon,
   EllipsisIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { Children, type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -35,6 +35,7 @@ import { CommentBox } from "./CommentBox.tsx";
 import { CommitCoverage, FileCoverage, FileStale } from "./Coverage.tsx";
 import { Diagram } from "./Diagram.tsx";
 import { boxActions, Hunk } from "./Hunk.tsx";
+import { Manuscript, MarginNote } from "./Margin.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Offers } from "./Offers.tsx";
 import { ThreadCard } from "./Thread.tsx";
@@ -207,6 +208,17 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
     plural(files.length, "file"),
     ...(open > 0 ? [plural(open, "open thread")] : []),
   ];
+  const commitCards = [
+    ...cardsAt(answers, commit.index, null, shownUnits).map((card) => (
+      <AnswerCard key={card.id} card={card} className="ml-0" />
+    )),
+    ...(commit.concerns ?? [])
+      .filter((k) => k.unit === undefined || units.get(k.unit)?.kind !== "hunk")
+      .map((concern) => <ConcernCard key={concern.id} concern={concern} className="ml-0" />),
+    ...placements
+      .filter((p) => p.commit === commit.index && p.unit === null)
+      .map((placed) => <CarriedCard key={placed.comment.id} placement={placed} className="ml-0" />),
+  ];
   const showAll = () => {
     setEased(true);
     for (const file of files) reveal(commit.index, file.path);
@@ -301,47 +313,44 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
           )}
         >
           {/* clip, not hidden: hidden would make a scroller and unstick the file bars. */}
-          <div className="min-h-0 min-w-0 space-y-4 overflow-clip pt-4">
-            {body === "" ? null : (
-              <div className="max-w-[72ch] text-sm leading-6">
-                <Markdown text={body} title={`Diagram in commit ${n}'s message`} />
-              </div>
-            )}
-            {note === null ? null : <AgentNote>{note}</AgentNote>}
-            {commit.diagram?.trim() ? (
-              <Diagram source={commit.diagram} title={`Diagram of commit ${n}`} />
-            ) : null}
-            <Offers commit={commit} unit={null} />
-            {cardsAt(answers, commit.index, null, shownUnits).map((card) => (
-              <AnswerCard key={card.id} card={card} className="ml-0" />
-            ))}
-            {(commit.concerns ?? [])
-              .filter((k) => k.unit === undefined || units.get(k.unit)?.kind !== "hunk")
-              .map((concern) => (
-                <ConcernCard key={concern.id} concern={concern} className="ml-0" />
-              ))}
-            {placements
-              .filter((p) => p.commit === commit.index && p.unit === null)
-              .map((placed) => (
-                <CarriedCard key={placed.comment.id} placement={placed} className="ml-0" />
-              ))}
-            {said.map((comment) => (
-              <ThreadCard key={comment.id} comment={comment} className="ml-0" />
-            ))}
-            {box === null ? null : (
-              <CommentBox
-                className="max-w-[760px]"
-                kind={box.kind}
-                label={
-                  box.anchor === "message"
-                    ? "Comment on the commit message"
-                    : "Where should this commit go?"
-                }
-                onCancel={() => setBox(null)}
-                draftKey={`${box.anchor}|${commit.index}`}
-                actions={boxActions(post(box.anchor))}
-              />
-            )}
+          <Manuscript className="min-h-0 min-w-0 space-y-4 overflow-clip pt-4">
+            <div data-margin-block className="flex flex-col gap-4">
+              {body === "" ? null : (
+                <div data-margin-anchor className="max-w-[72ch] text-sm leading-6">
+                  <Markdown text={body} title={`Diagram in commit ${n}'s message`} />
+                </div>
+              )}
+              {note === null &&
+              commitCards.length === 0 &&
+              said.length === 0 &&
+              box === null ? null : (
+                <MarginNote anchor="block" className="space-y-2">
+                  {note === null ? null : <AgentNote>{note}</AgentNote>}
+                  {commitCards}
+                  {said.map((comment) => (
+                    <ThreadCard key={comment.id} comment={comment} className="ml-0" />
+                  ))}
+                  {box === null ? null : (
+                    <CommentBox
+                      className="max-w-[760px]"
+                      kind={box.kind}
+                      label={
+                        box.anchor === "message"
+                          ? "Comment on the commit message"
+                          : "Where should this commit go?"
+                      }
+                      onCancel={() => setBox(null)}
+                      draftKey={`${box.anchor}|${commit.index}`}
+                      actions={boxActions(post(box.anchor))}
+                    />
+                  )}
+                </MarginNote>
+              )}
+              {commit.diagram?.trim() ? (
+                <Diagram source={commit.diagram} title={`Diagram of commit ${n}`} />
+              ) : null}
+              <Offers commit={commit} unit={null} />
+            </div>
             {files.map((file) => {
               const fileViewed = isFileViewed(commit, file.path);
               const own = fileStats(file, commit.index, owners);
@@ -369,19 +378,11 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
                     ? null
                     : file.parts.map(({ ref, unit }) =>
                         unit.kind === "hunk" ? (
-                          <div key={ref.unit} className="space-y-2">
-                            {ref.narration?.trim() ? (
-                              <AgentNote small>{ref.narration.trim()}</AgentNote>
-                            ) : null}
-                            {ref.diagram?.trim() ? (
-                              <Diagram source={ref.diagram} title={`Diagram of ${unit.path}`} />
-                            ) : null}
-                            <Offers commit={commit} unit={unit.id} />
+                          <HunkBlock key={ref.unit} unitRef={ref} hunk={unit} commit={commit}>
                             {cardsAt(answers, commit.index, unit.id, shownUnits).map((card) => (
                               <AnswerCard key={card.id} card={card} className="ml-0" />
                             ))}
-                            <Hunk hunk={unit} commit={commit} />
-                          </div>
+                          </HunkBlock>
                         ) : (
                           <div
                             key={ref.unit}
@@ -403,10 +404,44 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
                 onSkip={() => scrollToCommit(commit.index + 1)}
               />
             )}
-          </div>
+          </Manuscript>
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * One hunk and what is said about it as a whole: the agent's narration, a diagram, answers from
+ * the last version. The narration and answers are notes beside the hunk's caption.
+ */
+function HunkBlock({
+  unitRef,
+  hunk,
+  commit,
+  children,
+}: {
+  unitRef: ProjectedCommit["refs"][number];
+  hunk: Extract<Unit, { kind: "hunk" }>;
+  commit: ProjectedCommit;
+  children: ReactNode;
+}) {
+  const narration = unitRef.narration?.trim() ?? "";
+  const cards = Children.toArray(children);
+  return (
+    <div data-margin-block className="flex flex-col gap-2">
+      {narration === "" && cards.length === 0 ? null : (
+        <MarginNote anchor="block" className="space-y-2">
+          {narration === "" ? null : <AgentNote small>{narration}</AgentNote>}
+          {cards}
+        </MarginNote>
+      )}
+      {unitRef.diagram?.trim() ? (
+        <Diagram source={unitRef.diagram} title={`Diagram of ${hunk.path}`} />
+      ) : null}
+      <Offers commit={commit} unit={hunk.id} />
+      <Hunk hunk={hunk} commit={commit} />
+    </div>
   );
 }
 

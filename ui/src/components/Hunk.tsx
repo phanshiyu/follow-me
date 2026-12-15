@@ -54,6 +54,7 @@ import { ConcernCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { type BoxAction, CommentBox } from "./CommentBox.tsx";
 import { MarkDetails } from "./Coverage.tsx";
+import { MarginNote } from "./Margin.tsx";
 import { ThreadCard } from "./Thread.tsx";
 
 /** A row's code: its syntax spans, and what changed against its paired row marked on top. */
@@ -316,6 +317,10 @@ export function Hunk({
 
   const shownSet = new Set(visible);
   const threads = new Map<number, ReactNode[]>();
+  /** The rows each row's notes are about, which light up with them. */
+  const about = new Map<number, number[]>();
+  const tell = (row: number, rows: readonly number[]) =>
+    about.set(row, [...(about.get(row) ?? []), ...rows]);
   const loose: ReactNode[] = [];
   for (const comment of state.comments) {
     const { anchor } = comment;
@@ -323,15 +328,22 @@ export function Hunk({
       continue;
     if (isOfferThread(commit, comment)) continue;
     const card = <ThreadCard key={comment.id} comment={comment} />;
-    const row = lastShown(rowsOfAnchor(anchor, hunk.body), shownSet);
+    const named = rowsOfAnchor(anchor, hunk.body);
+    const row = lastShown(named, shownSet);
     if (row === null) loose.push(card);
-    else threads.set(row, [...(threads.get(row) ?? []), card]);
+    else {
+      threads.set(row, [...(threads.get(row) ?? []), card]);
+      tell(row, named);
+    }
   }
   for (const placed of placements) {
     if (placed.commit !== commit.index || placed.unit !== hunk.id) continue;
     const card = <CarriedCard key={placed.comment.id} placement={placed} />;
     if (placed.row === null) loose.push(card);
-    else threads.set(placed.row, [...(threads.get(placed.row) ?? []), card]);
+    else {
+      threads.set(placed.row, [...(threads.get(placed.row) ?? []), card]);
+      tell(placed.row, [placed.row]);
+    }
   }
   const ownRows = rows.flatMap((r) => (r.kind === "line" && r.mine ? [r.line] : []));
   for (const concern of commit.concerns ?? []) {
@@ -339,7 +351,10 @@ export function Hunk({
     const row = concernRow(concern.lines, hunk.body, ownRows);
     const card = <ConcernCard key={concern.id} concern={concern} commit={commit.index} />;
     if (row === null) loose.push(card);
-    else threads.set(row, [...(threads.get(row) ?? []), card]);
+    else {
+      threads.set(row, [...(threads.get(row) ?? []), card]);
+      tell(row, bodyIndexes(hunk.body, concern.lines ?? []));
+    }
   }
   // Your threads' rows and the rows of a concern still on the table carry the amber bar.
   const marked = new Set([
@@ -461,6 +476,7 @@ export function Hunk({
       data-unit={hunk.id}
     >
       <div
+        data-margin-anchor
         className="flex items-center gap-1.5 rounded-t-lg border-b bg-muted/50 px-3 py-1 text-muted-foreground text-xs"
         title={`${hunkHeader(at)} · ${hunk.id}`}
       >
@@ -661,7 +677,13 @@ export function Hunk({
                 </div>
                 {barHere || boxHere || under?.has(row.line) || threads.has(row.line) ? (
                   // Cards stay in view while the code beside them scrolls sideways on a phone.
-                  <div className="max-sm:sticky max-sm:left-0 max-sm:w-[100cqw]">
+                  <MarginNote
+                    rows={[
+                      ...(about.get(row.line) ?? []),
+                      ...(pick !== null && (barHere || boxHere) ? pick.lines : []),
+                    ]}
+                    className="max-sm:sticky max-sm:left-0 max-sm:w-[100cqw]"
+                  >
                     {barHere ? <PickBar onBox={setBox} /> : null}
                     {under?.get(row.line)}
                     {threads.get(row.line)}
@@ -677,7 +699,7 @@ export function Hunk({
                         actions={boxActions(post)}
                       />
                     ) : null}
-                  </div>
+                  </MarginNote>
                 ) : null}
               </div>
             );
@@ -713,7 +735,11 @@ export function Hunk({
           Comment on {describeRows(hunk.body, at, offer.lines).replaceAll("-", "–")}
         </Button>
       )}
-      {loose.length > 0 ? <div className="border-t px-1 pb-1">{loose}</div> : null}
+      {loose.length > 0 ? (
+        <MarginNote anchor="block" className="border-t px-1 pb-1">
+          {loose}
+        </MarginNote>
+      ) : null}
       <CoverageDetails
         row={details}
         hunk={hunk}

@@ -149,7 +149,8 @@ test("a thread carried from an earlier version keeps its refs", async () => {
     }),
   );
   await goToCommit(/^2 · Guard add/);
-  await page.getByText("Look again", { exact: false }).hover();
+  // On the words, clear of the chip, which would light its own rows more strongly.
+  await page.getByText("Look again", { exact: false }).hover({ position: { x: 4, y: 4 } });
   await expect.poll(() => tint(2, HUNK, 4)).toBe("light");
 });
 
