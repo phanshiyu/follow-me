@@ -236,7 +236,10 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
         >
           <TitleText title={title} roomy={false} />
         </h2>
-        <CommitCoverage commit={commit.index} />
+        {/* On a phone the title needs the width; each file bar still shows its coverage. */}
+        <span className="contents max-sm:hidden">
+          <CommitCoverage commit={commit.index} />
+        </span>
         <Check
           className="ml-auto"
           checked={viewed}

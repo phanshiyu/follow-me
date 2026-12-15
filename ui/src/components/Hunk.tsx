@@ -355,8 +355,10 @@ export function Hunk({
     ),
   ]);
 
-  const choose = (lines: readonly number[], from: number) =>
+  const choose = (lines: readonly number[], from: number) => {
+    setOffer(null);
     setPick(lines.length === 0 ? null : { commit: commit.index, unit: hunk.id, from, lines });
+  };
 
   // A gutter drag ends wherever the mouse is let go, even outside the hunk.
   useEffect(() => {
@@ -385,7 +387,9 @@ export function Hunk({
   };
 
   // Selecting code is usually for copying it, so it offers a comment rather than picking.
-  const onCodeUp = () => {
+  const onCodeUp = (event: MouseEvent) => {
+    // A press on the gutter picks rows itself; an old selection elsewhere is not offered again.
+    if (event.target instanceof Element && event.target.closest("[data-gutter]") !== null) return;
     const root = container.current;
     const frame = card.current;
     const selection = window.getSelection();

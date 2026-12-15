@@ -69,6 +69,14 @@ test("selecting code text offers a comment on the rows it spans, and picks them 
   expect(window.getSelection()?.isCollapsed).toBe(false);
   await offer.click();
   await expect.element(row(/^Added 5/)).toHaveAttribute("aria-selected", "true");
+  await expect.element(offer).not.toBeInTheDocument();
+  // A press on the gutter picks on its own; a selection still standing is not offered again.
+  selection?.addRange(range);
+  row(/^Context 3/)
+    .element()
+    .querySelector("[data-gutter]")
+    ?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  await expect.element(page.getByRole("button", { name: /^Comment on/ })).not.toBeInTheDocument();
   await expect.element(row(/^Context 6/)).toHaveAttribute("aria-selected", "true");
   await expect.element(row(/^Context 3/)).toHaveAttribute("aria-selected", "false");
   await expect.element(guards().getByRole("button", { name: "Flag", exact: true })).toBeVisible();
