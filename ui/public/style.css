@@ -1,121 +1,247 @@
-/* The server's own pages (the session index and "this session has ended") link this file. */
+/*
+ * The server's own pages: the session index and "this review has ended". They link the review
+ * page's built stylesheet first, so the font and the colour tokens (--background, --card, --border,
+ * --ref-violet, ...) are the page's own. The --fm-* values stand in when the page is not built.
+ */
 :root {
   color-scheme: light dark;
-  --bg: #ffffff;
-  --panel: #f6f7f9;
-  --border: #d8dce2;
-  --text: #1c2026;
-  --muted: #5f6774;
-  --accent: #2459d6;
-  --chip: #eef3ff;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fm-bg: #ffffff;
+  --fm-card: #ffffff;
+  --fm-text: #1c2026;
+  --fm-muted: #5f6774;
+  --fm-border: #e3e5e8;
+  --fm-chip: #f4f4f5;
+  --fm-primary: #1c2026;
+  --fm-on-primary: #fafafa;
+  --fm-violet: #7c3aed;
+  --fm-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #14171c;
-    --panel: #1c2027;
-    --border: #2f353f;
-    --text: #e4e7ec;
-    --muted: #8d96a5;
-    --accent: #6c9bff;
-    --chip: #1b2538;
+    --fm-bg: #0f1012;
+    --fm-card: #1a1b1e;
+    --fm-text: #f5f5f6;
+    --fm-muted: #a8acb3;
+    --fm-border: #2a2c30;
+    --fm-chip: #26282c;
+    --fm-primary: #ebebec;
+    --fm-on-primary: #1a1b1e;
+    --fm-violet: #a78bfa;
   }
 }
 
-body.index {
+body.fm-server {
   margin: 0;
   min-height: 100vh;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--background, var(--fm-bg));
+  color: var(--foreground, var(--fm-text));
   font:
-    14px / 1.5 system-ui,
+    14px / 1.5 var(--font-sans, system-ui),
+    system-ui,
     sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-.muted {
-  color: var(--muted);
-}
-
-.topbar {
+.fm-top {
+  position: sticky;
+  top: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border, var(--fm-border));
+  background: var(--background, var(--fm-bg));
 }
 
-.index-main {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 24px;
-}
-
-.index-main h1 {
-  font-size: 20px;
-  margin: 8px 0 16px;
-}
-
-.session-index {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.session-index li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 16px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--border);
-}
-
-.session-index li:first-child {
-  border-top: none;
-}
-
-.session-index .session {
-  color: var(--text);
+.fm-mark {
+  color: inherit;
   font-weight: 600;
   text-decoration: none;
 }
 
-.session-index .branch {
-  color: var(--accent);
+.fm-main {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 32px 16px 48px;
 }
 
-.session-index .session:hover .branch {
-  text-decoration: underline;
+.fm-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
-.session-index .path {
-  grid-column: 1 / -1;
-  font: 12px var(--font-mono);
+.fm-sub {
+  margin: 4px 0 0;
+  color: var(--muted-foreground, var(--fm-muted));
+  font-size: 13px;
 }
 
-.mode {
-  justify-self: end;
-  padding: 0 8px;
+.fm-list {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The whole row is the link, so the target is the row. */
+.fm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--border, var(--fm-border));
   border-radius: 10px;
-  font-size: 12px;
-  background: var(--chip);
+  background: var(--card, var(--fm-card));
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 120ms ease-out,
+    box-shadow 120ms ease-out;
 }
 
-.empty {
-  margin-top: 15vh;
+.fm-row:hover {
+  border-color: color-mix(in oklch, var(--foreground, var(--fm-text)) 22%, transparent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.06);
+}
+
+.fm-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-repo {
+  font-weight: 600;
+}
+
+.fm-branch {
+  font: 13px var(--font-mono, var(--fm-mono));
+}
+
+.fm-chip {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--muted, var(--fm-chip));
+  color: var(--muted-foreground, var(--fm-muted));
+  font-size: 12px;
+  vertical-align: 1px;
+}
+
+.fm-when {
+  color: var(--muted-foreground, var(--fm-muted));
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.fm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  grid-column: 1 / -1;
+  color: var(--muted-foreground, var(--fm-muted));
+  font-size: 12.5px;
+}
+
+.fm-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ref-ink, var(--fm-violet));
+  font-weight: 500;
+}
+
+.fm-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ref-violet, var(--fm-violet));
+}
+
+.fm-path {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--muted-foreground, var(--fm-muted));
+  font: 12px var(--font-mono, var(--fm-mono));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One message in the middle of the page: no sessions, or a review that ended. */
+.fm-card {
+  max-width: 420px;
+  margin: 14vh auto 0;
+  padding: 32px 28px;
+  border: 1px solid var(--border, var(--fm-border));
+  border-radius: 14px;
+  background: var(--card, var(--fm-card));
   text-align: center;
 }
 
-.empty a {
-  color: var(--accent);
+.fm-card h1 {
+  margin: 14px 0 6px;
+  font-size: 18px;
+  font-weight: 600;
 }
 
-.empty code {
-  font-family: var(--font-mono);
-  background: var(--panel);
-  padding: 1px 6px;
-  border-radius: 4px;
+.fm-card p {
+  margin: 0 0 20px;
+  color: var(--muted-foreground, var(--fm-muted));
+}
+
+.fm-icon {
+  display: inline-grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--muted, var(--fm-chip));
+  color: var(--muted-foreground, var(--fm-muted));
+}
+
+.fm-button {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--primary, var(--fm-primary));
+  color: var(--primary-foreground, var(--fm-on-primary));
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.fm-button:hover {
+  opacity: 0.88;
+}
+
+.fm-row:focus-visible,
+.fm-button:focus-visible,
+.fm-mark:focus-visible {
+  outline: 2px solid var(--focus, var(--ring, var(--fm-violet)));
+  outline-offset: 2px;
+}
+
+/* A phone: the name wraps rather than hide the branch, and the time goes under it. */
+@media (max-width: 560px) {
+  .fm-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fm-name {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-row {
+    transition: none;
+  }
 }

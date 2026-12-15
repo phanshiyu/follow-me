@@ -351,7 +351,10 @@ async function startWithUi(t: TestContext, uiDir: URL): Promise<Running> {
 test("the built page is served under /s/<id>/ and /report, its assets at the root", async (t) => {
   const ui = await tempDir(t);
   await mkdir(join(ui, "assets"));
-  await writeFile(join(ui, "index.html"), "<title>follow-me review</title>");
+  await writeFile(
+    join(ui, "index.html"),
+    '<title>follow-me review</title><link rel="stylesheet" crossorigin href="/assets/index-Cd34.css">',
+  );
   await writeFile(join(ui, "assets", "index-Ab12.js"), "export {};");
   await writeFile(join(ui, "assets", "geist-latin-wght-normal-Bg.woff2"), "font");
   await writeFile(join(ui, "style.css"), "body {}");
@@ -376,7 +379,17 @@ test("the built page is served under /s/<id>/ and /report, its assets at the roo
   for (const bad of ["/nope.js", "/assets/nope.js", "/assets/%2e%2e%2fstyle.css", "/index.html"]) {
     assert.equal((await fetch(new URL(bad, run.url))).status, 404, bad);
   }
-  assert.equal((await fetch(new URL("/s/000000000000/", run.url))).status, 404);
+  const gone = await fetch(new URL("/s/000000000000/", run.url));
+  assert.equal(gone.status, 404);
+  const ended = await gone.text();
+  assert.match(ended, /<h1>This review has ended<\/h1>/);
+  assert.match(ended, /<a class="fm-button" href="\/">All sessions<\/a>/);
+  // The server's pages share the built page's stylesheet, so its font and tokens.
+  assert.match(ended, /<link rel="stylesheet" href="\/assets\/index-Cd34\.css" \/>/);
+  assert.match(
+    await (await fetch(new URL("/", run.url))).text(),
+    /<link rel="stylesheet" href="\/assets\/index-Cd34\.css" \/>/,
+  );
   assert.equal((await fetch(new URL("/s/000000000000/api/state", run.url))).status, 404);
   await post(run.url, "api/end", {});
   await run.done;
@@ -387,6 +400,8 @@ test("without a build the page says how to make one", async (t) => {
   const page = await fetch(run.url);
   assert.equal(page.status, 503);
   assert.match(await page.text(), /npm run build/);
+  // The server's own pages stand on style.css alone when there is no page stylesheet to share.
+  assert.doesNotMatch(await (await fetch(new URL("/", run.url))).text(), /\/assets\/.*\.css/);
   assert.equal((await fetch(new URL("/assets/index-Ab12.js", run.url))).status, 404);
   await post(run.url, "api/end", {});
   await run.done;
@@ -434,14 +449,26 @@ test("one server hosts two sessions, lists them, and saves each review in its ow
       openedAt: second.summary.openedAt,
     },
   ]);
+  // The first session resolves its thread and an agent listens to it, so it was active last.
+  const firstId = (await jsonOf(await fetch(new URL("api/state", urlOf(first))))).comments[0].id;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await post(urlOf(first), "api/resolved", { comment: firstId, resolved: true });
+  const listening = eventsOf(urlOf(first), 2, 400);
+  await new Promise((resolve) => setTimeout(resolve, 50));
   const index = await (await fetch(host.url)).text();
+  await listening;
+  const rows = [...index.matchAll(/<a class="fm-row" href="([^"]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(rows, [`/s/${sessionIdOf(one)}/`, `/s/${sessionIdOf(two)}/`]);
   assert.ok(
     index.includes(
-      `<a class="session" href="/s/${sessionIdOf(two)}/"><span class="repo">${basename(two)}</span> <span class="branch">feature</span></a>`,
+      `<span class="fm-repo">${basename(two)}</span> <span class="fm-branch">feature</span> <span class="fm-chip">plan v3</span>`,
     ),
   );
-  assert.ok(index.includes('<span class="mode split">plan review v3</span>'));
-  assert.ok(index.includes('<span class="muted">2 comments · opened just now</span>'));
+  assert.ok(
+    index.includes('<span class="fm-meta">2 open threads · 2 comments · opened just now</span>'),
+  );
+  assert.match(index, /0 open threads · 1 comment · opened just now<span class="fm-agent">/);
+  assert.match(index, /<span class="fm-when">active just now<\/span>/);
 
   await Promise.all([post(urlOf(first), "api/end", {}), post(urlOf(second), "api/end", {})]);
   const [a, b] = await Promise.all([first.done, second.done]);

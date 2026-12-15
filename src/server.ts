@@ -315,51 +315,118 @@ function tildePath(path: string): string {
   return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
-type IndexRow = { readonly summary: HostedSummary; readonly openedAt: number };
+type IndexRow = {
+  readonly summary: HostedSummary;
+  readonly openedAt: number;
+  /** When anything last happened in the session: a comment, a reply, a decision, a swap. */
+  readonly activeAt: number;
+  /** Threads of the review not resolved. */
+  readonly open: number;
+  /** Whether an agent is listening to it now. */
+  readonly listening: boolean;
+};
 
-function indexPage(rows: readonly IndexRow[], now: number): string {
-  const items = rows.map(({ summary: s, openedAt }) => {
-    const mode =
-      s.mode === "walk"
-        ? '<span class="mode walk">code review</span>'
-        : `<span class="mode split">plan review v${s.version}</span>`;
-    const count = `${s.comments} comment${s.comments === 1 ? "" : "s"}`;
-    const repo = escapeHtml(basename(s.repo));
-    return `      <li>
-        <a class="session" href="${s.url}"><span class="repo">${repo}</span> <span class="branch">${escapeHtml(s.branch)}</span></a>
-        ${mode}
-        <span class="muted">${count} · opened ${ago(now - openedAt)}</span>
-        <span class="path muted">${escapeHtml(tildePath(s.repo))}</span>
-      </li>`;
-  });
-  const body =
-    items.length === 0
-      ? `    <section class="empty">
-      <h1>No sessions yet</h1>
-      <p>Ask your coding agent to review a branch with follow-me. Each review opens here.</p>
-      <p><a href="https://github.com/phanshiyu/follow-me#readme">How follow-me works</a></p>
-    </section>`
-      : `    <h1>Sessions</h1>
-    <ul class="session-index">
-${items.join("\n")}
-    </ul>`;
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** The review page's own stylesheet, so the server's pages share its fonts and colour tokens. */
+async function pageStyles(uiDir: URL): Promise<string> {
+  const html = (await readUi(uiDir, "index.html"))?.toString() ?? "";
+  const href = /<link rel="stylesheet"[^>]*href="(\/assets\/[\w.-]+\.css)"/.exec(html)?.[1];
+  return href === undefined ? "" : `\n    <link rel="stylesheet" href="${href}" />`;
+}
+
+/**
+ * The frame of the server's own pages: the page's stylesheet when built, then style.css, and the
+ * page's dark class set before the first paint from the reader's colour scheme.
+ */
+function serverPage(title: string, styles: string, main: string): string {
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>follow-me sessions</title>
+    <title>${escapeHtml(title)}</title>${styles}
     <link rel="stylesheet" href="/style.css" />
+    <script>document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches)</script>
   </head>
-  <body class="index">
-    <header class="topbar"><strong>follow-me</strong></header>
-    <main class="index-main">
-${body}
+  <body class="fm-server">
+    <header class="fm-top"><a class="fm-mark" href="/">follow-me</a></header>
+    <main class="fm-main">
+${main}
     </main>
   </body>
 </html>
 `;
+}
+
+/** A centred card: an icon, a title, one sentence and one way on. */
+function messageCard(icon: string, title: string, sentence: string, action: string): string {
+  return `      <section class="fm-card">
+        <span class="fm-icon" aria-hidden="true">${icon}</span>
+        <h1>${title}</h1>
+        <p>${sentence}</p>
+        ${action}
+      </section>`;
+}
+
+const ICON_INBOX =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>';
+const ICON_ENDED =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
+
+/** The page a link to a session that is not hosted gets. */
+async function endedPage(uiDir: URL): Promise<string> {
+  return serverPage(
+    "This review has ended · follow-me",
+    await pageStyles(uiDir),
+    messageCard(
+      ICON_ENDED,
+      "This review has ended",
+      "It was handed back to your agent, or the link is from a session that no longer runs.",
+      '<a class="fm-button" href="/">All sessions</a>',
+    ),
+  );
+}
+
+/** Every hosted session, the most recently active first; each whole row opens its review. */
+async function indexPage(rows: readonly IndexRow[], now: number, uiDir: URL): Promise<string> {
+  const sorted = [...rows].sort((a, b) => b.activeAt - a.activeAt);
+  const items = sorted.map(({ summary: s, openedAt, activeAt, open, listening }) => {
+    const mode = s.mode === "walk" ? "code review" : `plan v${s.version}`;
+    const meta = [
+      plural(open, "open thread"),
+      plural(s.comments, "comment"),
+      `opened ${ago(now - openedAt)}`,
+    ].join(" · ");
+    const agent = listening
+      ? '<span class="fm-agent"><span class="fm-dot" aria-hidden="true"></span>Agent listening</span>'
+      : "";
+    return `        <li>
+          <a class="fm-row" href="${s.url}">
+            <span class="fm-name"><span class="fm-repo">${escapeHtml(basename(s.repo))}</span> <span class="fm-branch">${escapeHtml(s.branch)}</span> <span class="fm-chip">${mode}</span></span>
+            <span class="fm-when">active ${ago(now - activeAt)}</span>
+            <span class="fm-meta">${meta}${agent}</span>
+            <span class="fm-path">${escapeHtml(tildePath(s.repo))}</span>
+          </a>
+        </li>`;
+  });
+  const main =
+    items.length === 0
+      ? messageCard(
+          ICON_INBOX,
+          "No sessions yet",
+          "Ask your coding agent to review a branch with follow-me. Each review opens here.",
+          '<a class="fm-button" href="https://github.com/phanshiyu/follow-me#readme">How follow-me works</a>',
+        )
+      : `      <h1 class="fm-title">Review sessions</h1>
+      <p class="fm-sub">${plural(items.length, "session")} on this computer, the most recently active first.</p>
+      <ul class="fm-list">
+${items.join("\n")}
+      </ul>`;
+  return serverPage("follow-me sessions", await pageStyles(uiDir), main);
 }
 
 async function readUi(dir: URL, name: string): Promise<Buffer | null> {
@@ -585,8 +652,10 @@ function hostSession(
   const events: ServerEvent[] = [];
   const waiters = new Set<() => void>();
   const listeners = new Set<() => void>();
+  let activeAt = openedAt;
   const emit = (body: EventBody): void => {
     events.push({ ...body, seq: events.length + 1 });
+    activeAt = Date.now();
     for (const wake of [...waiters]) wake();
     for (const listener of [...listeners]) listener();
   };
@@ -809,6 +878,15 @@ function hostSession(
       agent: presence,
     }),
     agent: (): AgentPresence => presence,
+    /** What the session index shows beside the summary. */
+    activity: () => {
+      const said = [...view.comments.values(), ...(view.earlier ?? []).map((c) => c.comment)];
+      return {
+        activeAt,
+        open: said.filter((c) => !view.resolved.has(c.id)).length,
+        listening: presence.listening,
+      };
+    },
     /** Calls `watcher` with the presence now and on every change, until the returned stop. */
     watchAgent: (watcher: (presence: AgentPresence) => void): (() => void) => {
       watchers.add(watcher);
@@ -1293,8 +1371,9 @@ export function startServer(opts: HostOptions): Promise<Host> {
       const rows = [...registry.values()].map((h) => ({
         summary: h.summary(),
         openedAt: h.openedAt,
+        ...h.activity(),
       }));
-      return sendHtml(res, 200, indexPage(rows, Date.now()));
+      return sendHtml(res, 200, await indexPage(rows, Date.now(), uiDir));
     }
     if (method === "GET" && path === "/api/health") {
       return sendJson(res, 200, { app: HEALTH_APP, pid: process.pid });
@@ -1318,11 +1397,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
     }
     if (method === "GET" && (rest === "/" || rest === "/report")) {
       if (!isSessionId(rawId) || !registry.has(rawId)) {
-        return sendHtml(
-          res,
-          404,
-          '<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="color-scheme" content="light dark" /><title>follow-me</title><link rel="stylesheet" href="/style.css" /></head><body class="index"><header class="topbar"><strong>follow-me</strong></header><main class="index-main"><section class="empty"><h1>This session has ended</h1><p>It finished, or it never existed. <a href="/">All sessions</a></p></section></main></body></html>\n',
-        );
+        return sendHtml(res, 404, await endedPage(uiDir));
       }
       const page = await readUi(uiDir, "index.html");
       return page === null ? sendHtml(res, 503, NOT_BUILT) : sendHtml(res, 200, page.toString());
