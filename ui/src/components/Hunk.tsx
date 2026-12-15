@@ -1,10 +1,12 @@
-import { PlusIcon } from "lucide-react";
+import { ChevronsUpDownIcon, PlusIcon } from "lucide-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type RefObject,
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -17,9 +19,20 @@ import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { describeMark, missingTestDraft } from "../lib/coverage.ts";
 import { intraline, markChanged, pairChanges, type Range, type Span } from "../lib/highlight.ts";
 import { isOfferThread } from "../lib/offers.ts";
-import { describeRows, type LineNumber, ownersOf, type Row, rowsOf, scopeOf } from "../lib/rows.ts";
+import { placeRef } from "../lib/refs.ts";
+import {
+  describeRows,
+  foldContext,
+  type LineNumber,
+  opening,
+  ownersOf,
+  type Row,
+  rowsOf,
+  scopeOf,
+} from "../lib/rows.ts";
 import {
   anchorFor,
+  bodyIndexes,
   concernRow,
   lastShown,
   pickRow,
@@ -29,6 +42,7 @@ import {
   snapshotRows,
   stepRow,
 } from "../lib/selection.ts";
+import { around, onUnfold } from "../lib/unfold.ts";
 import { useSpans } from "../lib/useSpans.ts";
 import type { HunkLine, ProjectedCommit, TextHunk } from "../lib/wire.ts";
 import { scrollToCommit, useCoverage, usePage } from "../page.tsx";
@@ -100,6 +114,51 @@ function rowOf(node: Node | null, within: HTMLElement): number | null {
   return row && within.contains(row) ? Number(row.dataset["row"]) : null;
 }
 
+/**
+ * The rows a commit never folds away in a hunk: under a thread, a concern, a carried thread or a
+ * card, written by a ref in the agent's words, or picked.
+ */
+function useKept(
+  hunk: TextHunk,
+  commit: ProjectedCommit,
+  under: ReadonlyMap<number, ReactNode> | undefined,
+  pick: { readonly lines: readonly number[] } | null,
+): ReadonlySet<number> {
+  const { state } = useReview();
+  const { units, owners, numbers } = useDerived();
+  const placements = usePlacements();
+  const refRows = useMemo(() => {
+    const rows = new Set<number>();
+    const refs = state.comments.flatMap((c) => [
+      ...(c.refs ?? []),
+      ...(c.replies ?? []).flatMap((r) => r.refs ?? []),
+    ]);
+    for (const ref of refs) {
+      const placed = placeRef(ref, state.anchor.tip, state.commits, units, owners, numbers);
+      if (placed.kind !== "on") continue;
+      for (const t of placed.targets)
+        if (t.unit === hunk.id && t.commit === commit.index) rows.add(t.row);
+    }
+    return rows;
+  }, [state.comments, state.anchor.tip, state.commits, units, owners, numbers, hunk.id, commit]);
+  const kept = new Set<number>([...refRows, ...(pick?.lines ?? []), ...(under?.keys() ?? [])]);
+  for (const comment of state.comments) {
+    const { anchor } = comment;
+    if (anchor.kind !== "hunk" || anchor.unit !== hunk.id || anchor.commit !== commit.index)
+      continue;
+    for (const row of rowsOfAnchor(anchor, hunk.body)) kept.add(row);
+  }
+  for (const placed of placements) {
+    if (placed.commit === commit.index && placed.unit === hunk.id && placed.row !== null)
+      kept.add(placed.row);
+  }
+  for (const concern of commit.concerns ?? []) {
+    if (concern.unit !== hunk.id) continue;
+    for (const row of bodyIndexes(hunk.body, concern.lines ?? [])) kept.add(row);
+  }
+  return kept;
+}
+
 /** What the box offers. Both kinds reach the agent as soon as they are saved. */
 export function boxActions(post: (draft: Draft) => Promise<boolean>) {
   return (kind: BoxKind): BoxAction[] => [
@@ -142,11 +201,23 @@ export function Hunk({
     () => intralineMarks(hunk.body, rowsOf(hunk.body, ownersOf(hunk, owners), commit.index)),
     [hunk, owners, commit.index],
   );
-  const visible = rows.flatMap((r) => (r.kind === "line" ? [r.line] : []));
+  const pick = pagePick?.unit === hunk.id && pagePick.commit === commit.index ? pagePick : null;
+  const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
+  const openRows = useCallback(
+    (lines: readonly number[]) => setOpened((before) => new Set([...before, ...lines])),
+    [],
+  );
+  // A jump to a definition or a ref opens the rows it lands on.
+  useLayoutEffect(
+    () => onUnfold(commit.index, hunk.id, (row) => openRows(around(row))),
+    [commit.index, hunk.id, openRows],
+  );
+  const keep = useKept(hunk, commit, under, pick);
+  const shownRows = foldContext(rows, keep, opened);
+  const visible = shownRows.flatMap((r) => (r.kind === "line" ? [r.line] : []));
   const at: readonly LineNumber[] = numbers.get(hunk.id) ?? [];
   const first = rows.find((r) => r.kind === "line" && r.mine);
   const scope = first?.kind === "line" ? scopeOf(hunk.body, first.line) : null;
-  const pick = pagePick?.unit === hunk.id && pagePick.commit === commit.index ? pagePick : null;
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -296,7 +367,28 @@ export function Hunk({
         data-path={hunk.path}
         onMouseUp={onCodeUp}
       >
-        {rows.map((row) => {
+        {shownRows.map((row) => {
+          if (row.kind === "gap") {
+            const count = row.lines.length;
+            const opens = opening(row).length;
+            const label = `${count} unchanged line${count === 1 ? "" : "s"}`;
+            return (
+              <button
+                key={`gap-${row.lines[0]}`}
+                type="button"
+                data-gap={row.edge ?? "middle"}
+                aria-label={opens < count ? `Show ${opens} of ${label}` : `Show ${label}`}
+                className="flex w-full items-center gap-2 bg-muted/40 py-0.5 pl-3 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+                onClick={() => openRows(opening(row))}
+              >
+                <ChevronsUpDownIcon aria-hidden className="size-3.5" />
+                <span>{label}</span>
+                {opens < count ? (
+                  <span className="text-muted-foreground/80">· show {opens}</span>
+                ) : null}
+              </button>
+            );
+          }
           if (row.kind === "fold") {
             return (
               <button

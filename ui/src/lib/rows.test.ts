@@ -3,9 +3,13 @@ import { aCommit, aHunk, aState } from "../test/factories.ts";
 import {
   commitStats,
   describeRows,
+  foldContext,
+  type Gap,
   lineNumbers,
+  opening,
   ownership,
   ownersOf,
+  type Row,
   rowsOf,
   scopeOf,
 } from "./rows.ts";
@@ -100,4 +104,43 @@ test("commitStats counts only the commit's own lines", () => {
     added: 2,
     removed: 0,
   });
+});
+
+/** Rows 0..n-1 of one commit: its own rows at `mine`, the rest context. */
+const lines = (n: number, mine: readonly number[]): Row[] =>
+  Array.from({ length: n }, (_, line) => ({ kind: "line", line, mine: mine.includes(line) }));
+const shape = (rows: readonly (Row | Gap)[]) =>
+  rows.map((r) => (r.kind === "gap" ? `gap:${r.lines.length}:${r.edge}` : `${r.kind}`)).join(" ");
+
+test("foldContext folds long unchanged runs away from the change, keeping three rows around it", () => {
+  const rows = lines(30, [15]);
+  const folded = foldContext(rows, new Set(), new Set());
+  expect(shape(folded)).toBe(["gap:12:top", ...Array(7).fill("line"), "gap:11:bottom"].join(" "));
+  const shown = folded.flatMap((r) => (r.kind === "line" ? [r.line] : []));
+  expect(shown).toEqual([12, 13, 14, 15, 16, 17, 18]);
+});
+
+test("foldContext keeps short runs, kept rows and opened rows", () => {
+  expect(shape(foldContext(lines(10, [0, 9]), new Set(), new Set()))).toBe(
+    Array(10).fill("line").join(" "),
+  );
+  const kept = foldContext(lines(40, [0]), new Set([20]), new Set([30]));
+  expect(shape(kept)).toBe(
+    [
+      ...Array(4).fill("line"),
+      "gap:13:null",
+      ...Array(7).fill("line"),
+      "gap:6:null",
+      "line",
+      "gap:9:bottom",
+    ].join(" "),
+  );
+});
+
+test("an edge gap opens ten rows nearest the change; a middle gap opens whole", () => {
+  const top: Gap = { kind: "gap", lines: Array.from({ length: 30 }, (_, i) => i), edge: "top" };
+  expect(opening(top)).toEqual(Array.from({ length: 10 }, (_, i) => 20 + i));
+  expect(opening({ ...top, edge: "bottom" })).toEqual(Array.from({ length: 10 }, (_, i) => i));
+  expect(opening({ ...top, edge: null })).toHaveLength(30);
+  expect(opening({ ...top, lines: top.lines.slice(0, 15) })).toHaveLength(15);
 });

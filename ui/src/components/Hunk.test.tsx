@@ -142,3 +142,31 @@ test("a replaced row marks only the words that changed, on both sides", async ()
   await expect.poll(() => marks(added, "dw-add")).toBe("application/json");
   expect(marks(removed, "dw-del")).toBe("text/plain");
 });
+
+/** One commit that changes line 26 of a 40-line hunk, so most of it is unchanged context. */
+function aLongContext() {
+  const body = Array.from({ length: 40 }, (_, i) =>
+    i === 25
+      ? { op: "+" as const, text: "  limit();\n", change: 0 }
+      : { op: " " as const, text: `  line${i + 1}();\n` },
+  );
+  const hunk = aHunk({ body, changeCount: 1 });
+  return aState({
+    commits: [aCommit(0, { refs: [{ unit: hunk.id, select: { kind: "lines", changes: [0] } }] })],
+    units: [hunk],
+  });
+}
+
+test("long unchanged context folds into gaps that open in place", async () => {
+  await renderReview(aLongContext());
+  const rows = page.getByRole("listbox", { name: "Rows of src/lib.js" });
+  await expect.element(rows.getByRole("option", { name: /^Added 26/ })).toBeVisible();
+  await expect.element(rows.getByRole("option", { name: /^Context 23:/ })).toBeVisible();
+  await expect.element(rows.getByRole("option", { name: /^Context 22:/ })).not.toBeInTheDocument();
+  // The top gap holds 22 rows and opens the ten nearest the change first.
+  await rows.getByRole("button", { name: "Show 10 of 22 unchanged lines" }).click();
+  await expect.element(rows.getByRole("option", { name: /^Context 13:/ })).toBeVisible();
+  await expect.element(rows.getByRole("option", { name: /^Context 12:/ })).not.toBeInTheDocument();
+  await rows.getByRole("button", { name: "Show 12 unchanged lines" }).click();
+  await expect.element(rows.getByRole("option", { name: /^Context 1:/ })).toBeVisible();
+});

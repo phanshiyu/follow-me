@@ -25,6 +25,7 @@ import {
 } from "../lib/definition.ts";
 import { backLabel, type History, popDeparture, pushDeparture } from "../lib/history.ts";
 import { flash } from "../lib/jump.ts";
+import { unfold } from "../lib/unfold.ts";
 import { useCodeSpans } from "../lib/useSpans.ts";
 import type { Candidate } from "../lib/wire.ts";
 import { scrollToSpot, spotOfViewport, usePage } from "../page.tsx";
@@ -213,6 +214,9 @@ export function useDefinitions(): Going & { back: ReactNode; layer: ReactNode } 
       const spot = spotOfViewport();
       setHistory((before) => pushDeparture(before, { spot, from }));
       flushSync(() => reveal(commit, units.get(unit)?.path ?? candidate.path));
+      // A row the commit folds away as unchanged context opens to be landed on.
+      const at = candidate.row;
+      if (at !== null) flushSync(() => unfold(commit, unit, at));
       const section = document.getElementById(`commit-${commit + 1}`);
       const hunk = section?.querySelector(`[data-unit="${CSS.escape(unit)}"]`);
       const row =
