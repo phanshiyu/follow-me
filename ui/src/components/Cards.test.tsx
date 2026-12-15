@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { aState } from "../test/factories.ts";
 import { renderReview } from "../test/render.tsx";
 
@@ -39,4 +39,22 @@ test("a concern sits under its line; Keep with a new severity records both, Dism
 
   await card.getByRole("button", { name: "Dismiss" }).click();
   await expect.element(page.getByRole("article", { name: "Dismissed concern" })).toBeVisible();
+});
+
+test("a concern marks its lines with the amber bar, names them, and tints them while hovered", async () => {
+  await renderReview(withConcern());
+  const card = page.getByRole("article", { name: "Agent concern" });
+  await expect.element(card.getByText("· line 4")).toBeVisible();
+  const line = page
+    .getByRole("listbox", { name: "Rows of src/lib.js" })
+    .nth(1)
+    .getByRole("option", { name: /^Added 4/ });
+  expect(line.element().className).toContain("shadow-amber-500/70");
+  // The pointer may rest where the card appeared; start from outside it.
+  await userEvent.unhover(card);
+  await expect.poll(() => line.element().hasAttribute("data-concern-tint")).toBe(false);
+  await userEvent.hover(card);
+  await expect.poll(() => line.element().hasAttribute("data-concern-tint")).toBe(true);
+  await userEvent.unhover(card);
+  await expect.poll(() => line.element().hasAttribute("data-concern-tint")).toBe(false);
 });

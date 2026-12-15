@@ -803,6 +803,17 @@
   }
 }
 
+/*
+ * === stream A: E19 === the rows a concern names, while its card is hovered or focused: an amber
+ * wash laid over the row's own tint rather than replacing it.
+ */
+[data-concern-tint] {
+  background-image: linear-gradient(
+    color-mix(in oklch, var(--color-amber-500) 12%, transparent),
+    color-mix(in oklch, var(--color-amber-500) 12%, transparent)
+  );
+}
+
 /* === stream A: E31 === a faint ↪ beside every wrapped line of a row, never beside its first. */
 .wrap-mark::after {
   content: "";

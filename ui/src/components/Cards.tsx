@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -9,9 +9,12 @@ import {
 import { cn } from "@/lib/utils";
 import { type AnswerCard as Answer, askAgain } from "../lib/answers.ts";
 import { api } from "../lib/api.ts";
+import { describeRows } from "../lib/rows.ts";
+import { bodyIndexes } from "../lib/selection.ts";
+import { tintRows } from "../lib/tint.ts";
 import type { PlacedConcern, Severity } from "../lib/wire.ts";
 import { scrollToCommit } from "../page.tsx";
-import { useReview } from "../store.tsx";
+import { useDerived, useReview } from "../store.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { SEVERITIES, SeverityChip } from "./Severity.tsx";
@@ -25,11 +28,16 @@ function firstLine(text: string): string {
 export function ConcernCard({
   concern,
   className,
+  commit,
 }: {
   concern: PlacedConcern;
   className?: string;
+  /** The commit whose hunk shows the concern's lines; they are tinted while the card has focus. */
+  commit?: number;
 }) {
   const { state, run } = useReview();
+  const lines = useConcernLines(concern);
+  const hover = useTint(commit, concern.unit, lines?.rows ?? null);
   const decision = state.concerns.find((d) => d.concern === concern.id);
   const [picked, setPicked] = useState<Severity | null>(null);
   const severity = decision?.severity ?? picked ?? concern.severity;
@@ -55,6 +63,7 @@ export function ConcernCard({
       open={!kept}
       className={cn(kept ? "border-amber-500/40" : "border-dashed border-amber-500/60", className)}
     >
+      <span ref={hover} hidden />
       <div className="mb-1 flex items-center gap-2 text-muted-foreground text-xs">
         <span className="font-medium text-foreground">Agent flagged</span>
         <DropdownMenu>
@@ -73,6 +82,7 @@ export function ConcernCard({
           </DropdownMenuContent>
         </DropdownMenu>
         <span>{concern.kind}</span>
+        {lines === null ? null : <span className="tabular-nums">· {lines.label}</span>}
         {kept ? (
           <span className="ml-auto text-amber-700 dark:text-amber-300">Kept · in your review</span>
         ) : null}
@@ -90,6 +100,57 @@ export function ConcernCard({
       </div>
     </Card>
   );
+}
+
+/**
+ * Tints a concern's rows while its card is hovered or holds focus. Hovering only paints the
+ * code, so it is listened for here rather than written as handlers on a static element.
+ */
+function useTint(commit: number | undefined, unit: string | undefined, rows: number[] | null) {
+  const key = rows?.join(",") ?? "";
+  return useCallback(
+    (marker: HTMLElement | null) => {
+      // The marker sits inside the card; the card is what is hovered and focused.
+      const element = marker?.closest("article");
+      if (!element || commit === undefined || unit === undefined || key === "") return;
+      const lines = key.split(",").map(Number);
+      let undo: (() => void) | null = null;
+      const on = () => {
+        undo ??= tintRows(commit, unit, lines);
+      };
+      const off = (event: Event) => {
+        const next = event instanceof FocusEvent ? event.relatedTarget : null;
+        if (next instanceof Node && element.contains(next)) return;
+        undo?.();
+        undo = null;
+      };
+      element.addEventListener("pointerenter", on);
+      element.addEventListener("pointerleave", off);
+      element.addEventListener("focusin", on);
+      element.addEventListener("focusout", off);
+      return () => {
+        undo?.();
+        element.removeEventListener("pointerenter", on);
+        element.removeEventListener("pointerleave", off);
+        element.removeEventListener("focusin", on);
+        element.removeEventListener("focusout", off);
+      };
+    },
+    [commit, unit, key],
+  );
+}
+
+/** The body rows a concern names in its hunk and how they read: "lines 39–40". */
+function useConcernLines(
+  concern: PlacedConcern,
+): { readonly rows: number[]; readonly label: string } | null {
+  const { units, numbers } = useDerived();
+  const unit = concern.unit === undefined ? undefined : units.get(concern.unit);
+  if (unit?.kind !== "hunk" || concern.lines === undefined || concern.lines.length === 0)
+    return null;
+  const rows = bodyIndexes(unit.body, concern.lines);
+  const label = describeRows(unit.body, numbers.get(unit.id) ?? [], rows).replaceAll("-", "–");
+  return label === "" ? null : { rows, label };
 }
 
 function statusOf(card: Answer): string {

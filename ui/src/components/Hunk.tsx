@@ -298,17 +298,23 @@ export function Hunk({
   for (const concern of commit.concerns ?? []) {
     if (concern.unit !== hunk.id) continue;
     const row = concernRow(concern.lines, hunk.body, ownRows);
-    const card = <ConcernCard key={concern.id} concern={concern} />;
+    const card = <ConcernCard key={concern.id} concern={concern} commit={commit.index} />;
     if (row === null) loose.push(card);
     else threads.set(row, [...(threads.get(row) ?? []), card]);
   }
-  const marked = new Set(
-    state.comments.flatMap((c) =>
+  // Your threads' rows and the rows of a concern still on the table carry the amber bar.
+  const marked = new Set([
+    ...state.comments.flatMap((c) =>
       c.anchor.kind === "hunk" && c.anchor.unit === hunk.id && c.anchor.commit === commit.index
         ? rowsOfAnchor(c.anchor, hunk.body)
         : [],
     ),
-  );
+    ...(commit.concerns ?? []).flatMap((k) =>
+      k.unit === hunk.id && state.concerns.find((d) => d.concern === k.id)?.decision !== "dismissed"
+        ? bodyIndexes(hunk.body, k.lines ?? [])
+        : [],
+    ),
+  ]);
 
   const choose = (lines: readonly number[], from: number) =>
     setPick(lines.length === 0 ? null : { commit: commit.index, unit: hunk.id, from, lines });
