@@ -111,6 +111,11 @@ function folded(count: number): string {
   return `${count} line${count === 1 ? "" : "s"} arrive${count === 1 ? "s" : ""} in commit`;
 }
 
+/** A hunk longer than this many rows renders FIRST_ROWS, then MORE_ROWS per press. */
+const LONG_HUNK = 150;
+const FIRST_ROWS = 80;
+const MORE_ROWS = 240;
+
 /** Leading space in characters, tabs as four, for a wrapped row's hanging indent. */
 function indentOf(text: string): number {
   const lead = /^[ \t]*/.exec(text)?.[0] ?? "";
@@ -244,17 +249,27 @@ export function Hunk({
   );
   const pick = pagePick?.unit === hunk.id && pagePick.commit === commit.index ? pagePick : null;
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
+  const [limit, setLimit] = useState(FIRST_ROWS);
   const openRows = useCallback(
     (lines: readonly number[]) => setOpened((before) => new Set([...before, ...lines])),
     [],
   );
   // A jump to a definition or a ref opens the rows it lands on.
   useLayoutEffect(
-    () => onUnfold(commit.index, hunk.id, (row) => openRows(around(row))),
+    () =>
+      onUnfold(commit.index, hunk.id, (row) => {
+        openRows(around(row));
+        setLimit(Number.POSITIVE_INFINITY);
+      }),
     [commit.index, hunk.id, openRows],
   );
   const keep = useKept(hunk, commit, under, pick);
-  const shownRows = foldContext(rows, keep, opened);
+  const allRows = foldContext(rows, keep, opened);
+  // A long hunk renders its first rows and the rest on request, never hiding a row that matters.
+  const lastKept = allRows.findLastIndex((r) => r.kind === "line" && keep.has(r.line));
+  const cap = allRows.length > LONG_HUNK ? Math.max(limit, lastKept + 4) : allRows.length;
+  const shownRows = allRows.slice(0, cap);
+  const unshown = allRows.length - shownRows.length;
   const visible = shownRows.flatMap((r) => (r.kind === "line" ? [r.line] : []));
   const at: readonly LineNumber[] = numbers.get(hunk.id) ?? [];
   const first = rows.find((r) => r.kind === "line" && r.mine);
@@ -662,6 +677,18 @@ export function Hunk({
               </div>
             );
           })}
+          {unshown > 0 ? (
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 border-t bg-muted/40 py-1.5 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+              onClick={() => setLimit(cap + MORE_ROWS)}
+            >
+              <span className="flex w-[calc(var(--code-x)-20px)] shrink-0 justify-end">
+                <ChevronsUpDownIcon aria-hidden className="size-3.5" />
+              </span>
+              Show {Math.min(MORE_ROWS, unshown)} more of {unshown} lines
+            </button>
+          ) : null}
         </div>
       </div>
       {offer === null ? null : (

@@ -241,3 +241,26 @@ test("an added line the tests never ran washes its gutter; a covered one does no
   expect(wash(/^Added 5/)).toContain("gradient");
   expect(wash(/^Context 6/)).toBe("none");
 });
+
+test("a long hunk renders its first 80 rows and the rest on request", async () => {
+  const body = Array.from({ length: 400 }, (_, i) => ({
+    op: "+" as const,
+    text: `const line${i + 1} = ${i};\n`,
+    change: i,
+  }));
+  const hunk = aHunk({ body, changeCount: 400 });
+  const changes = body.map((_, i) => i);
+  await renderReview(
+    aState({
+      commits: [aCommit(0, { refs: [{ unit: hunk.id, select: { kind: "lines", changes } }] })],
+      units: [hunk],
+    }),
+  );
+  const rows = page.getByRole("listbox", { name: "Rows of src/lib.js" });
+  await expect.element(rows.getByRole("option", { name: /^Added 80:/ })).toBeVisible();
+  expect(rows.element().querySelectorAll("[role=option]")).toHaveLength(80);
+  await rows.getByRole("button", { name: "Show 240 more of 320 lines" }).click();
+  expect(rows.element().querySelectorAll("[role=option]")).toHaveLength(320);
+  await rows.getByRole("button", { name: "Show 80 more of 80 lines" }).click();
+  expect(rows.element().querySelectorAll("[role=option]")).toHaveLength(400);
+});
