@@ -1,6 +1,14 @@
 import Prism from "prismjs";
 import { expect, test } from "vitest";
-import { highlightBody, languageFor, spansByLine, toneOf } from "./highlight.ts";
+import {
+  highlightBody,
+  intraline,
+  languageFor,
+  markChanged,
+  pairChanges,
+  spansByLine,
+  toneOf,
+} from "./highlight.ts";
 import { prismFor } from "./prism.ts";
 
 const PATHS: Record<string, string | null> = {
@@ -98,4 +106,60 @@ test("highlightBody colours context from the new side and removals from the old"
 
 test("highlightBody gives up when the tokens do not add up to the text", () => {
   expect(highlightBody([{ op: "+", text: "abc\n" }], () => ["xyz"])).toBeNull();
+});
+
+test("intraline marks only the words a replacement changes", () => {
+  const before = '  res.writeHead(404, { "content-type": "text/plain" });';
+  const after = '  res.writeHead(404, { "content-type": "application/json" });';
+  const marks = intraline(before, after);
+  const pick = (text: string, ranges: readonly (readonly [number, number])[] = []) =>
+    ranges.map(([s, e]) => text.slice(s, e));
+  expect(pick(before, marks?.before)).toEqual(["text/plain"]);
+  expect(pick(after, marks?.after)).toEqual(["application/json"]);
+});
+
+test("intraline joins changed words that only space keeps apart, and marks an insertion", () => {
+  const before = "res.end(JSON.stringify({ ok: true }));";
+  const after = "res.end(JSON.stringify({ ok: true, uptime: process.uptime() }));";
+  const marks = intraline(before, after);
+  expect(marks?.before).toEqual([]);
+  expect(marks?.after.map(([s, e]) => after.slice(s, e))).toEqual([", uptime: process.uptime()"]);
+});
+
+test("intraline leaves rewrites and equal rows unmarked", () => {
+  expect(intraline("return a + b;", "return a + b;")).toBeNull();
+  expect(intraline("const users = load();", 'throw new Error("nope");')).toBeNull();
+});
+
+test("pairChanges pairs removals with the additions that follow them, in order", () => {
+  const rows = [
+    { index: 0, op: " " as const },
+    { index: 1, op: "-" as const },
+    { index: 2, op: "-" as const },
+    { index: 3, op: "+" as const },
+    { index: 4, op: " " as const },
+    { index: 5, op: "+" as const },
+    { index: 6, op: "-" as const },
+    { index: 7, op: "+" as const },
+    { index: 8, op: "+" as const },
+  ];
+  expect(pairChanges(rows)).toEqual([
+    [1, 3],
+    [6, 7],
+  ]);
+});
+
+test("markChanged cuts spans at the ranges and keeps their tones", () => {
+  const spans = [
+    { text: "const ", tone: "keyword" },
+    { text: "limit", tone: null },
+    { text: " = 10;", tone: null },
+  ];
+  expect(markChanged(spans, [[4, 8]])).toEqual([
+    { text: "cons", tone: "keyword" },
+    { text: "t ", tone: "keyword", changed: true },
+    { text: "li", tone: null, changed: true },
+    { text: "mit", tone: null },
+    { text: " = 10;", tone: null },
+  ]);
 });

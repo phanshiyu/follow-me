@@ -833,6 +833,22 @@
   color: var(--tok-tag);
 }
 
+/* === stream A: E02 === the words a replacement changed, on top of the row's own tint. */
+.dw-add,
+.dw-del {
+  border-radius: 2px;
+  background-color: color-mix(in oklch, var(--diff-add) 30%, transparent);
+}
+.dw-del {
+  background-color: color-mix(in oklch, var(--diff-del) 28%, transparent);
+}
+.dark .dw-add {
+  background-color: color-mix(in oklch, var(--diff-add) 38%, transparent);
+}
+.dark .dw-del {
+  background-color: color-mix(in oklch, var(--diff-del) 38%, transparent);
+}
+
 /* The agent's markdown, kept close to the page's own text. */
 .prose-fm {
   line-height: 1.5rem;

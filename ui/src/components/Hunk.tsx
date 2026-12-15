@@ -5,6 +5,7 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -14,9 +15,9 @@ import { api } from "../lib/api.ts";
 import { hunkHeader } from "../lib/commit.ts";
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { describeMark, missingTestDraft } from "../lib/coverage.ts";
-import type { Span } from "../lib/highlight.ts";
+import { intraline, markChanged, pairChanges, type Range, type Span } from "../lib/highlight.ts";
 import { isOfferThread } from "../lib/offers.ts";
-import { describeRows, type LineNumber, ownersOf, rowsOf, scopeOf } from "../lib/rows.ts";
+import { describeRows, type LineNumber, ownersOf, type Row, rowsOf, scopeOf } from "../lib/rows.ts";
 import {
   anchorFor,
   concernRow,
@@ -38,20 +39,55 @@ import { type BoxAction, CommentBox } from "./CommentBox.tsx";
 import { MarkDetails } from "./Coverage.tsx";
 import { ThreadCard } from "./Thread.tsx";
 
-function Code({ line, spans }: { line: HunkLine; spans: Span[] | undefined }) {
-  const text = line.text.replace(/\n$/, "");
-  if (spans === undefined) return <>{text || " "}</>;
+/** A row's code: its syntax spans, and what changed against its paired row marked on top. */
+function Code({
+  line,
+  spans,
+  changed,
+}: {
+  line: HunkLine;
+  spans: Span[] | undefined;
+  changed: readonly Range[] | undefined;
+}) {
+  const text = textOf(line);
+  if (spans === undefined && changed === undefined) return <>{text || " "}</>;
+  const base = spans ?? [{ text, tone: null }];
+  const shown = changed === undefined ? base : markChanged(base, changed);
+  const mark = line.op === "+" ? "dw-add" : "dw-del";
+  const classOf = (span: Span) =>
+    cn(span.tone !== null && `tok-${span.tone}`, span.changed && mark) || undefined;
   return (
     <>
-      {spans.map((span, i) => (
+      {shown.map((span, i) => (
         // Spans have no identity beyond their position in the row.
         // biome-ignore lint/suspicious/noArrayIndexKey: see above
-        <span key={i} className={span.tone === null ? undefined : `tok-${span.tone}`}>
+        <span key={i} className={classOf(span)}>
           {span.text}
         </span>
       ))}
     </>
   );
+}
+
+const textOf = (line: HunkLine) => line.text.replace(/\n$/, "");
+
+/** Word marks for every removed row and the added row that replaces it, by body index. */
+function intralineMarks(body: readonly HunkLine[], rows: readonly Row[]): Map<number, Range[]> {
+  const order = rows.map((row) => ({
+    index: row.kind === "line" ? row.line : -1,
+    op: row.kind === "line" && row.mine ? (body[row.line]?.op ?? null) : null,
+  }));
+  const marks = new Map<number, Range[]>();
+  for (const [removed, added] of pairChanges(order)) {
+    const before = body[removed];
+    const after = body[added];
+    if (before === undefined || after === undefined) continue;
+    const found = intraline(textOf(before), textOf(after));
+    if (found === null) continue;
+    marks.set(removed, found.before);
+    marks.set(added, found.after);
+  }
+  return marks;
 }
 
 function folded(count: number, commit: number): string {
@@ -102,6 +138,10 @@ export function Hunk({
   const covered = coverage?.marks.get(hunk.id);
   const own = ownersOf(hunk, owners);
   const rows = rowsOf(hunk.body, own, commit.index);
+  const changed = useMemo(
+    () => intralineMarks(hunk.body, rowsOf(hunk.body, ownersOf(hunk, owners), commit.index)),
+    [hunk, owners, commit.index],
+  );
   const visible = rows.flatMap((r) => (r.kind === "line" ? [r.line] : []));
   const at: readonly LineNumber[] = numbers.get(hunk.id) ?? [];
   const first = rows.find((r) => r.kind === "line" && r.mine);
@@ -358,7 +398,7 @@ export function Hunk({
                   data-code
                   className="min-w-0 flex-1 whitespace-pre-wrap pr-28 [overflow-wrap:anywhere]"
                 >
-                  <Code line={line} spans={spans?.[row.line]} />
+                  <Code line={line} spans={spans?.[row.line]} changed={changed.get(row.line)} />
                 </span>
                 {row.line === last && box === null && drag === null ? (
                   <span className="absolute top-0 right-2 flex gap-1 font-sans">

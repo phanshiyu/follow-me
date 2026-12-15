@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { aState } from "../test/factories.ts";
+import { aCommit, aHunk, aState } from "../test/factories.ts";
 import { renderReview } from "../test/render.tsx";
 
 const guards = () => page.getByRole("listbox", { name: "Rows of src/lib.js" }).nth(1);
@@ -107,4 +107,38 @@ test("line numbers use the gutter ink, which passes AA on the changed rows' tint
   if (gutter === null) throw new Error("a row has a gutter");
   expect(gutter.className).toContain("text-[var(--gutter-fg)]");
   expect(gutter.className).toContain("bg-[var(--diff-add-gutter)]");
+});
+
+/** One commit that replaces a content type in place. */
+function aReplacement() {
+  const hunk = aHunk({
+    body: [
+      { op: " ", text: "function notFound(res) {\n" },
+      { op: "-", text: '  res.writeHead(404, { "content-type": "text/plain" });\n', change: 0 },
+      {
+        op: "+",
+        text: '  res.writeHead(404, { "content-type": "application/json" });\n',
+        change: 1,
+      },
+      { op: " ", text: "}\n" },
+    ],
+    changeCount: 2,
+  });
+  return aState({
+    commits: [
+      aCommit(0, { refs: [{ unit: hunk.id, select: { kind: "lines", changes: [0, 1] } }] }),
+    ],
+    units: [hunk],
+  });
+}
+
+test("a replaced row marks only the words that changed, on both sides", async () => {
+  await renderReview(aReplacement());
+  const rows = page.getByRole("listbox", { name: "Rows of src/lib.js" });
+  const removed = rows.getByRole("option", { name: /^Removed/ }).element();
+  const added = rows.getByRole("option", { name: /^Added/ }).element();
+  const marks = (row: Element, kind: string) =>
+    [...row.querySelectorAll(`.${kind}`)].map((m) => m.textContent).join("|");
+  await expect.poll(() => marks(added, "dw-add")).toBe("application/json");
+  expect(marks(removed, "dw-del")).toBe("text/plain");
 });
