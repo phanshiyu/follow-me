@@ -170,11 +170,12 @@ test("hovering a chip whose code is off screen glances at it without leaving the
 
 const bar = () => page.getByRole("toolbar", { name: "Agent's walkthrough" });
 
-test("Enter on a reply with several refs steps through them with . and , and Esc ends it", async () => {
+test("Walk through on a reply with several refs steps through them with . and , and Esc ends it", async () => {
   await renderReview(answered());
   await goToCommit(/^2 · Guard add/);
-  await expect.element(page.getByText("3 places · press Enter to step through")).toBeVisible();
-  document.querySelector<HTMLElement>('[data-refs="r_aaaaaa"]')?.focus();
+  const walk = page.getByRole("button", { name: "Walk through 3 places" });
+  await expect.element(walk).toBeVisible();
+  walk.element().focus();
   await userEvent.keyboard("{Enter}");
   await expect.element(bar()).toMatchTextContent(/1 of 3.*lib\.js:4-5.*guards a and b\./);
   await expect.poll(() => tint(2, HUNK, 3)).toBe("strong");
@@ -266,7 +267,7 @@ test("a reply with one ref is no walkthrough", async () => {
     }),
   );
   await goToCommit(/^2 · Guard add/);
-  await expect.element(page.getByText(/to step through/)).not.toBeInTheDocument();
+  await expect.element(page.getByText(/Walk through/)).not.toBeInTheDocument();
   await chip(1).click();
   await expect.element(page.getByRole("button", { name: "Back to the reply" })).toBeVisible();
   await expect.element(bar()).not.toBeInTheDocument();

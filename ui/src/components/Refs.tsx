@@ -535,25 +535,27 @@ export function RefBody({
     // biome-ignore lint/a11y/noStaticElementInteractions: hover and focus only paint the code
     <div
       data-refs={id}
-      className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--ref-violet)]"
-      tabIndex={walkable ? 0 : undefined}
-      aria-describedby={walkable ? `${id}-steps` : undefined}
+      className="rounded-sm"
       onPointerEnter={on}
       onPointerLeave={off}
       onFocus={on}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) off();
       }}
-      onKeyDown={(event) => {
-        if (!walkable || event.key !== "Enter" || event.target !== event.currentTarget) return;
-        event.preventDefault();
-        startAt(0);
-      }}
     >
       {walkable ? (
-        <p id={`${id}-steps`} className="mb-1 text-muted-foreground text-xs">
-          {placed.length} places · press <kbd>Enter</kbd> to step through
-        </p>
+        <Button
+          variant="outline"
+          size="xs"
+          className="mb-1.5 border-[var(--ref-chip-border)] bg-[var(--ref-chip)] text-[var(--ref-ink)] hover:bg-[var(--ref-strong)]"
+          aria-keyshortcuts="Enter"
+          onClick={() => startAt(0)}
+        >
+          Walk through {placed.length} places
+          <kbd aria-hidden className="font-sans opacity-70">
+            ⏎
+          </kbd>
+        </Button>
       ) : null}
       <Markdown text={text} numberOf={numberOf} chip={chip} />
     </div>
