@@ -20,6 +20,7 @@ import { isConcernId, isOfferId, isPlanVersion } from "./plan.ts";
 import { type Earlier, renderReport, reportItems } from "./prompt.ts";
 import { coverageAt, isLockToken, readCoverageIn, SessionFileError } from "./session.ts";
 import type {
+  AgentPresence,
   Candidate,
   CarriedComment,
   CarriedConcern,
@@ -122,6 +123,8 @@ export type HostOptions = {
   readonly load: Loader;
   /** Where the built page lives; tests point it at a stand-in. */
   readonly uiDir?: URL;
+  /** How long an agent counts as listening after its last poll ends; tests shorten it. */
+  readonly agentGraceMs?: number;
 };
 
 /** The requested port is taken; host.ts decides whether that is our server or a stranger. */
@@ -559,6 +562,8 @@ type EventBody = ServerEvent extends infer E ? (E extends unknown ? Omit<E, "seq
 const DEFAULT_POLL_MS = 25_000;
 const MAX_POLL_MS = 60_000;
 const STREAM_PING_MS = 15_000;
+/** How long an agent counts as listening after its last poll ends, to bridge its next poll. */
+const AGENT_GRACE_MS = 3_000;
 
 /** One hosted review: its comments, its event log, its autosave chain, and how it ends. */
 function hostSession(
@@ -567,6 +572,7 @@ function hostSession(
   loaded: Loaded,
   draft: ReviewDraft,
   load: Loader,
+  graceMs: number,
 ) {
   const openedAt = Date.now();
   let view = viewOf(registration, loaded, draft);
@@ -585,10 +591,44 @@ function hostSession(
     for (const listener of [...listeners]) listener();
   };
   for (const event of replayOf(view)) emit(event);
+
+  // Who is listening: each long poll and each agent stream holds one. Presence is not an event of
+  // the log, so an agent reading the log never sees it; only pages that ask for it hear it.
+  let agents = 0;
+  let presence: AgentPresence = { listening: false, since: new Date(openedAt).toISOString() };
+  let away: NodeJS.Timeout | undefined;
+  const watchers = new Set<(presence: AgentPresence) => void>();
+  const setListening = (listening: boolean): void => {
+    if (presence.listening === listening) return;
+    presence = { listening, since: new Date().toISOString() };
+    for (const watcher of [...watchers]) watcher(presence);
+  };
+  /** Holds the agent present until the returned release is called, once. */
+  const attend = (): (() => void) => {
+    agents += 1;
+    clearTimeout(away);
+    setListening(true);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      agents -= 1;
+      if (agents > 0) return;
+      clearTimeout(away);
+      away = setTimeout(() => {
+        if (agents === 0) setListening(false);
+      }, graceMs);
+    };
+  };
+
   const waitForEvents = (since: number, timeoutMs: number, signal: AbortSignal) =>
     new Promise<{ readonly seq: number; readonly events: readonly ServerEvent[] }>((resolve) => {
+      const leave = attend();
       const news = () => events.filter((e) => e.seq > since);
-      const answer = () => resolve({ seq: events.length, events: news() });
+      const answer = () => {
+        leave();
+        resolve({ seq: events.length, events: news() });
+      };
       if (news().length > 0 || timeoutMs === 0 || signal.aborted) return answer();
       const wake = () => {
         if (news().length === 0 && !signal.aborted) return;
@@ -766,7 +806,16 @@ function hostSession(
       seq: events.length,
       previous: previousOf(view),
       carried: carriedOf(view),
+      agent: presence,
     }),
+    agent: (): AgentPresence => presence,
+    /** Calls `watcher` with the presence now and on every change, until the returned stop. */
+    watchAgent: (watcher: (presence: AgentPresence) => void): (() => void) => {
+      watchers.add(watcher);
+      watcher(presence);
+      return () => watchers.delete(watcher);
+    },
+    attend,
     /** Events after `since`, now and as they happen, until unfollowed or the review ends. */
     latest: () => events.length,
     follow: (since: number, send: (event: ServerEvent) => void, stop: () => void) => {
@@ -1062,8 +1111,12 @@ function hostSession(
       emit({ type: "ended", review: file });
       return { review: finished, file };
     },
-    finish: (finished: Review | null) => finish(finished),
+    finish: (finished: Review | null) => {
+      clearTimeout(away);
+      finish(finished);
+    },
     abandon: () => {
+      clearTimeout(away);
       view.loaded.release();
       finish(null);
     },
@@ -1178,6 +1231,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
           loaded,
           await loadDraft(loaded.reviewsDir, loaded.state.version),
           opts.load,
+          opts.agentGraceMs ?? AGENT_GRACE_MS,
         ),
       );
     pending.set(id, loading);
@@ -1279,6 +1333,14 @@ export function startServer(opts: HostOptions): Promise<Host> {
       });
       res.write(": follow-me\n\n");
       const ping = setInterval(() => res.write(": ping\n\n"), STREAM_PING_MS);
+      // The page asks for presence frames; any other follower is an agent and counts as one. A
+      // named frame carries no id, so it never moves the reconnect cursor.
+      const page = url.searchParams.get("presence") === "1";
+      const stopPresence = page
+        ? session.watchAgent((p) => {
+            if (!res.writableEnded) res.write(`event: agent\ndata: ${JSON.stringify(p)}\n\n`);
+          })
+        : session.attend();
       const unfollow = session.follow(
         since,
         (event) => res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`),
@@ -1286,6 +1348,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
       );
       res.on("close", () => {
         clearInterval(ping);
+        stopPresence();
         unfollow();
       });
       return;

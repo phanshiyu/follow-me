@@ -628,6 +628,14 @@ export type ServerRecord = {
 };
 
 /** One row of GET /api/sessions and of the index page. */
+/**
+ * Whether an agent is listening to a hosted session right now: it holds a long poll of api/events
+ * or a stream it opened without `presence=1`, or did so within the last few seconds. `since` is the
+ * ISO time this last changed. The page reads it from api/state and from `agent` frames on its own
+ * stream, which only a stream opened with `presence=1` receives, so an agent's stream never does.
+ */
+export type AgentPresence = { readonly listening: boolean; readonly since: string };
+
 export type HostedSummary = {
   readonly id: SessionId;
   readonly url: string;

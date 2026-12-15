@@ -87,3 +87,51 @@ test("a carried thread shows what the new plan answered after its replies, with 
   const text = card.element().textContent ?? "";
   expect(text.indexOf("First thoughts.")).toBeLessThan(text.indexOf("In a follow-up branch."));
 });
+
+const waitingLine = () => thread().getByRole("status");
+
+test("an open question waits for the agent and says whether it is listening", async () => {
+  const fresh = aComment({ createdAt: new Date().toISOString() });
+  const { server } = await renderReview(aState({ comments: [fresh] }));
+  expect(server.streams.at(-1)).toContain("presence=1");
+  // A server that says nothing about the agent: plain waiting at first.
+  await expect.element(waitingLine()).toHaveTextContent("Waiting for the agent");
+
+  server.presence(true);
+  await expect.element(waitingLine()).toHaveTextContent("Waiting for the agent· it's listening");
+
+  server.presence(false);
+  await expect
+    .element(waitingLine())
+    .toHaveTextContent("Your agent picks this up the next time it runs follow-me.");
+
+  server.push({
+    type: "reply",
+    commentId: JSON.parse('"c_aaaaaa"'),
+    reply: aReply({ id: JSON.parse('"r_dddddd"') }),
+  });
+  await expect.element(waitingLine()).not.toBeInTheDocument();
+});
+
+test("without word from the server, a question unanswered for five minutes says when it is picked up", async () => {
+  await renderReview(aState({ comments: [aComment()] }));
+  await expect
+    .element(waitingLine())
+    .toHaveTextContent("No reply yet. Your agent picks this up the next time it runs follow-me.");
+});
+
+test("a flag waits for nothing until the reviewer replies to the agent", async () => {
+  const flag = aComment({ kind: undefined, replies: [aReply()] });
+  const { server } = await renderReview(
+    aState({ comments: [flag], agent: { listening: true, since: new Date().toISOString() } }),
+  );
+  const card = page.getByRole("article", { name: "Thread" });
+  expect(card.getByRole("status").elements()).toHaveLength(0);
+  server.push({
+    type: "reply",
+    commentId: JSON.parse('"c_aaaaaa"'),
+    reply: aReply({ id: JSON.parse('"r_eeeeee"'), author: "reviewer", body: "Are you sure?" }),
+  });
+  await expect.element(card.getByText("Waiting for the agent")).toBeVisible();
+  await expect.element(card.getByText("· it's listening")).toBeVisible();
+});

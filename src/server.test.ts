@@ -1414,3 +1414,68 @@ test("a reply's state map is stored with it and carried across a swap", async (t
   const old = JSON.parse(await readFile(join(run.reviews, "v3.json"), "utf8"));
   assert.deepEqual(old.comments[0].replies[0].map, map);
 });
+
+/** Reads `agent` presence frames off a page's stream until `count` arrived. */
+async function presenceFrames(res: Response, count: number) {
+  const reader = res.body?.getReader();
+  assert.ok(reader, "the stream has a body");
+  const decoder = new TextDecoder();
+  let text = "";
+  const parsed = () =>
+    text
+      .split("\n\n")
+      .filter((f) => f.startsWith("event: agent\n"))
+      .map((f) => JSON.parse(/^data: (.*)$/m.exec(f)?.[1] ?? "null"));
+  while (parsed().length < count) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value, { stream: true });
+  }
+  return { frames: parsed(), text, reader };
+}
+
+test("presence: a long poll makes the agent listening until a grace after it ends", async (t) => {
+  const dir = await tempDir(t);
+  const host = await startServer({
+    port: 0,
+    idleMs: 60_000,
+    load: fixedLoader(new Map([[dir, twoCommitState()]])),
+    agentGraceMs: 150,
+  });
+  t.after(() => host.close());
+  const { summary } = await host.register(registration(dir));
+  const url = new URL(summary.url, host.url).href;
+
+  const initial = await jsonOf(await fetch(new URL("api/state", url)));
+  assert.equal(initial.agent.listening, false);
+  assert.match(initial.agent.since, /^\d{4}-\d\d-\d\dT/);
+
+  const page = await fetch(new URL("api/events/stream?since=0&presence=1", url));
+  const polling = eventsOf(url, 0, 400);
+  const seen = await presenceFrames(page, 3);
+  await polling;
+  assert.deepEqual(
+    seen.frames.map((f: { listening: boolean }) => f.listening),
+    [false, true, false],
+  );
+  // The page's own stream is not an agent, and presence frames carry no id, so a reconnecting
+  // page resumes from the last event, not from a presence frame.
+  assert.doesNotMatch(seen.text, /^id: /m);
+  await seen.reader.cancel();
+
+  const after = await jsonOf(await fetch(new URL("api/state", url)));
+  assert.equal(after.agent.listening, false);
+});
+
+test("presence: an agent's stream counts as listening and never receives presence frames", async (t) => {
+  const run = await start(t, twoCommitState());
+  await post(run.url, "api/comments", newComment("first"));
+  const agent = await fetch(new URL("api/events/stream?since=0", run.url));
+  const seen = await frames(agent, 1);
+  assert.equal((await jsonOf(await fetch(new URL("api/state", run.url)))).agent.listening, true);
+  assert.doesNotMatch(seen.text, /event: agent/);
+  assert.deepEqual(
+    seen.events.map((e) => e.data.type),
+    ["comment"],
+  );
+});

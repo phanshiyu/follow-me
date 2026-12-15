@@ -84,6 +84,7 @@ export function CarriedCard({
           )}
         </>
       }
+      answered={response !== undefined}
       after={
         response === undefined ? null : (
           <Turn author="agent" verb={`in v${state.version} · ${responseStatus(response.status)}`}>

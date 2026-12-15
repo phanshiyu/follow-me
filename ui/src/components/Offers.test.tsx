@@ -58,7 +58,7 @@ test("accepting asks the agent in place and the card waits until the diagram lan
   server.on("POST", "/api/comments", () => ({ id: "c_offer1" }));
   await chip("UploadButton as a state machine").click();
 
-  await expect.element(offerCard().getByText("Waiting for the agent…")).toBeVisible();
+  await expect.element(offerCard().getByText("Waiting for the agent")).toBeVisible();
   await expect.element(chip("UploadButton as a state machine")).not.toBeInTheDocument();
   expect(server.calls.find((c) => c.path === "/api/comments")?.body).toEqual({
     kind: "question",
@@ -79,8 +79,8 @@ test("accepting asks the agent in place and the card waits until the diagram lan
       }),
     ),
   });
-  await expect.element(offerCard().getByText("You asked")).toBeVisible();
-  await expect.element(offerCard().getByText("Waiting for the agent…")).toBeVisible();
+  await expect.element(offerCard().getByText("asked", { exact: true })).toBeVisible();
+  await expect.element(offerCard().getByText("Waiting for the agent")).toBeVisible();
   expect(page.getByRole("article", { name: "Question thread" }).elements()).toHaveLength(0);
 
   server.push({
@@ -89,7 +89,7 @@ test("accepting asks the agent in place and the card waits until the diagram lan
     reply: aReply({ body: "Here it is.", diagram: "stateDiagram-v2\n  Idle --> Uploading" }),
   });
   await expect.element(offerCard().getByText("Here it is.")).toBeVisible();
-  await expect.element(offerCard().getByText("Waiting for the agent…")).not.toBeInTheDocument();
+  await expect.element(offerCard().getByText("Waiting for the agent")).not.toBeInTheDocument();
   await expect
     .element(offerCard().getByRole("button", { name: "Enlarge The agent's diagram" }))
     .toBeVisible();
@@ -160,6 +160,8 @@ test("an offer the reviewer already answered or dismissed never shows as a chip"
   await renderReview(
     withOffers({ comments: [accepted], dismissedOffers: [JSON.parse(`"${ON_HUNK}"`)] }),
   );
-  await expect.element(offerCard().getByText("Waiting for the agent…")).toBeVisible();
+  await expect
+    .element(offerCard().getByText(/Your agent picks this up the next time/))
+    .toBeVisible();
   expect(page.getByRole("button", { name: /^Agent can draw/ }).elements()).toHaveLength(0);
 });

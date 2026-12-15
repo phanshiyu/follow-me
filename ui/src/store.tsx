@@ -17,7 +17,7 @@ import { type Coverage, type PageCoverage, pageCoverage } from "./lib/coverage.t
 import { applyEvent } from "./lib/live.ts";
 import { type LineNumber, lineNumbers, ownership } from "./lib/rows.ts";
 import { type Notice, noticeOf, unreadOf } from "./lib/unread.ts";
-import type { ServerEvent, State, Unit, UnitId } from "./lib/wire.ts";
+import type { AgentPresence, ServerEvent, State, Unit, UnitId } from "./lib/wire.ts";
 
 type Store = {
   readonly state: State;
@@ -38,6 +38,8 @@ type Store = {
   markSeen(keys: readonly string[]): void;
   /** The last test run handed over, null until one arrives. */
   readonly coverage: Coverage | null;
+  /** Whether an agent is listening, or null when the server does not say. */
+  readonly agent: AgentPresence | null;
 };
 
 const ReviewContext = createContext<Store | null>(null);
@@ -49,6 +51,21 @@ export function useReview(): Store {
 }
 
 const RECONNECT_MS = 2000;
+
+/** A presence frame off the stream, or null when it is not one this page understands. */
+export function presenceOf(data: string): AgentPresence | null {
+  try {
+    const raw: unknown = JSON.parse(data);
+    if (typeof raw !== "object" || raw === null) return null;
+    const listening = "listening" in raw ? raw.listening : undefined;
+    const since = "since" in raw ? raw.since : undefined;
+    return typeof listening === "boolean" && typeof since === "string"
+      ? { listening, since }
+      : null;
+  } catch {
+    return null;
+  }
+}
 const HEADER_PX = 44;
 
 /** The commit at the top of the viewport by title, and how far below the header its section starts. */
@@ -84,6 +101,7 @@ export function ReviewProvider({ initial, children }: { initial: State; children
   const [arrived, setArrived] = useState<string | null>(null);
   const [events, setEvents] = useState<readonly ServerEvent[]>([]);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
+  const [agent, setAgent] = useState<AgentPresence | null>(initial.agent ?? null);
   const seq = useRef(initial.seq);
   seq.current = state.seq;
   const latest = useRef(state);
@@ -103,6 +121,7 @@ export function ReviewProvider({ initial, children }: { initial: State; children
   const refresh = useCallback(async () => {
     const fresh = await api.state();
     setState(fresh);
+    setAgent(fresh.agent ?? null);
   }, []);
 
   useEffect(() => {
@@ -111,7 +130,15 @@ export function ReviewProvider({ initial, children }: { initial: State; children
     let retry: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     const connect = () => {
-      source = new EventSource(`${sessionPrefix}/api/events/stream?since=${seq.current}`);
+      // presence=1 asks for `agent` frames, which also tells the server this follower is a page.
+      source = new EventSource(
+        `${sessionPrefix}/api/events/stream?since=${seq.current}&presence=1`,
+      );
+      source.addEventListener("agent", (message) => {
+        if (!(message instanceof MessageEvent) || typeof message.data !== "string") return;
+        const presence = presenceOf(message.data);
+        if (presence !== null) setAgent(presence);
+      });
       source.onmessage = (message: MessageEvent<string>) => {
         const event: ServerEvent = JSON.parse(message.data);
         setState((current) => applyEvent(current, event));
@@ -196,8 +223,23 @@ export function ReviewProvider({ initial, children }: { initial: State; children
       unread,
       markSeen,
       coverage,
+      // A server that is down or done has no one listening; the page says it does not know.
+      agent: ended || reconnecting ? null : agent,
     }),
-    [state, ended, error, reconnecting, run, refresh, arrived, events, unread, markSeen, coverage],
+    [
+      state,
+      ended,
+      error,
+      reconnecting,
+      run,
+      refresh,
+      arrived,
+      events,
+      unread,
+      markSeen,
+      coverage,
+      agent,
+    ],
   );
   return <ReviewContext value={store}>{children}</ReviewContext>;
 }
@@ -207,6 +249,14 @@ export type Derived = {
   readonly owners: ReadonlyMap<UnitId, ReadonlyMap<number, number>>;
   readonly numbers: ReadonlyMap<UnitId, readonly LineNumber[]>;
 };
+
+/**
+ * Whether an agent is listening to this review right now, or null when the server does not say
+ * (an older server) or the review ended. The header pill and the waiting line read it.
+ */
+export function useAgent(): AgentPresence | null {
+  return useReview().agent;
+}
 
 /** Lookups that change only with the plan, not with every comment. */
 export function useDerived(): Derived {

@@ -5,15 +5,15 @@ import { api } from "../lib/api.ts";
 import { acceptance, chipText, offersAt, waiting } from "../lib/offers.ts";
 import type { Offer, OfferId, ProjectedCommit, UnitId } from "../lib/wire.ts";
 import { useDerived, useReview } from "../store.tsx";
-import { Card, Text, ThreadCard } from "./Thread.tsx";
+import { Card, Text, ThreadCard, TurnHead, WaitingLine } from "./Thread.tsx";
 
-/** Where the agent's diagram will land, at the width it will take. */
-function Waiting() {
+/** Where the agent's diagram will land, at the width it will take; the card says it is waiting. */
+function Placeholder() {
   return (
-    <div role="status" className="mt-2">
-      <p className="mb-2 text-muted-foreground text-xs">Waiting for the agent…</p>
-      <div aria-hidden className="h-40 animate-pulse rounded-lg border bg-muted/60" />
-    </div>
+    <div
+      aria-hidden
+      className="mt-2 h-40 rounded-lg border bg-muted/60 motion-safe:animate-pulse"
+    />
   );
 }
 
@@ -79,16 +79,17 @@ export function Offers({ commit, unit }: { commit: ProjectedCommit; unit: UnitId
           comment={p.comment}
           label={label}
           className="ml-0 max-w-none"
-          extra={waiting(p.comment) ? <Waiting /> : null}
+          extra={waiting(p.comment) ? <Placeholder /> : null}
         />
       );
     }
     if (accepting.has(p.offer.id)) {
       return (
         <Card key={p.offer.id} label={label} className="ml-0 max-w-none">
-          <div className="mb-1 font-medium text-xs">You asked</div>
+          <TurnHead author="reviewer" verb="asked" />
           <Text>{p.offer.label}</Text>
-          <Waiting />
+          <Placeholder />
+          <WaitingLine since={null} />
         </Card>
       );
     }

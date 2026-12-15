@@ -386,6 +386,11 @@ files stay the durable record written as it goes (`reviews/vN.draft.json`) and a
   `comment-deleted`, `reply`, `concern`, `resolved`, `version`, `coverage`, `submitted`, `ended`. `since` beyond the log is a 409,
   because a restarted server restarts the count. `api/state` carries the current `seq`, so a page
   that reads state and then polls from it misses nothing.
+- **Agent presence.** Each long poll of `api/events` and each stream opened without `presence=1`
+  counts as a listening agent, and stays counted for 3 s after it ends so the next poll bridges the
+  gap. `api/state.agent` is `{ listening, since }`. Presence is not an event of the log, so an agent
+  reading the log never sees it: only a stream opened with `presence=1`, the page's, gets it, as
+  `event: agent` frames without an id, once on connect and on every change.
 - **No held flags.** Every comment reaches the agent the moment the page posts it: `watch`, the bare
   entry, the prompt and the report all see it. Older pages send `pending: true`; the parser drops it.
   `POST api/submit` changes no comment and emits one `submitted` event, which tells the listening agent

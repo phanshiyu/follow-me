@@ -1,4 +1,4 @@
-import { BotIcon, UserIcon } from "lucide-react";
+import { BotIcon, MoonIcon, UserIcon } from "lucide-react";
 import { type ReactNode, type Ref, useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -9,7 +9,7 @@ import { ago, exactTime, timeOf } from "../lib/time.ts";
 import { useNow } from "../lib/useNow.ts";
 import type { CodeRef, WireComment } from "../lib/wire.ts";
 import { usePage } from "../page.tsx";
-import { useReview } from "../store.tsx";
+import { useAgent, useReview } from "../store.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { Diagram } from "./Diagram.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -180,6 +180,57 @@ export function Turn({
   );
 }
 
+const QUIET_MS = 5 * 60_000;
+
+/**
+ * What the reviewer waits on after their turn. With a listening agent the answer is coming; with
+ * none, it comes the next time the agent runs follow-me. A server that does not say gets five
+ * minutes of plain waiting first.
+ */
+export function WaitingLine({ since }: { since: string | null }) {
+  const agent = useAgent();
+  const now = useNow();
+  const sent = since === null ? null : timeOf(since);
+  const quiet = sent !== null && now - sent > QUIET_MS;
+  const away = agent === null ? quiet : !agent.listening;
+  return (
+    <p
+      role="status"
+      data-waiting={away ? "away" : "listening"}
+      className="mt-3 flex items-center gap-1.5 text-muted-foreground text-xs"
+    >
+      {away ? (
+        <>
+          <MoonIcon aria-hidden className="size-3.5 shrink-0" />
+          <span>
+            {agent === null ? "No reply yet. " : ""}Your agent picks this up the next time it runs
+            follow-me.
+          </span>
+        </>
+      ) : (
+        <>
+          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-[var(--ref-violet)]" />
+          <span className="shimmer font-medium">Waiting for the agent</span>
+          {agent?.listening ? <span>· it's listening</span> : null}
+        </>
+      )}
+    </p>
+  );
+}
+
+/** When the reviewer spoke last and the agent owes an answer, the time they spoke; else null. */
+export function waitingSince(comment: WireComment): string | null {
+  const replies = comment.replies ?? [];
+  const last = replies.at(-1);
+  if (last !== undefined) return last.author === "reviewer" ? last.createdAt : null;
+  return comment.author !== "agent" && comment.kind === "question" ? comment.createdAt : null;
+}
+
+function WaitingFor({ comment }: { comment: WireComment }) {
+  const since = waitingSince(comment);
+  return since === null ? null : <WaitingLine since={since} />;
+}
+
 /** The words of a turn; a reply that only carries a diagram has none. */
 function Body({
   author,
@@ -226,6 +277,7 @@ export function ThreadCard({
   chip,
   extra,
   after,
+  answered = false,
   label,
 }: {
   comment: WireComment;
@@ -238,6 +290,8 @@ export function ThreadCard({
   extra?: ReactNode;
   /** Shown after the replies, such as what a later plan version answered. */
   after?: ReactNode;
+  /** The agent already answered outside the replies, as a later plan version does. */
+  answered?: boolean;
 }) {
   const { run } = useReview();
   const { resolved, setLocallyResolved } = usePage();
@@ -321,6 +375,7 @@ export function ThreadCard({
         </Turn>
       ))}
       {after}
+      {answered || replying ? null : <WaitingFor comment={comment} />}
       {replying ? (
         <CommentBox
           className="mt-3 shadow-none"
