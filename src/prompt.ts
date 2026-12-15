@@ -761,13 +761,14 @@ function renderReplies(c: Comment): string[] {
   });
 }
 
-function itemHeading(item: Item, level: number): string {
+function itemHeading(item: Item, level: number, resolved: ReadonlySet<string>): string {
   const { where, kept } = item;
   const parts = [where.label, item.severity ?? "unrated"];
   if (kept !== null) parts.push(kept.concern.kind);
   parts.push(
     kept === null ? "raised by the reviewer" : "raised by the agent, kept by the reviewer",
   );
+  if (item.comments.some((c) => resolved.has(c.id))) parts.push("resolved by the reviewer");
   return `${"#".repeat(level)} ${parts.join(" · ")}`;
 }
 
@@ -776,6 +777,7 @@ function renderItems(
   units: ReadonlyMap<UnitId, Unit>,
   level: number,
   tallies: ReadonlyMap<string, Tally>,
+  resolved: ReadonlySet<string>,
 ) {
   const out: string[] = [];
   const sorted = sortItems(items, units);
@@ -784,7 +786,7 @@ function renderItems(
     if (members.length === 0) return;
     out.push(`${"#".repeat(level)} ${title}`, "", ...lead);
     for (const item of members) {
-      out.push(itemHeading(item, level + 1), "", ...quoteBlock(item.where.quote));
+      out.push(itemHeading(item, level + 1, resolved), "", ...quoteBlock(item.where.quote));
       if (item.where.quote.length > 0) out.push("");
       out.push(...voices(item), "");
     }
@@ -823,6 +825,7 @@ function renderQuestions(
   ctx: Context,
   questions: readonly Comment[],
   responses: readonly CommentResponse[],
+  resolved: ReadonlySet<string>,
 ): string[] {
   const items = sortItems(
     questions.map((c) => ({ where: whereComment(ctx, c), comment: c })),
@@ -843,20 +846,27 @@ function renderQuestions(
           : `, explained in commit ${at.commit}${at.unit === undefined ? "" : ` (${at.unit})`}`;
       out.push(`Answer (${answer.status}${explained}): ${answer.note}`);
     } else if ((comment.replies ?? []).length === 0) out.push("Not answered yet.");
+    if (resolved.has(comment.id)) out.push("Resolved by the reviewer.");
     out.push("");
   }
   return out;
 }
 
 /** Threads the agent opened, with what the reviewer said back. */
-function renderThreads(ctx: Context, threads: readonly Comment[]): string[] {
+function renderThreads(
+  ctx: Context,
+  threads: readonly Comment[],
+  resolved: ReadonlySet<string>,
+): string[] {
   const out = ["## Threads you started", ""];
   for (const c of threads) {
     const where = whereComment(ctx, c);
     const place = where.path === null ? where.label : `${where.path} · ${where.label}`;
     out.push(`### ${c.id} · ${place}`, "", ...quoteBlock(where.quote));
     if (where.quote.length > 0) out.push("");
-    out.push(`Agent: ${c.body}`, ...renderReplies(c), "");
+    out.push(`Agent: ${c.body}`, ...renderReplies(c));
+    if (resolved.has(c.id)) out.push("Resolved by the reviewer.");
+    out.push("");
   }
   return out;
 }
@@ -1267,6 +1277,7 @@ function renderIncluded(review: Review, ctx: Context, opts: ReportOptions): stri
   const { commits, units } = ctx;
   const walk = review.mode === "walk";
   const fromReviewer = review.comments.filter((c) => c.author !== "agent");
+  const resolved = new Set<string>(review.resolved ?? []);
   // A thread the agent started matters to it only once the reviewer has answered.
   const started = review.comments.filter(
     (c) => c.author === "agent" && (c.replies ?? []).some((r) => r.author === "reviewer"),
@@ -1288,7 +1299,7 @@ function renderIncluded(review: Review, ctx: Context, opts: ReportOptions): stri
     );
     if (items.length === 0 && questions.length === 0)
       out.push("The reviewer raised no issues.", "");
-    out.push(...renderItems(items, units, 2, tallies));
+    out.push(...renderItems(items, units, 2, tallies, resolved));
   } else {
     out.push(`# Review of plan v${review.planVersion}`, "");
     if (
@@ -1305,12 +1316,12 @@ function renderIncluded(review: Review, ctx: Context, opts: ReportOptions): stri
       out.push(
         `## Code issues (${summarizeIssues(items)})`,
         "",
-        ...renderItems(items, units, 3, tallies),
+        ...renderItems(items, units, 3, tallies, resolved),
       );
     }
   }
-  if (questions.length > 0) out.push(...renderQuestions(ctx, questions, opts.responses));
-  if (started.length > 0) out.push(...renderThreads(ctx, started));
+  if (questions.length > 0) out.push(...renderQuestions(ctx, questions, opts.responses, resolved));
+  if (started.length > 0) out.push(...renderThreads(ctx, started, resolved));
   if (walk && items.length > 0) {
     out.push(
       "This branch is someone else's, so leave its code alone. When the user asks, post this review to the merge request as porting.md beside the skill says.",

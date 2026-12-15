@@ -1500,7 +1500,7 @@ test("presence: a long poll makes the agent listening until a grace after it end
 test("presence: an agent's stream counts as listening and never receives presence frames", async (t) => {
   const run = await start(t, twoCommitState());
   await post(run.url, "api/comments", newComment("first"));
-  const agent = await fetch(new URL("api/events/stream?since=0", run.url));
+  const agent = await fetch(new URL("api/events/stream?since=0&agent=1", run.url));
   const seen = await frames(agent, 1);
   assert.equal((await jsonOf(await fetch(new URL("api/state", run.url)))).agent.listening, true);
   assert.doesNotMatch(seen.text, /event: agent/);
@@ -1508,6 +1508,22 @@ test("presence: an agent's stream counts as listening and never receives presenc
     seen.events.map((e) => e.data.type),
     ["comment"],
   );
+});
+
+test("presence: a follower that names neither role, such as an older page, is not an agent", async (t) => {
+  const run = await start(t, twoCommitState());
+  await post(run.url, "api/comments", newComment("first"));
+  const stale = await fetch(new URL("api/events/stream?since=0", run.url));
+  await frames(stale, 1);
+  assert.equal((await jsonOf(await fetch(new URL("api/state", run.url)))).agent.listening, false);
+});
+
+test("presence: a read that returns at once, with news or a zero timeout, is not listening", async (t) => {
+  const run = await start(t, twoCommitState());
+  await post(run.url, "api/comments", newComment("first"));
+  await eventsOf(run.url, 0, 5_000);
+  await eventsOf(run.url, 1, 0);
+  assert.equal((await jsonOf(await fetch(new URL("api/state", run.url)))).agent.listening, false);
 });
 
 test("resolving a thread of this version reaches the state, the event log and the report", async (t) => {
@@ -1523,6 +1539,11 @@ test("resolving a thread of this version reaches the state, the event log and th
   assert.deepEqual(log.events, [{ seq: 2, type: "resolved", commentId: id, resolved: true }]);
   const items = await jsonOf(await fetch(new URL("api/report?format=json", run.url)));
   assert.equal(items.find((i: { id: string }) => i.id === id)?.resolved, true);
+  const markdown = await (await fetch(new URL("api/report", run.url))).text();
+  assert.match(markdown, new RegExp(`### ${id} [^]*?Resolved by the reviewer\\.`));
+  // Resolving it again changes nothing, so the agent is not woken for it.
+  await post(run.url, "api/resolved", { comment: id, resolved: true });
+  assert.equal((await eventsOf(run.url, 2, 0)).events.length, 0);
 
   await post(run.url, "api/resolved", { comment: id, resolved: false });
   assert.deepEqual((await jsonOf(await fetch(new URL("api/state", run.url)))).resolved, []);

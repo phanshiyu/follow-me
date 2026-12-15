@@ -456,7 +456,7 @@ export async function followEvents(
   onEvent: (event: ServerEvent) => void,
 ): Promise<void> {
   const res = await fetch(
-    loopbackUrl(port, `${summary.url}api/events/stream?since=${Number(since)}`),
+    loopbackUrl(port, `${summary.url}api/events/stream?since=${Number(since)}&agent=1`),
   );
   if (!res.ok || res.body === null) {
     throw new RegistrationError(`GET api/events/stream failed with ${res.status}`);

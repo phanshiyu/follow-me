@@ -156,7 +156,7 @@ function ItemCard({
             {rest.map((entry, i) => (
               <div
                 // The thread is a fixed list in the order it was said.
-                // biome-ignore lint/suspicious/noArrayIndexKey: see above
+                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list in the order it was said; nothing reorders it
                 key={i}
                 className={cn(
                   "border-l-2 pl-3",

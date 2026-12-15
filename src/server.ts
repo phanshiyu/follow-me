@@ -687,18 +687,22 @@ function hostSession(
       away = setTimeout(() => {
         if (agents === 0) setListening(false);
       }, graceMs);
+      // The grace timer alone must not keep the process alive once the review ends.
+      away.unref();
     };
   };
 
   const waitForEvents = (since: number, timeoutMs: number, signal: AbortSignal) =>
     new Promise<{ readonly seq: number; readonly events: readonly ServerEvent[] }>((resolve) => {
-      const leave = attend();
       const news = () => events.filter((e) => e.seq > since);
+      const reply = () => resolve({ seq: events.length, events: news() });
+      // A read that returns at once is not waiting, so only a poll that waits counts as listening.
+      if (news().length > 0 || timeoutMs === 0 || signal.aborted) return reply();
+      const leave = attend();
       const answer = () => {
         leave();
-        resolve({ seq: events.length, events: news() });
+        reply();
       };
-      if (news().length > 0 || timeoutMs === 0 || signal.aborted) return answer();
       const wake = () => {
         if (news().length === 0 && !signal.aborted) return;
         clearTimeout(timer);
@@ -1121,6 +1125,8 @@ function hostSession(
       }
       const asked = findSaid(view, target);
       if (asked === undefined) throw new HttpError(404, "no such comment");
+      // Resolving what is already resolved changes nothing, so it wakes no agent.
+      if (view.resolved.has(asked.id) === body["resolved"]) return [...view.resolved];
       if (body["resolved"]) view.resolved.add(asked.id);
       else view.resolved.delete(asked.id);
       emit({ type: "resolved", commentId: asked.id, resolved: body["resolved"] });
@@ -1418,14 +1424,18 @@ export function startServer(opts: HostOptions): Promise<Host> {
       });
       res.write(": follow-me\n\n");
       const ping = setInterval(() => res.write(": ping\n\n"), STREAM_PING_MS);
-      // The page asks for presence frames; any other follower is an agent and counts as one. A
-      // named frame carries no id, so it never moves the reconnect cursor.
+      // The page asks for presence frames; the CLI says it is the agent with agent=1. Any other
+      // follower, such as a page from before presence, is neither. A named frame carries no id,
+      // so it never moves the reconnect cursor.
       const page = url.searchParams.get("presence") === "1";
+      const agent = url.searchParams.get("agent") === "1";
       const stopPresence = page
         ? session.watchAgent((p) => {
             if (!res.writableEnded) res.write(`event: agent\ndata: ${JSON.stringify(p)}\n\n`);
           })
-        : session.attend();
+        : agent
+          ? session.attend()
+          : () => {};
       const unfollow = session.follow(
         since,
         (event) => res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`),
