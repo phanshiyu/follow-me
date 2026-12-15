@@ -142,29 +142,34 @@ test("a toast goes after its time, but not while the pointer is on it", async ()
     <Toast
       title="Agent replied"
       preview="Because"
-      ms={300}
+      ms={1000}
       action="View"
       onAction={() => {}}
       onDismiss={gone}
     />,
   );
+  // Long enough that a slow runner still hovers before the toast's own time is up.
   await userEvent.hover(page.getByRole("article", { name: "Notification" }));
-  await new Promise((r) => setTimeout(r, 600));
+  await new Promise((r) => setTimeout(r, 1500));
   expect(gone).not.toHaveBeenCalled();
   await userEvent.unhover(page.getByRole("article", { name: "Notification" }));
-  await expect.poll(() => gone.mock.calls.length).toBe(1);
+  await expect.poll(() => gone.mock.calls.length, { timeout: 4000 }).toBe(1);
 });
 
 test("a toast also stays while focus is in it, so a keyboard reader gets the same time", async () => {
   const gone = vi.fn();
   await render(
-    <Toast title="Agent replied" ms={300} action="View" onAction={() => {}} onDismiss={gone} />,
+    <>
+      <Toast title="Agent replied" ms={1000} action="View" onAction={() => {}} onDismiss={gone} />
+      <button type="button">Elsewhere</button>
+    </>,
   );
   page.getByRole("button", { name: "View" }).element().focus();
-  await new Promise((r) => setTimeout(r, 600));
+  await new Promise((r) => setTimeout(r, 1500));
   expect(gone).not.toHaveBeenCalled();
-  page.getByRole("button", { name: "View" }).element().blur();
-  await expect.poll(() => gone.mock.calls.length).toBe(1);
+  // Focus moves on to something outside the toast, as Tab would take it.
+  page.getByRole("button", { name: "Elsewhere" }).element().focus();
+  await expect.poll(() => gone.mock.calls.length, { timeout: 4000 }).toBe(1);
 });
 
 function reply(id: string, commentId: string, body: string) {

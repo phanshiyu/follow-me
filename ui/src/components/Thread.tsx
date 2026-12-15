@@ -1,5 +1,14 @@
 import { BotIcon, CheckIcon, EllipsisIcon, MoonIcon, UserIcon } from "lucide-react";
-import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -30,27 +39,30 @@ function firstLine(text: string): string {
 }
 
 const SETTLE_MS = 1000;
-const known = new Set<string>();
-let settled = false;
+
+/** What one open page has already shown, and when it opened. */
+type Entrances = { readonly known: Set<string>; readonly since: number };
+const EntranceContext = createContext<Entrances | null>(null);
+
+/** Gives one review page its own memory of what it has shown, so nothing leaks between pages. */
+export function EntranceProvider({ children }: { children: ReactNode }) {
+  const [value] = useState<Entrances>(() => ({ known: new Set(), since: performance.now() }));
+  return <EntranceContext value={value}>{children}</EntranceContext>;
+}
 
 /**
- * Whether something said should rise in as it appears: only what arrives after the page settled,
- * and only the first time, so a resolve, a reopen or a scroll never replays it.
+ * Whether something said should rise in as it appears: only what arrives once the page has
+ * settled, and only the first time, so a resolve, a reopen or a scroll never replays it. Outside
+ * a review page, nothing does.
  */
 function useEntrance(id: string | undefined): boolean {
+  const entrances = useContext(EntranceContext);
   const [enter] = useState(() => {
-    if (id === undefined) return false;
-    const fresh = settled && !known.has(id);
-    known.add(id);
+    if (id === undefined || entrances === null) return false;
+    const fresh = performance.now() - entrances.since > SETTLE_MS && !entrances.known.has(id);
+    entrances.known.add(id);
     return fresh;
   });
-  useEffect(() => {
-    if (settled) return;
-    const timer = setTimeout(() => {
-      settled = true;
-    }, SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, []);
   return enter;
 }
 

@@ -33,6 +33,7 @@ import { PageMenu } from "./PageMenu.tsx";
 import { RefsProvider, WalkthroughBar } from "./Refs.tsx";
 import { StackPicker } from "./StackPicker.tsx";
 import { SUBMIT_KEYS, SubmitDialog } from "./SubmitDialog.tsx";
+import { EntranceProvider } from "./Thread.tsx";
 
 /** Keys typed into a field, or with a modifier, belong to the field or the browser. */
 export function isTyping(event: KeyboardEvent): boolean {
@@ -489,78 +490,84 @@ function Page() {
     <GoToProvider value={going}>
       <RefsProvider>
         <TooltipProvider delayDuration={400}>
-          <div className="min-h-screen">
-            <SkipLink />
-            <Chrome>
-              <header className="h-11 border-b bg-background/95 backdrop-blur">
-                {/*
-                 * The actions keep their width; the branch and the commit title truncate before they
-                 * overlap them. On a phone only the picker and the actions stay: ‹3/7› Ask Submit ⋯.
-                 */}
-                <div className="flex h-full items-center justify-between gap-2 px-3 text-sm sm:grid sm:grid-cols-[minmax(20ch,1fr)_minmax(0,auto)_minmax(max-content,1fr)] sm:px-4">
-                  <div className="flex min-w-0 items-baseline gap-1 max-sm:hidden">
-                    <a
-                      href="/"
-                      title="All sessions"
-                      className="shrink-0 rounded-sm font-semibold outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
-                    >
-                      follow-me
-                    </a>
-                    <span className="flex min-w-0 items-baseline gap-1 text-muted-foreground">
-                      <span aria-hidden>·</span>
-                      <span className="min-w-0 truncate" title={state.anchor.branch}>
-                        {state.anchor.branch}
+          <EntranceProvider>
+            <div className="min-h-screen">
+              <SkipLink />
+              <Chrome>
+                <header className="h-11 border-b bg-background/95 backdrop-blur">
+                  {/*
+                   * The actions keep their width; the branch and the commit title truncate before they
+                   * overlap them. On a phone only the picker and the actions stay: ‹3/7› Ask Submit ⋯.
+                   */}
+                  <div className="flex h-full items-center justify-between gap-2 px-3 text-sm sm:grid sm:grid-cols-[minmax(20ch,1fr)_minmax(0,auto)_minmax(max-content,1fr)] sm:px-4">
+                    <div className="flex min-w-0 items-baseline gap-1 max-sm:hidden">
+                      <a
+                        href="/"
+                        title="All sessions"
+                        className="shrink-0 rounded-sm font-semibold outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
+                      >
+                        follow-me
+                      </a>
+                      <span className="flex min-w-0 items-baseline gap-1 text-muted-foreground">
+                        <span aria-hidden>·</span>
+                        <span className="min-w-0 truncate" title={state.anchor.branch}>
+                          {state.anchor.branch}
+                        </span>
+                        <span className="shrink-0">→ {state.anchor.baseRef}</span>
                       </span>
-                      <span className="shrink-0">→ {state.anchor.baseRef}</span>
-                    </span>
+                    </div>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <StackPicker
+                        open={stackOpen}
+                        onOpenChange={setStackOpen}
+                        compact={indexOpen}
+                      />
+                      {definitions.back}
+                    </div>
+                    <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+                      {/* The server closes the stream once the review ends; that is not a reconnect. */}
+                      {reconnecting && !ended ? <Reconnecting /> : <AgentPill />}
+                      <span className="contents max-sm:hidden">
+                        <BranchCoverage />
+                        <StaleCoverage />
+                        <CoverageToggle />
+                      </span>
+                      <UnreadMenu />
+                      <AskBranch />
+                      <SubmitButton onOpen={() => setSubmitOpen(true)} />
+                      <PageMenu onKeys={() => setSheetOpen(true)} />
+                    </div>
                   </div>
-                  <div className="flex min-w-0 items-center gap-2">
-                    <StackPicker open={stackOpen} onOpenChange={setStackOpen} compact={indexOpen} />
-                    {definitions.back}
+                </header>
+                <Banners />
+              </Chrome>
+              <div className="flex">
+                <Index />
+                <main className="min-w-0 flex-1">
+                  <div className="mx-auto max-w-[1232px] px-3 sm:px-6">
+                    <BranchSummary />
+                    <FirstRunHint />
+                    {state.commits.map((commit) => (
+                      <CommitSection key={commitKey(commit)} commit={commit} />
+                    ))}
+                    <Finish onSubmit={() => setSubmitOpen(true)} />
+                    <WalkthroughBar />
                   </div>
-                  <div className="flex items-center justify-end gap-1.5 sm:gap-2">
-                    {/* The server closes the stream once the review ends; that is not a reconnect. */}
-                    {reconnecting && !ended ? <Reconnecting /> : <AgentPill />}
-                    <span className="contents max-sm:hidden">
-                      <BranchCoverage />
-                      <StaleCoverage />
-                      <CoverageToggle />
-                    </span>
-                    <UnreadMenu />
-                    <AskBranch />
-                    <SubmitButton onOpen={() => setSubmitOpen(true)} />
-                    <PageMenu onKeys={() => setSheetOpen(true)} />
-                  </div>
-                </div>
-              </header>
-              <Banners />
-            </Chrome>
-            <div className="flex">
-              <Index />
-              <main className="min-w-0 flex-1">
-                <div className="mx-auto max-w-[1232px] px-3 sm:px-6">
-                  <BranchSummary />
-                  <FirstRunHint />
-                  {state.commits.map((commit) => (
-                    <CommitSection key={commitKey(commit)} commit={commit} />
-                  ))}
-                  <Finish onSubmit={() => setSubmitOpen(true)} />
-                  <WalkthroughBar />
-                </div>
-              </main>
+                </main>
+              </div>
+              {definitions.layer}
+              <Notices />
+              <Readout text={readout} />
+              <KeySheet open={sheetOpen} onOpenChange={setSheetOpen} />
+              <SubmitDialog open={submitOpen} onOpenChange={setSubmitOpen} />
+              <CommandPalette
+                open={paletteOpen}
+                onOpenChange={setPaletteOpen}
+                onSubmit={openSubmit}
+                onKeys={openSheet}
+              />
             </div>
-            {definitions.layer}
-            <Notices />
-            <Readout text={readout} />
-            <KeySheet open={sheetOpen} onOpenChange={setSheetOpen} />
-            <SubmitDialog open={submitOpen} onOpenChange={setSubmitOpen} />
-            <CommandPalette
-              open={paletteOpen}
-              onOpenChange={setPaletteOpen}
-              onSubmit={openSubmit}
-              onKeys={openSheet}
-            />
-          </div>
+          </EntranceProvider>
         </TooltipProvider>
       </RefsProvider>
     </GoToProvider>
