@@ -11,6 +11,7 @@ import { titleOf } from "../lib/commit.ts";
 import { badgesOf } from "../lib/stack.ts";
 import { scrollToCommit, usePage } from "../page.tsx";
 import { useReview } from "../store.tsx";
+import { TitleText } from "./CommitSection.tsx";
 
 /** "Commit 3 of 8 · Guard add ▾" with Prev and Next; the menu lists every commit in full. */
 export function StackPicker({
@@ -63,7 +64,7 @@ export function StackPicker({
                 <span className="w-5 shrink-0 text-right text-muted-foreground tabular-nums">
                   {commit.index + 1}
                 </span>
-                <span className="min-w-0 flex-1 whitespace-normal">{titleOf(commit.message)}</span>
+                <TitleText className="flex-1 whitespace-normal" title={titleOf(commit.message)} />
                 <span className="flex shrink-0 items-center gap-1.5 text-xs">
                   {badges.open > 0 ? (
                     <span
