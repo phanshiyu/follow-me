@@ -1033,6 +1033,15 @@
   width: 4px;
 }
 
+/* === stream A: E66 === an added line the tests never ran washes its gutter red, over its tint. */
+[data-uncovered] [data-gutter],
+[data-uncovered] [data-coverage] {
+  background-image: linear-gradient(
+    color-mix(in oklch, var(--cov-uncovered) 6%, transparent),
+    color-mix(in oklch, var(--cov-uncovered) 6%, transparent)
+  );
+}
+
 /*
  * A state machine's states, marked from the test run over their mapped lines. Mermaid's own style
  * sheet targets its nodes through the SVG's id, so the outlines and badges carry their colours as

@@ -546,6 +546,7 @@ export function Hunk({
                   aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${line.text.trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}`}
                   tabIndex={row.line === tabStop ? 0 : -1}
                   data-row={row.line}
+                  data-uncovered={mark?.kind === "uncovered" && op === "+" ? "" : undefined}
                   onKeyDown={(event) => onRowKey(event, row.line)}
                   onFocus={() => setFocus(row.line)}
                   onMouseDown={(event) => {
