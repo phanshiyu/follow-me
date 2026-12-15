@@ -113,7 +113,7 @@ export function presenceOf(data: string): AgentPresence | null {
     return null;
   }
 }
-const HEADER_PX = 44;
+const HEADER_PX = 52;
 
 /** The commit at the top of the viewport by title, and how far below the header its section starts. */
 function topCommit(state: State): { title: string; offset: number } | null {

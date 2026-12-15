@@ -566,10 +566,11 @@ function Page() {
               <div className="flex">
                 <Index />
                 <main className="min-w-0 flex-1" data-margin={marginOn ? "on" : undefined}>
+                  {/* A left gutter wide enough for each chapter's hanging numeral once there is room. */}
                   <div
                     className={cn(
-                      "mx-auto px-3 sm:px-6",
-                      marginOn ? "max-w-[1320px]" : "max-w-[1232px]",
+                      "mx-auto pr-[var(--page-pr)] pl-[var(--page-pl)] [--page-pl:0.75rem] [--page-pr:0.75rem] sm:[--page-pl:1.5rem] sm:[--page-pr:1.5rem] folio:[--page-pl:5.25rem]",
+                      marginOn ? "max-w-[1360px]" : "max-w-[1100px]",
                     )}
                   >
                     <MarginMode on={marginOn}>

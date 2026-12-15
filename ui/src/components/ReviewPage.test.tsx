@@ -11,10 +11,10 @@ const chromeHeight = () =>
   document.querySelector("[data-chrome]")?.getBoundingClientRect().height ?? 0;
 const stickyTop = () =>
   Number.parseFloat(
-    getComputedStyle(document.querySelector("section header") ?? document.body).top,
+    getComputedStyle(document.querySelector("[data-running-head]") ?? document.body).top,
   );
 
-test("a banner sits in the sticky chrome and the commit headers stick below it", async () => {
+test("a banner sits in the sticky chrome and the running heads stick below it", async () => {
   const { server } = await renderReview(aState());
   expect(chromeHeight()).toBe(44);
   server.push({ type: "ended", review: "/tmp/v1.json" });

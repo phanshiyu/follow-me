@@ -633,6 +633,11 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@theme {
+  /* Wide enough for a chapter's numeral to hang in the left gutter. */
+  --breakpoint-folio: 73.75rem;
+}
+
 @theme inline {
   --font-heading: var(--font-serif);
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
@@ -719,6 +724,7 @@
  * taken out. "Paper" by day, "night reading" by night; every text pair meets WCAG 2.2 AA.
  */
 :root {
+  --running-h: 2.25rem;
   --paper: oklch(0.985 0.008 85);
   --ink: oklch(0.24 0.02 60);
   --ink-muted: oklch(0.48 0.02 60);
@@ -961,20 +967,95 @@
   color: var(--tok-tag);
 }
 
-/* === stream A: E02 === the words a replacement changed, on top of the row's own tint. */
-.dw-add,
-.dw-del {
-  border-radius: 2px;
-  background-color: color-mix(in oklch, var(--diff-add) 30%, transparent);
-}
-.dw-del {
-  background-color: color-mix(in oklch, var(--diff-del) 28%, transparent);
+/*
+ * The words a replacement changed, marked as a proofreader would: added words take an emerald
+ * highlighter over the bottom of the line, removed words are struck through in rose pen.
+ */
+.dw-add {
+  background-image: linear-gradient(
+    to top,
+    color-mix(in oklch, var(--add) 30%, transparent) 0 34%,
+    transparent 34%
+  );
+  border-radius: 1px;
 }
 .dark .dw-add {
-  background-color: color-mix(in oklch, var(--diff-add) 38%, transparent);
+  background-image: linear-gradient(
+    to top,
+    color-mix(in oklch, var(--add) 36%, transparent) 0 34%,
+    transparent 34%
+  );
 }
-.dark .dw-del {
-  background-color: color-mix(in oklch, var(--diff-del) 38%, transparent);
+.dw-del {
+  text-decoration-line: line-through;
+  text-decoration-color: var(--del);
+  text-decoration-thickness: 1.5px;
+}
+/* A file deleted whole reads as struck through, lighter, so it stays legible. */
+[data-whole="deleted"] [data-op="-"] [data-code] {
+  text-decoration-line: line-through;
+  text-decoration-color: color-mix(in oklch, var(--del) 55%, transparent);
+  text-decoration-thickness: 1px;
+}
+
+/* The rows picked for a comment: the highlighter, with an ochre rule at the left. */
+:root {
+  --pick-wash: color-mix(in oklch, var(--ochre) 16%, transparent);
+}
+.dark {
+  --pick-wash: color-mix(in oklch, var(--ochre) 18%, transparent);
+}
+[role="option"][aria-selected="true"] {
+  box-shadow: inset 2px 0 0 var(--ochre);
+}
+
+/*
+ * A proofreader's bracket in the gutter over the rows a concern names (vermilion) or a thread is
+ * about (ochre): a 2px stroke with a short serif where the run opens and where it closes.
+ */
+[data-bracket] {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 6px;
+  border-left: 2px solid var(--bracket);
+  pointer-events: none;
+}
+[data-bracket="concern"] {
+  --bracket: var(--vermilion);
+}
+[data-bracket="thread"] {
+  --bracket: var(--ochre);
+}
+[data-bracket][data-open] {
+  top: 2px;
+  border-top: 2px solid var(--bracket);
+}
+[data-bracket][data-close] {
+  bottom: 2px;
+  border-bottom: 2px solid var(--bracket);
+}
+
+/* A fold: its label centred on a dotted hairline. */
+.fold-rule {
+  background-image: linear-gradient(to right, var(--rule) 1px, transparent 1px);
+  background-size: 4px 1px;
+  background-repeat: repeat-x;
+  background-position: 0 50%;
+}
+
+/* A commit message in the serif's voice. */
+.prose-serif {
+  line-height: 1.75rem;
+  font-variant-numeric: oldstyle-nums;
+}
+.prose-serif > * + * {
+  margin-top: 0.75rem;
+}
+.prose-serif code {
+  font-size: 0.8em;
+  font-variant-numeric: normal;
 }
 
 /* The agent's markdown, kept close to the page's own text. */
@@ -1045,14 +1126,14 @@
   animation: thread-flash 1.6s ease-out;
 }
 
-/* === stream C: E26 arrival ring === */
-/* The commit number a jump lands on rings once, so the eye finds it; no motion when reduced. */
+/* === stream C: E26 arrival === */
+/* The chapter numeral a jump lands on takes a highlighter swipe that fades, so the eye finds it. */
 @keyframes commit-arrive {
   from {
-    box-shadow: 0 0 0 0 color-mix(in oklch, var(--focus, var(--ring)) 70%, transparent);
+    background-color: color-mix(in oklch, var(--ochre) 30%, transparent);
   }
   to {
-    box-shadow: 0 0 0 8px color-mix(in oklch, var(--focus, var(--ring)) 0%, transparent);
+    background-color: transparent;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1149,11 +1230,12 @@
   top: 0;
   bottom: 0;
   left: 4px;
-  width: 3px;
+  width: 2px;
   transition: width 80ms;
 }
+/* Covered is the norm, so it is the quietest mark; what the tests missed stands out. */
 [data-coverage="covered"] .cov-bar {
-  background: var(--cov-covered);
+  background: color-mix(in oklch, var(--cov-covered) 30%, transparent);
 }
 [data-coverage="partly"] .cov-bar {
   bottom: 50%;

@@ -7,7 +7,7 @@ import {
   CopyIcon,
   EllipsisIcon,
 } from "lucide-react";
-import { Children, type ReactNode, useState } from "react";
+import { Children, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -18,7 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 import { cardsAt } from "../lib/answers.ts";
 import { api } from "../lib/api.ts";
-import { bodyOf, type FileGroup, filesOf, noteOf, titleOf } from "../lib/commit.ts";
+import { bodyOf, type FileGroup, filesOf, noteOf, sectionLabel, titleOf } from "../lib/commit.ts";
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { fileKey } from "../lib/coverage.ts";
 import { isOfferThread } from "../lib/offers.ts";
@@ -26,7 +26,7 @@ import { commitStats, ownersOf } from "../lib/rows.ts";
 import { badgesOf } from "../lib/stack.ts";
 import { chipOf, conventional } from "../lib/title.ts";
 import type { ProjectedCommit, Unit, UnitId } from "../lib/wire.ts";
-import { scrollToCommit, useCoverage, usePage } from "../page.tsx";
+import { chromePx, scrollToCommit, useCoverage, usePage } from "../page.tsx";
 import { useAnswers, useDerived, usePlacements, useReview } from "../store.tsx";
 import { AnswerCard, ConcernCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
@@ -128,11 +128,90 @@ function fileStats(
 
 function Stats({ added, removed }: { added: number; removed: number }) {
   return (
-    <span className="shrink-0 font-mono text-xs tabular-nums">
-      {added > 0 ? <span className="text-emerald-700 dark:text-emerald-400">+{added}</span> : null}
+    <span className="shrink-0 font-medium font-sans text-caption not-italic tabular-nums tracking-[0.02em]">
+      {added > 0 ? <span className="text-add">+{added}</span> : null}
       {added > 0 && removed > 0 ? " " : null}
-      {removed > 0 ? <span className="text-rose-700 dark:text-rose-400">−{removed}</span> : null}
+      {removed > 0 ? <span className="text-del">−{removed}</span> : null}
     </span>
+  );
+}
+
+/** A path in mono: the directory muted, the file's own name in ink. */
+function FilePath({ path }: { path: string }) {
+  const cut = path.lastIndexOf("/") + 1;
+  return (
+    <span className="min-w-0 truncate font-mono text-[13px]" title={path}>
+      <span className="text-muted-foreground">{path.slice(0, cut)}</span>
+      <span className="font-medium text-foreground">{path.slice(cut)}</span>
+    </span>
+  );
+}
+
+/** The running head's height; the file headings stick under it. */
+const RUNNING_PX = 36;
+
+/**
+ * The chapter's running head: sticky under the page header, it keeps Viewed and ⋯ beside the
+ * chapter's opening, and once the title has scrolled under it reads "4 · Add a token bucket"
+ * over a hairline.
+ */
+function RunningHead({
+  n,
+  title,
+  heading,
+  children,
+}: {
+  n: number;
+  title: string;
+  heading: RefObject<HTMLHeadingElement | null>;
+  children: ReactNode;
+}) {
+  const [stuck, setStuck] = useState(false);
+  // Read on scroll, a frame at a time: an observer misses a jump that carries the title from
+  // below the screen to above it in one go.
+  useEffect(() => {
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      const element = heading.current;
+      if (element !== null)
+        setStuck(element.getBoundingClientRect().bottom < chromePx() + RUNNING_PX);
+    };
+    const onScroll = () => {
+      if (frame === 0) frame = requestAnimationFrame(check);
+    };
+    check();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [heading]);
+  return (
+    <div
+      data-running-head
+      data-stuck={stuck ? "" : undefined}
+      className={cn(
+        "pointer-events-none sticky top-[var(--chrome-h,3.25rem)] z-20 -mb-9 flex h-9 items-center gap-2 border-b border-transparent [&>*]:pointer-events-auto",
+        "-mr-[var(--page-pr)] -ml-[var(--page-pl)] pr-[var(--page-pr)] pl-[var(--page-pl)] transition-[background-color,border-color] duration-150",
+        stuck && "border-border bg-background/90 backdrop-blur-md",
+      )}
+    >
+      <p
+        aria-hidden
+        className={cn(
+          "min-w-0 truncate font-serif text-[14px] text-foreground transition-opacity duration-150",
+          stuck ? "opacity-100" : "pointer-events-none opacity-0",
+        )}
+      >
+        <span className="text-ochre-ink italic oldstyle-nums">{n}</span>
+        <span className="text-muted-foreground"> · </span>
+        {title}
+      </p>
+      {children}
+    </div>
   );
 }
 
@@ -219,6 +298,16 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
       .filter((p) => p.commit === commit.index && p.unit === null)
       .map((placed) => <CarriedCard key={placed.comment.id} placement={placed} className="ml-0" />),
   ];
+  const heading = useRef<HTMLHeadingElement>(null);
+  const parts = conventional(title);
+  const titleRest = parts === null ? title : parts.rest;
+  const titlePrefix = parts === null ? "" : title.slice(0, title.length - parts.rest.length);
+  const kicker =
+    parts !== null
+      ? chipOf(parts)
+      : commit.section === undefined
+        ? `Commit ${n} of ${state.commits.length}`
+        : sectionLabel(commit.section);
   const showAll = () => {
     setEased(true);
     for (const file of files) reveal(commit.index, file.path);
@@ -234,27 +323,11 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
       aria-labelledby={`commit-${n}-heading`}
       // The last section, with the finish card under it, fills the viewport so every commit can scroll to the top.
       className={cn(
-        "scroll-mt-[var(--chrome-h,2.75rem)] last-of-type:min-h-[calc(100vh-var(--chrome-h,2.75rem)-var(--finish-h,0px))]",
-        collapsed ? "pb-2" : "pb-10",
+        "relative scroll-mt-[var(--chrome-h,3.25rem)] last-of-type:min-h-[calc(100vh-var(--chrome-h,3.25rem)-var(--finish-h,0px))]",
+        collapsed ? "pb-6" : "pb-4",
       )}
     >
-      <header className="sticky top-[var(--chrome-h,2.75rem)] z-20 -mx-6 flex h-11 items-center gap-3 border-b bg-background/95 px-6 backdrop-blur max-sm:-mx-3 max-sm:gap-2 max-sm:px-3">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted font-medium text-xs tabular-nums">
-          {n}
-        </span>
-        {/* Focus lands here when the page moves to this commit, so Tab carries on from it. */}
-        <h2
-          id={`commit-${n}-heading`}
-          tabIndex={-1}
-          title={title}
-          className="min-w-0 truncate rounded-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
-        >
-          <TitleText title={title} roomy={false} />
-        </h2>
-        {/* On a phone the title needs the width; each file bar still shows its coverage. */}
-        <span className="contents max-sm:hidden">
-          <CommitCoverage commit={commit.index} />
-        </span>
+      <RunningHead n={n} title={title} heading={heading}>
         <Check
           className="ml-auto"
           checked={viewed}
@@ -265,7 +338,12 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
         </Check>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={`More on commit ${n}`}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`More on commit ${n}`}
+              className="text-muted-foreground"
+            >
               <EllipsisIcon />
             </Button>
           </DropdownMenuTrigger>
@@ -280,6 +358,36 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
+      </RunningHead>
+      <header className="relative flex items-start gap-3 pt-2 pr-36 max-sm:pr-28">
+        <span
+          aria-hidden
+          data-folio
+          className="shrink-0 rounded-sm font-serif text-[34px] text-ochre italic leading-[40px] oldstyle-nums folio:absolute folio:top-[22px] folio:right-[calc(100%+22px)] folio:text-folio"
+        >
+          {n}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="caps flex h-5 items-center gap-2 font-mono text-muted-foreground">
+            {kicker}
+          </p>
+          {/* Focus lands here when the page moves to this commit, so Tab carries on from it. */}
+          <h2
+            ref={heading}
+            id={`commit-${n}-heading`}
+            tabIndex={-1}
+            className="mt-1 rounded-sm font-medium font-serif text-chapter text-foreground tracking-[-0.01em] outline-none [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+          >
+            <span className="sr-only">{titlePrefix}</span>
+            {titleRest}
+          </h2>
+          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-ui">
+            <span className="tabular-nums">
+              {summary[0]} · <Stats added={stats.added} removed={stats.removed} />
+            </span>
+            <CommitCoverage commit={commit.index} />
+          </p>
+        </div>
       </header>
       {viewed ? (
         <button
@@ -287,13 +395,9 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
           aria-expanded={!collapsed}
           aria-controls={collapsed ? undefined : `${label}-body`}
           onClick={collapsed ? showAll : hideAll}
-          className="mt-2 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground text-sm outline-none hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+          className="group mt-3 flex items-center gap-2 rounded-sm py-1 text-left font-serif text-entry text-muted-foreground italic outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
         >
-          {collapsed ? (
-            <ChevronRightIcon aria-hidden className="size-4" />
-          ) : (
-            <ChevronDownIcon aria-hidden className="size-4" />
-          )}
+          <CheckIcon aria-hidden className="size-3.5 text-add" />
           <span>
             <span className="sr-only">
               {collapsed ? "Show" : "Hide"} commit {n}:{" "}
@@ -301,6 +405,11 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
             {summary[0]} · <Stats added={stats.added} removed={stats.removed} />
             {summary.slice(1).map((part) => ` · ${part}`)}
           </span>
+          {collapsed ? (
+            <ChevronRightIcon aria-hidden className="size-3.5" />
+          ) : (
+            <ChevronDownIcon aria-hidden className="size-3.5" />
+          )}
         </button>
       ) : null}
       {collapsed ? null : (
@@ -316,7 +425,10 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
           <Manuscript className="min-h-0 min-w-0 space-y-4 overflow-clip pt-4">
             <div data-margin-block className="flex flex-col gap-4">
               {body === "" ? null : (
-                <div data-margin-anchor className="max-w-[72ch] text-sm leading-6">
+                <div
+                  data-margin-anchor
+                  className="prose-fm prose-serif max-w-[66ch] font-serif text-body text-foreground"
+                >
                   <Markdown text={body} title={`Diagram in commit ${n}'s message`} />
                 </div>
               )}
@@ -355,12 +467,13 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
               const fileViewed = isFileViewed(commit, file.path);
               const own = fileStats(file, commit.index, owners);
               return (
-                <div key={file.path} className="space-y-2">
-                  {/* Sticks under the commit header, so a long file never loses its name. */}
-                  <div className="sticky top-[calc(var(--chrome-h,2.75rem)+2.75rem)] z-10 -mx-1 flex h-9 items-center gap-2 bg-background/95 px-1 text-sm backdrop-blur">
-                    <span className="min-w-0 truncate font-medium font-mono" title={file.path}>
-                      {file.path}
-                    </span>
+                <div key={file.path} className="space-y-1">
+                  {/* Sticks under the running head, so a long file never loses its name. */}
+                  <div
+                    data-file-head
+                    className="sticky top-[calc(var(--chrome-h,3.25rem)+var(--running-h))] z-10 flex h-9 items-center gap-2 bg-background/90 text-ui backdrop-blur-sm"
+                  >
+                    <FilePath path={file.path} />
                     <CopyPath path={file.path} />
                     <Stats added={own.added} removed={own.removed} />
                     <FileCoverage tally={coverage?.files.get(fileKey(commit.index, file.path))} />
@@ -460,24 +573,46 @@ function EndOfCommit({
   onSkip: () => void;
 }) {
   return (
-    <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-dashed px-4 py-2 text-sm">
-      <span className="text-muted-foreground">
+    <div data-chapter-end className="flex flex-col items-center gap-3 pt-10 pb-6 text-center">
+      {/* An asterism, set from the serif's own asterisks: two over one. */}
+      <span
+        aria-hidden
+        className="grid grid-cols-2 place-items-center gap-x-1 font-serif text-[34px] text-ochre leading-[16px]"
+      >
+        <span>*</span>
+        <span>*</span>
+        <span className="col-span-2">*</span>
+      </span>
+      <p className="smallcaps font-serif text-entry text-muted-foreground">
         End of commit {n}
         {open > 0 ? ` · ${plural(open, "open thread")}` : ""}
-      </span>
-      <span className="ml-auto flex items-center gap-1.5">
-        {last ? null : (
-          <Button variant="ghost" size="sm" onClick={onSkip}>
-            Skip to commit {n + 1}
-          </Button>
-        )}
-        <Button size="sm" onClick={onViewed} aria-keyshortcuts="v">
-          {last ? "Mark viewed" : "Viewed, next commit"}
-          {last ? null : <ArrowDownIcon />}
-          <kbd className="ml-1 rounded border border-primary-foreground/30 px-1 font-mono text-[10px] leading-4 opacity-80">
+      </p>
+      <span className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+        <Button
+          variant="link"
+          size="sm"
+          className="group/next h-8 gap-1.5 px-0 font-medium text-foreground text-ui hover:no-underline"
+          onClick={onViewed}
+          aria-keyshortcuts="v"
+        >
+          <span className="underline decoration-[1.5px] decoration-ochre underline-offset-[5px] group-hover/next:decoration-foreground">
+            {last ? "Mark read" : "Mark read & continue"}
+          </span>
+          {last ? null : <ArrowDownIcon aria-hidden />}
+          <kbd className="ml-1 rounded-sm border border-border px-1 font-mono text-[10px] text-muted-foreground leading-4">
             v
           </kbd>
         </Button>
+        {last ? null : (
+          <Button
+            variant="link"
+            size="sm"
+            className="h-8 px-0 text-muted-foreground text-ui hover:text-foreground"
+            onClick={onSkip}
+          >
+            Skip to commit {n + 1}
+          </Button>
+        )}
       </span>
     </div>
   );

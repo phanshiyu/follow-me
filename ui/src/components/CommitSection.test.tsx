@@ -18,15 +18,15 @@ function conventionalState() {
   });
 }
 
-test("a commit heading is focusable by the page, keeps its full title, and shows the type as a chip", async () => {
+test("a commit heading is focusable by the page, keeps its full title, and shows the type above it", async () => {
   await renderReview(conventionalState());
   const heading = page.getByRole("heading", { name: "feat(guard): reject strings in add" });
   await expect.element(heading).toBeVisible();
   expect(heading.element().id).toBe("commit-2-heading");
   expect(heading.element().getAttribute("tabindex")).toBe("-1");
-  await expect.element(heading.getByText("feat · guard")).toBeVisible();
   const section = page.getByRole("region", { name: "feat(guard): reject strings in add" });
   await expect.element(section).toBeInTheDocument();
+  await expect.element(section.getByText("feat · guard")).toBeVisible();
 });
 
 test("the commit body renders as markdown and the agent's note speaks in its own aside", async () => {
@@ -47,7 +47,7 @@ test("the end of a commit marks it Viewed, and a Viewed commit folds to a summar
   await renderReview(aState());
   const first = page.getByRole("region", { name: "Add the number guard import" });
   await expect.element(first.getByText("End of commit 1")).toBeVisible();
-  await first.getByRole("button", { name: /Viewed, next commit/ }).click();
+  await first.getByRole("button", { name: /Mark read & continue/ }).click();
   const summary = first.getByRole("button", { name: /Show commit 1/ });
   await expect.element(summary).toHaveAttribute("aria-expanded", "false");
   await expect.element(summary).toHaveTextContent("Show commit 1: 1 file · +2");

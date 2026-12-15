@@ -24,6 +24,7 @@ import { placeRef } from "../lib/refs.ts";
 import {
   describeRows,
   foldContext,
+  type Gap,
   hunkTitle,
   type LineNumber,
   opening,
@@ -356,19 +357,22 @@ export function Hunk({
       tell(row, bodyIndexes(hunk.body, concern.lines ?? []));
     }
   }
-  // Your threads' rows and the rows of a concern still on the table carry the amber bar.
-  const marked = new Set([
-    ...state.comments.flatMap((c) =>
-      c.anchor.kind === "hunk" && c.anchor.unit === hunk.id && c.anchor.commit === commit.index
-        ? rowsOfAnchor(c.anchor, hunk.body)
-        : [],
-    ),
-    ...(commit.concerns ?? []).flatMap((k) =>
+  // A proofreader's bracket in the gutter: vermilion over the rows of a concern still on the
+  // table, ochre over the rows your threads are about.
+  const concerned = new Set(
+    (commit.concerns ?? []).flatMap((k) =>
       k.unit === hunk.id && state.concerns.find((d) => d.concern === k.id)?.decision !== "dismissed"
         ? bodyIndexes(hunk.body, k.lines ?? [])
         : [],
     ),
-  ]);
+  );
+  const discussed = new Set(
+    state.comments.flatMap((c) =>
+      c.anchor.kind === "hunk" && c.anchor.unit === hunk.id && c.anchor.commit === commit.index
+        ? rowsOfAnchor(c.anchor, hunk.body)
+        : [],
+    ),
+  );
 
   const choose = (lines: readonly number[], from: number) => {
     setOffer(null);
@@ -445,6 +449,7 @@ export function Hunk({
     event.preventDefault();
   };
 
+  const bracketAt = brackets(shownRows, concerned, discussed);
   const last = pick === null ? null : Math.max(...pick.lines);
   const range = drag === null ? null : new Set(selectionRange(visible, drag.from, drag.to));
   const tabStop = focus !== null && shownSet.has(focus) ? focus : visible[0];
@@ -466,34 +471,31 @@ export function Hunk({
   };
 
   return (
-    <div
-      ref={card}
-      className={cn(
-        "relative rounded-lg border bg-card",
-        whole === "added" && "border-l-[3px] border-l-emerald-500/70",
-        whole === "deleted" && "border-l-[3px] border-l-rose-500/70",
-      )}
-      data-unit={hunk.id}
-    >
+    <div ref={card} className="relative" data-unit={hunk.id} data-whole={whole ?? undefined}>
+      {/* A caption over a hairline, set like a figure's: "LINES 36–46 · IN refill". */}
       <div
         data-margin-anchor
-        className="flex items-center gap-1.5 rounded-t-lg border-b bg-muted/50 px-3 py-1 text-muted-foreground text-xs"
+        className="caps flex min-h-9 items-center gap-1.5 border-border border-t pt-px text-muted-foreground"
         title={`${hunkHeader(at)} · ${hunk.id}`}
       >
         <span className="font-medium text-foreground/80">
           {hunkTitle(hunk.body, at, visible, whole)}
-        </span>{" "}
+        </span>
         {scope === null || whole !== null ? null : (
           <span>
-            · in <code className="font-mono text-foreground/80">{scope}</code>
+            {" "}
+            · in{" "}
+            <code className="font-mono text-[12px] text-foreground normal-case tracking-normal">
+              {scope}
+            </code>
           </span>
         )}
       </div>
       {/* On a phone the code scrolls sideways inside the hunk instead of wrapping to a sliver. */}
-      <div className="max-sm:overflow-x-auto max-sm:[container-type:inline-size]">
+      <div className="rounded-md bg-code-paper py-1 max-sm:overflow-x-auto max-sm:[container-type:inline-size]">
         <div
           ref={container}
-          className="font-mono text-[12.5px] leading-5 max-sm:w-max max-sm:min-w-full"
+          className="font-mono text-[13px] leading-5 max-sm:w-max max-sm:min-w-full"
           role="listbox"
           aria-multiselectable
           aria-label={`Rows of ${hunk.path}`}
@@ -513,16 +515,14 @@ export function Hunk({
                   type="button"
                   data-gap={row.edge ?? "middle"}
                   aria-label={opens < count ? `Show ${opens} of ${label}` : `Show ${label}`}
-                  className="flex h-5 w-full items-center gap-2 bg-muted/40 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+                  className="fold-rule group/fold caps flex h-7 w-full items-center justify-center gap-2 font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
                   onClick={() => openRows(opening(row))}
                 >
-                  <span className="flex w-[calc(var(--code-x)-20px)] shrink-0 justify-end">
-                    <ChevronsUpDownIcon aria-hidden className="size-3.5" />
+                  <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
+                    <ChevronsUpDownIcon aria-hidden className="size-3" />
+                    <span>{label}</span>
+                    {opens < count ? <span>· show {opens}</span> : null}
                   </span>
-                  <span>{label}</span>
-                  {opens < count ? (
-                    <span className="text-muted-foreground/80">· show {opens}</span>
-                  ) : null}
                 </button>
               );
             }
@@ -534,15 +534,13 @@ export function Hunk({
                   type="button"
                   tabIndex={-1}
                   title={`Go to commit ${row.commit + 1}`}
-                  className="flex h-5 w-full items-center gap-2 bg-muted/40 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground"
+                  className="fold-rule caps flex h-7 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground"
                   onClick={() => scrollToCommit(row.commit)}
                 >
-                  <span className="flex w-[calc(var(--code-x)-20px)] shrink-0 justify-end">
-                    <ArrowDownIcon aria-hidden className="size-3.5" />
-                  </span>
-                  <span>
+                  <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
+                    <ArrowDownIcon aria-hidden className="size-3" />
                     {folded(row.lines.length)}{" "}
-                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-medium text-[10px] text-foreground tabular-nums ring-1 ring-border">
+                    <span className="font-serif text-[15px] text-ochre-ink normal-case italic tracking-normal oldstyle-nums">
                       {row.commit + 1}
                     </span>
                   </span>
@@ -556,16 +554,15 @@ export function Hunk({
             const picked = range?.has(row.line) ?? pick?.lines.includes(row.line) ?? false;
             const what = op === "+" ? "Added" : op === "-" ? "Removed" : "Context";
             const mark = covered?.get(row.line);
-            // The gutter carries a stronger tint than the code, and gives way to the pick's. A whole
-            // file is one long change, so it takes a faint tint and no gutter of its own.
+            // A changed row's signal is a lit rule at the gutter's inner edge, emerald or rose; the
+            // row itself takes a faint wash, except in a file added or deleted whole.
             const gutter =
-              picked || whole !== null
-                ? null
-                : op === "+"
-                  ? "bg-[var(--diff-add-gutter)]"
-                  : op === "-"
-                    ? "bg-[var(--diff-del-gutter)]"
-                    : "bg-[var(--gutter-bg)]";
+              op === "+"
+                ? "shadow-[inset_-2px_0_0_var(--add)]"
+                : op === "-"
+                  ? "shadow-[inset_-2px_0_0_var(--del)]"
+                  : null;
+            const bracket = bracketAt.get(row.line);
             const owner = line.op === " " ? undefined : own[line.change];
             // A line an earlier commit wrote is context here; one a later commit removes still stands.
             const earlier = !row.mine && line.op === "+" && owner !== undefined ? owner : null;
@@ -590,14 +587,12 @@ export function Hunk({
                     }
                   }}
                   onMouseEnter={() => setDrag((d) => (d === null ? d : { ...d, to: row.line }))}
+                  data-op={op === " " ? undefined : op}
                   className={cn(
                     "group relative flex outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
-                    op === "+" &&
-                      (whole === null ? "bg-[var(--diff-add-code)]" : "bg-[var(--diff-add-whole)]"),
-                    op === "-" &&
-                      (whole === null ? "bg-[var(--diff-del-code)]" : "bg-[var(--diff-del-whole)]"),
-                    marked.has(row.line) && "shadow-[inset_3px_0_0] shadow-amber-500/70",
-                    picked && "bg-sky-500/20 shadow-[inset_3px_0_0] shadow-sky-500",
+                    op === "+" && whole === null && "bg-[var(--diff-add-code)]",
+                    op === "-" && whole === null && "bg-[var(--diff-del-code)]",
+                    picked && "bg-[var(--pick-wash)]",
                   )}
                 >
                   {coverage === null ? null : (
@@ -622,14 +617,14 @@ export function Hunk({
                   <span
                     data-gutter
                     className={cn(
-                      "flex shrink-0 cursor-pointer select-none text-[var(--gutter-fg)]",
+                      "relative flex shrink-0 cursor-pointer select-none text-[12px] text-[var(--gutter-fg)] tabular-nums lining-nums",
                       gutter,
                     )}
                   >
                     <span className="flex w-6 items-center justify-center max-sm:hidden">
                       <span
                         aria-hidden
-                        className="hidden size-4 items-center justify-center rounded bg-sky-600 text-white group-hover:flex group-focus-visible:flex"
+                        className="hidden size-4 items-center justify-center rounded-sm bg-foreground text-background group-hover:flex group-focus-visible:flex"
                       >
                         <PlusIcon className="size-3" />
                       </span>
@@ -648,22 +643,27 @@ export function Hunk({
                     <span className="hidden w-9 pr-2 text-right max-sm:block">
                       {n?.new ?? n?.old ?? ""}
                     </span>
+                    {bracket === undefined ? null : (
+                      <span
+                        aria-hidden
+                        data-bracket={bracket.kind}
+                        data-open={bracket.open ? "" : undefined}
+                        data-close={bracket.close ? "" : undefined}
+                      />
+                    )}
                   </span>
                   <span
                     title={earlier === null ? undefined : `Added in commit ${earlier + 1}`}
                     className={cn(
                       "wrap-mark relative flex w-5 shrink-0 select-none justify-center",
-                      op === "+" && "text-emerald-700 dark:text-emerald-400",
-                      op === "-" && "text-rose-700 dark:text-rose-400",
+                      op === "+" && "text-add",
+                      op === "-" && "text-del",
                     )}
                   >
                     {earlier === null ? (
                       op
                     ) : (
-                      <span
-                        aria-hidden
-                        className="mt-2 size-1 rounded-full bg-[var(--gutter-fg)]/60"
-                      />
+                      <span aria-hidden className="mt-2 size-1 rounded-full bg-ochre" />
                     )}
                   </span>
                   <span
@@ -707,13 +707,13 @@ export function Hunk({
           {unshown > 0 ? (
             <button
               type="button"
-              className="flex w-full items-center h-7 gap-2 border-t bg-muted/40 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+              className="fold-rule caps flex h-8 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
               onClick={() => setLimit(cap + MORE_ROWS)}
             >
-              <span className="flex w-[calc(var(--code-x)-20px)] shrink-0 justify-end">
-                <ChevronsUpDownIcon aria-hidden className="size-3.5" />
+              <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
+                <ChevronsUpDownIcon aria-hidden className="size-3" />
+                Show {Math.min(MORE_ROWS, unshown)} more of {unshown} lines
               </span>
-              Show {Math.min(MORE_ROWS, unshown)} more of {unshown} lines
             </button>
           ) : null}
         </div>
@@ -736,7 +736,7 @@ export function Hunk({
         </Button>
       )}
       {loose.length > 0 ? (
-        <MarginNote anchor="block" className="border-t px-1 pb-1">
+        <MarginNote anchor="block" className="pt-2">
           {loose}
         </MarginNote>
       ) : null}
@@ -814,4 +814,38 @@ function CoverageDetails({
       ) : null}
     </Popover>
   );
+}
+
+type Bracket = {
+  readonly kind: "concern" | "thread";
+  readonly open: boolean;
+  readonly close: boolean;
+};
+
+/**
+ * Where a proofreader's bracket runs in the gutter: over each run of shown rows a concern names
+ * (vermilion) or, failing that, a thread is about (ochre). A run opens with a serif at its top
+ * and closes with one at its bottom; a gap or a fold between rows ends it.
+ */
+function brackets(
+  shown: readonly (Row | Gap)[],
+  concerned: ReadonlySet<number>,
+  discussed: ReadonlySet<number>,
+): ReadonlyMap<number, Bracket> {
+  const kindOf = (row: Row | Gap | undefined): Bracket["kind"] | null => {
+    if (row?.kind !== "line") return null;
+    if (concerned.has(row.line)) return "concern";
+    return discussed.has(row.line) ? "thread" : null;
+  };
+  const out = new Map<number, Bracket>();
+  shown.forEach((row, i) => {
+    const kind = kindOf(row);
+    if (kind === null || row.kind !== "line") return;
+    out.set(row.line, {
+      kind,
+      open: kindOf(shown[i - 1]) !== kind,
+      close: kindOf(shown[i + 1]) !== kind,
+    });
+  });
+  return out;
 }
