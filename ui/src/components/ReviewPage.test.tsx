@@ -26,6 +26,10 @@ test("a banner sits in the sticky chrome and the commit headers stick below it",
 test("once the review ends, Submit becomes the way to the hand-off", async () => {
   const { server } = await renderReview(aState());
   server.push({ type: "ended", review: "/tmp/v1.json" });
+  // The server then closes the stream, which is the end and not a reconnect.
+  server.drop();
+  await expect.element(page.getByRole("alert")).toBeVisible();
+  await expect.element(page.getByText("Reconnecting…")).not.toBeInTheDocument();
   await page.getByRole("banner").getByRole("button", { name: "Open hand-off" }).click();
   await expect.poll(() => location.pathname.endsWith("/report")).toBe(true);
   history.replaceState(null, "", "/");

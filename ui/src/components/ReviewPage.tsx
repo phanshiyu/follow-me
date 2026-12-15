@@ -425,7 +425,7 @@ function useAllViewedCue(): void {
 }
 
 function Page() {
-  const { state, reconnecting } = useReview();
+  const { state, reconnecting, ended } = useReview();
   const { indexOpen } = usePage();
   const definitions = useDefinitions();
   const { goTo, goToPlaces, depart, departures } = definitions;
@@ -483,7 +483,8 @@ function Page() {
                     {definitions.back}
                   </div>
                   <div className="flex items-center justify-end gap-1.5 sm:gap-2">
-                    {reconnecting ? <Reconnecting /> : null}
+                    {/* The server closes the stream once the review ends; that is not a reconnect. */}
+                    {reconnecting && !ended ? <Reconnecting /> : null}
                     <span className="contents max-sm:hidden">
                       <BranchCoverage />
                       <StaleCoverage />
