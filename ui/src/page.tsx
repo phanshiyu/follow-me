@@ -72,7 +72,39 @@ export function useCoverage(): PageCoverage | null {
   return usePage().coverageOn ? data : null;
 }
 
+/** The page header bar's own height. Banners under it add to the chrome; see chromePx. */
 export const HEADER_PX = 44;
+
+/**
+ * How much of the viewport's top the sticky chrome covers: the header bar and any banner under it.
+ * ReviewPage keeps the same figure in the --chrome-h CSS variable for the sticky offsets.
+ */
+export function chromePx(): number {
+  const chrome = document.querySelector<HTMLElement>("[data-chrome]");
+  return chrome === null ? HEADER_PX : chrome.getBoundingClientRect().height;
+}
+
+export type WriteGate = {
+  /** False once the review ended or while the server is away: nothing written would be kept. */
+  readonly canWrite: boolean;
+  /** Why the write controls are off, for their tooltip; null while they work. */
+  readonly reason: string | null;
+};
+
+/** Whether the page can save anything now, and why not when it cannot. */
+export function useWriteGate(): WriteGate {
+  const { ended, reconnecting } = useReview();
+  return useMemo(() => {
+    if (ended)
+      return { canWrite: false, reason: "This review has ended, so nothing more can be saved." };
+    if (reconnecting)
+      return {
+        canWrite: false,
+        reason: "Reconnecting to follow-me. Your drafts are kept; try again in a moment.",
+      };
+    return { canWrite: true, reason: null };
+  }, [ended, reconnecting]);
+}
 
 export function scrollToCommit(index: number): void {
   document.getElementById(`commit-${index + 1}`)?.scrollIntoView({ block: "start" });
@@ -81,12 +113,13 @@ export function scrollToCommit(index: number): void {
 /** The commit section at the top of the viewport and how far it has scrolled under the header. */
 export function spotOfViewport(): Spot {
   let spot: Spot | null = null;
+  const chrome = chromePx();
   for (const section of document.querySelectorAll<HTMLElement>("section[data-commit]")) {
     const top = section.getBoundingClientRect().top;
     // Above the first commit, the spot is how far below the header that commit starts.
-    if (top > HEADER_PX + 1 && spot !== null) break;
-    spot = { commit: Number(section.dataset["commit"]), offset: HEADER_PX - top };
-    if (top > HEADER_PX + 1) break;
+    if (top > chrome + 1 && spot !== null) break;
+    spot = { commit: Number(section.dataset["commit"]), offset: chrome - top };
+    if (top > chrome + 1) break;
   }
   return spot ?? { commit: 0, offset: 0 };
 }
@@ -94,7 +127,7 @@ export function spotOfViewport(): Spot {
 export function scrollToSpot(spot: Spot): void {
   const section = document.getElementById(`commit-${spot.commit + 1}`);
   if (section === null) return;
-  window.scrollBy(0, section.getBoundingClientRect().top - HEADER_PX + spot.offset);
+  window.scrollBy(0, section.getBoundingClientRect().top - chromePx() + spot.offset);
 }
 
 /**
@@ -107,7 +140,8 @@ function useCurrentCommit(): number {
     let frame = 0;
     const measure = () => {
       frame = 0;
-      const line = HEADER_PX + (window.innerHeight - HEADER_PX) / 3;
+      const chrome = chromePx();
+      const line = chrome + (window.innerHeight - chrome) / 3;
       const sections = document.querySelectorAll<HTMLElement>("section[data-commit]");
       let at = 0;
       for (const section of sections) {

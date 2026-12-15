@@ -70,8 +70,10 @@ test("a new plan version shows its banner, keeps the commit in place and carries
     .toBeVisible();
   expect(Math.abs(top() - before)).toBeLessThan(2);
 
-  await page.getByRole("button", { name: "Dismiss" }).click();
-  await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Got it" }).click();
+  await expect
+    .element(page.getByRole("status", { name: "New plan version" }))
+    .not.toBeInTheDocument();
 
   const changed = page.getByRole("article", { name: "Thread" }).first();
   await expect.element(changed.getByText("Code changed since you asked")).toBeVisible();

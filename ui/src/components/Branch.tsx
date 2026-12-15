@@ -5,11 +5,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { answeredCount } from "../lib/answers.ts";
 import { api } from "../lib/api.ts";
 import { composeComment, type Draft } from "../lib/compose.ts";
+import { useMedia } from "../lib/media.ts";
 import { commitStats } from "../lib/rows.ts";
 import { useAnswers, useDerived, usePlacements, useReview } from "../store.tsx";
 import { AnswerCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { CommentBox } from "./CommentBox.tsx";
+import { WriteButton } from "./Gate.tsx";
 import { boxActions } from "./Hunk.tsx";
 import { ThreadCard } from "./Thread.tsx";
 
@@ -25,13 +27,15 @@ function usePostOnBranch() {
 export function AskBranch() {
   const [open, setOpen] = useState(false);
   const post = usePostOnBranch();
+  // Below 1280px the button is only its icon, so a tooltip names it.
+  const wide = useMedia("(min-width: 1280px)");
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm">
-          <MessageCircleQuestionIcon />
-          <span className="hidden xl:inline">Ask about the branch</span>
-        </Button>
+        <WriteButton variant="outline" size="sm" tip={wide ? null : "Ask about the branch"}>
+          <MessageCircleQuestionIcon aria-hidden />
+          <span className="max-xl:sr-only">Ask about the branch</span>
+        </WriteButton>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[420px] p-0">
         <CommentBox

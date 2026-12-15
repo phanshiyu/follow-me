@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { CircleAlertIcon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { commitKey } from "../lib/commit.ts";
-import { HEADER_PX, PageProvider, scrollToCommit, usePage } from "../page.tsx";
+import { navigate } from "../lib/route.ts";
+import { chromePx, PageProvider, scrollToCommit, usePage } from "../page.tsx";
 import { useCoverageData, useReview } from "../store.tsx";
 import { AskBranch, BranchSummary } from "./Branch.tsx";
 import { CommitSection } from "./CommitSection.tsx";
 import { BranchCoverage, CoverageToggle, StaleCoverage, useUncoveredSteps } from "./Coverage.tsx";
 import { GoToProvider, useDefinitions } from "./Definition.tsx";
+import { Tip, WriteButton } from "./Gate.tsx";
 import { focusIndex, Index } from "./Index.tsx";
 import { KeySheet } from "./KeySheet.tsx";
 import { Notices, PageOptions, UnreadMenu } from "./Notices.tsx";
@@ -27,12 +31,13 @@ export function isTyping(event: KeyboardEvent): boolean {
 /** The next unresolved thread below the viewport's top, wrapping to the first. */
 function nextUnresolved(): void {
   const cards = [...document.querySelectorAll<HTMLElement>("article[data-open-thread]")];
-  const next = cards.find((card) => card.getBoundingClientRect().top > HEADER_PX + 60) ?? cards[0];
+  const top = chromePx() + 60;
+  const next = cards.find((card) => card.getBoundingClientRect().top > top) ?? cards[0];
   next?.scrollIntoView({ block: "center" });
 }
 
 function usePageKeys(openStack: () => void, openSheet: () => void, openSubmit: () => void) {
-  const { state } = useReview();
+  const { state, ended } = useReview();
   const {
     current,
     isViewed,
@@ -51,7 +56,8 @@ function usePageKeys(openStack: () => void, openSheet: () => void, openSubmit: (
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Enter" && event.shiftKey && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        openSubmit();
+        if (ended) navigate("report");
+        else openSubmit();
         return;
       }
       if (event.key === "Escape" && pick !== null) {
@@ -127,11 +133,109 @@ function usePageKeys(openStack: () => void, openSheet: () => void, openSubmit: (
     coverageOn,
     setCoverageOn,
     hasCoverage,
+    ended,
   ]);
 }
 
+/**
+ * The sticky top of the page: the header bar and any banner under it. Its height goes into
+ * --chrome-h, which the commit headers and the index stick below, so a banner never covers them.
+ */
+function Chrome({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const chrome = ref.current;
+    if (chrome === null) return;
+    const root = document.documentElement;
+    const measure = () =>
+      root.style.setProperty("--chrome-h", `${chrome.getBoundingClientRect().height}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(chrome);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--chrome-h");
+    };
+  }, []);
+  return (
+    <div ref={ref} data-chrome className="sticky top-0 z-30">
+      {children}
+    </div>
+  );
+}
+
+/** A small pill in the header while the server is away; the write controls say the same. */
+function Reconnecting() {
+  return (
+    <Tip tip="Your drafts are kept. The page carries on once follow-me answers.">
+      <span
+        role="status"
+        className="flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-900 text-xs dark:text-amber-100"
+      >
+        <LoaderCircleIcon aria-hidden className="size-3.5 motion-safe:animate-spin" />
+        <span className="max-sm:sr-only">Reconnecting…</span>
+      </span>
+    </Tip>
+  );
+}
+
+/** Submit review, or once the review has ended, the way to its hand-off. */
+function SubmitButton({ onOpen }: { onOpen: () => void }) {
+  const { ended } = useReview();
+  if (ended)
+    return (
+      <Button size="sm" onClick={() => navigate("report")}>
+        Open hand-off
+      </Button>
+    );
+  return (
+    <WriteButton size="sm" tip="Finish and hand the review to your agent (⌘⇧↵)" onClick={onOpen}>
+      Submit review
+    </WriteButton>
+  );
+}
+
+/**
+ * Strips under the header bar, inside the sticky chrome so they push the page down instead of
+ * covering it: a new plan version until the reviewer has seen it, and a failure or the end.
+ */
+function Banners() {
+  const { error, ended, arrived, dismissArrived } = useReview();
+  return (
+    <>
+      {arrived === null ? null : (
+        <div
+          role="status"
+          aria-label="New plan version"
+          className="flex min-h-8 items-center justify-center gap-3 border-b bg-violet-50 px-4 py-1 text-sm text-violet-950 dark:bg-violet-950 dark:text-violet-50"
+        >
+          <SparklesIcon
+            aria-hidden
+            className="size-4 shrink-0 text-violet-600 dark:text-violet-300"
+          />
+          <span className="min-w-0">{arrived}</span>
+          <Button variant="ghost" size="xs" onClick={dismissArrived}>
+            Got it
+          </Button>
+        </div>
+      )}
+      {error === null && !ended ? null : (
+        <div
+          role="alert"
+          className="flex min-h-8 items-center justify-center gap-2 border-b bg-rose-50 px-4 py-1 text-center text-rose-900 text-sm dark:bg-rose-950 dark:text-rose-100"
+        >
+          <CircleAlertIcon aria-hidden className="size-4 shrink-0" />
+          <span className="min-w-0">
+            {ended ? "This review has ended. Nothing more can be saved here." : error}
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
+
 function Page() {
-  const { state, error, ended, arrived, dismissArrived, reconnecting } = useReview();
+  const { state, reconnecting } = useReview();
   const { indexOpen } = usePage();
   const definitions = useDefinitions();
   const { goTo, goToPlaces, depart, departures } = definitions;
@@ -150,75 +254,57 @@ function Page() {
   return (
     <GoToProvider value={going}>
       <RefsProvider>
-        <div className="min-h-screen">
-          <header className="sticky top-0 z-30 h-11 border-b bg-background/95 backdrop-blur">
-            {/* The actions keep their width; the commit title in the middle truncates before they overlap it. */}
-            <div className="grid h-full grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2 px-4 text-sm">
-              <div className="min-w-0 truncate">
-                <strong>follow-me</strong>
-                <span className="text-muted-foreground">
-                  {" "}
-                  · {state.anchor.branch} → {state.anchor.baseRef} · plan v{state.version}
-                </span>
-              </div>
-              <div className="flex min-w-0 items-center gap-2">
-                {indexOpen ? null : <StackPicker open={stackOpen} onOpenChange={setStackOpen} />}
-                {definitions.back}
-              </div>
-              <div className="flex items-center justify-end gap-2">
-                <BranchCoverage />
-                <StaleCoverage />
-                <CoverageToggle />
-                <UnreadMenu />
-                <AskBranch />
-                <Button size="sm" onClick={() => setSubmitOpen(true)}>
-                  Submit review
-                </Button>
-                <PageOptions />
-              </div>
+        <TooltipProvider delayDuration={400}>
+          <div className="min-h-screen">
+            <Chrome>
+              <header className="h-11 border-b bg-background/95 backdrop-blur">
+                {/* The actions keep their width; the commit title in the middle truncates before they overlap it. */}
+                <div className="grid h-full grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2 px-4 text-sm">
+                  <div className="min-w-0 truncate">
+                    <strong>follow-me</strong>
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · {state.anchor.branch} → {state.anchor.baseRef} · plan v{state.version}
+                    </span>
+                  </div>
+                  <div className="flex min-w-0 items-center gap-2">
+                    {indexOpen ? null : (
+                      <StackPicker open={stackOpen} onOpenChange={setStackOpen} />
+                    )}
+                    {definitions.back}
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    {reconnecting ? <Reconnecting /> : null}
+                    <BranchCoverage />
+                    <StaleCoverage />
+                    <CoverageToggle />
+                    <UnreadMenu />
+                    <AskBranch />
+                    <SubmitButton onOpen={() => setSubmitOpen(true)} />
+                    <PageOptions />
+                  </div>
+                </div>
+              </header>
+              <Banners />
+            </Chrome>
+            <div className="flex">
+              <Index />
+              <main className="min-w-0 flex-1">
+                <div className="mx-auto max-w-[1232px] px-6">
+                  <BranchSummary />
+                  {state.commits.map((commit) => (
+                    <CommitSection key={commitKey(commit)} commit={commit} />
+                  ))}
+                  <WalkthroughBar />
+                </div>
+              </main>
             </div>
-            {reconnecting ? (
-              <div className="border-b bg-amber-500/10 px-6 py-1 text-center text-amber-900 text-sm dark:text-amber-100">
-                Reconnecting… your drafts are kept.
-              </div>
-            ) : null}
-            {arrived === null ? null : (
-              <div
-                role="status"
-                className="absolute top-full left-1/2 mt-2 flex -translate-x-1/2 items-center gap-3 rounded-full border bg-sky-50 py-0.5 pr-1 pl-4 text-sky-900 text-sm shadow-md dark:bg-sky-950 dark:text-sky-100"
-              >
-                <span>{arrived}</span>
-                <Button variant="ghost" size="xs" onClick={dismissArrived}>
-                  Dismiss
-                </Button>
-              </div>
-            )}
-            {error === null && !ended ? null : (
-              <div
-                role="alert"
-                className="border-b bg-rose-500/10 px-6 py-1.5 text-center text-rose-800 text-sm dark:text-rose-200"
-              >
-                {ended ? "This review has ended. Nothing more can be saved here." : error}
-              </div>
-            )}
-          </header>
-          <div className="flex">
-            <Index />
-            <main className="min-w-0 flex-1">
-              <div className="mx-auto max-w-[1232px] px-6">
-                <BranchSummary />
-                {state.commits.map((commit) => (
-                  <CommitSection key={commitKey(commit)} commit={commit} />
-                ))}
-                <WalkthroughBar />
-              </div>
-            </main>
+            {definitions.layer}
+            <Notices />
+            <KeySheet open={sheetOpen} onOpenChange={setSheetOpen} />
+            <SubmitDialog open={submitOpen} onOpenChange={setSubmitOpen} />
           </div>
-          {definitions.layer}
-          <Notices />
-          <KeySheet open={sheetOpen} onOpenChange={setSheetOpen} />
-          <SubmitDialog open={submitOpen} onOpenChange={setSubmitOpen} />
-        </div>
+        </TooltipProvider>
       </RefsProvider>
     </GoToProvider>
   );

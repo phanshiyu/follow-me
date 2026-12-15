@@ -13,6 +13,7 @@ import { api } from "../lib/api.ts";
 import { titleOf } from "../lib/commit.ts";
 import { navigate } from "../lib/route.ts";
 import { useReview } from "../store.tsx";
+import { WriteButton } from "./Gate.tsx";
 import { SeverityChip } from "./Severity.tsx";
 
 /**
@@ -95,9 +96,9 @@ export function SubmitDialog({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Go back
           </Button>
-          <Button disabled={busy} onClick={() => void submit()}>
+          <WriteButton disabled={busy} onClick={() => void submit()}>
             Submit review
-          </Button>
+          </WriteButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

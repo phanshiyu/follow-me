@@ -69,9 +69,9 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
       data-commit={commit.index}
       aria-labelledby={`commit-${commit.index + 1}-title`}
       // The last section fills the viewport so that every commit can scroll to the top.
-      className="scroll-mt-11 pb-10 last:min-h-[calc(100vh-44px)]"
+      className="scroll-mt-[var(--chrome-h,2.75rem)] pb-10 last:min-h-[calc(100vh-var(--chrome-h,2.75rem))]"
     >
-      <header className="sticky top-11 z-20 -mx-6 flex h-11 items-center gap-3 border-b bg-background/95 px-6 backdrop-blur">
+      <header className="sticky top-[var(--chrome-h,2.75rem)] z-20 -mx-6 flex h-11 items-center gap-3 border-b bg-background/95 px-6 backdrop-blur">
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted font-medium text-xs tabular-nums">
           {commit.index + 1}
         </span>
