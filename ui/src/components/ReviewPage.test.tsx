@@ -1,7 +1,11 @@
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { aState } from "../test/factories.ts";
+import { aCoverage, aState } from "../test/factories.ts";
 import { renderReview } from "../test/render.tsx";
+
+afterEach(async () => {
+  await page.viewport(1280, 900);
+});
 
 const chromeHeight = () =>
   document.querySelector("[data-chrome]")?.getBoundingClientRect().height ?? 0;
@@ -59,4 +63,34 @@ test("a new plan version shows a bar with Got it, and Got it takes it away", asy
   await bar.getByRole("button", { name: "Got it" }).click();
   await expect.element(bar).not.toBeInTheDocument();
   await expect.poll(chromeHeight).toBe(44);
+});
+
+test("on a phone the index gives way to the stack, and coverage moves into ⋯", async () => {
+  await page.viewport(390, 844);
+  await renderReview(aState(), (server) => server.on("GET", "/api/coverage", () => aCoverage()));
+  // Hidden on a phone, so it is out of the accessibility tree too.
+  await expect.element(page.getByRole("navigation", { name: "Index" })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("banner").getByText("1/2", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Submit review" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Coverage" })).not.toBeInTheDocument();
+  expect(document.documentElement.scrollWidth).toBe(390);
+
+  await page.getByRole("button", { name: "Page options" }).click();
+  await expect.element(page.getByText("Tests ran 66% of changed lines")).toBeVisible();
+  await page.getByRole("menuitemcheckbox", { name: "Show coverage" }).click();
+  expect(document.querySelector("[data-coverage]")).toBeNull();
+
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  await userEvent.keyboard("s");
+  await expect.element(page.getByRole("menuitem", { name: /Guard add/ })).toBeVisible();
+});
+
+test("with the index open the header keeps ‹1/2› and the name links to every session", async () => {
+  await renderReview(aState());
+  await expect.element(page.getByRole("navigation", { name: "Index" })).toBeVisible();
+  await expect.element(page.getByRole("banner").getByText("1/2", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Next commit" })).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "follow-me" })).toHaveAttribute("href", "/");
 });

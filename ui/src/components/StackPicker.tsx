@@ -12,13 +12,18 @@ import { badgesOf } from "../lib/stack.ts";
 import { scrollToCommit, usePage } from "../page.tsx";
 import { useReview } from "../store.tsx";
 
-/** "Commit 3 of 8 · Guard add ▾" with Prev and Next; the menu lists every commit in full. */
+/**
+ * "Commit 3 of 8 · Guard add ▾" with Prev and Next; the menu lists every commit in full. Compact,
+ * beside the open index that already names the commit, it is only "3/8".
+ */
 export function StackPicker({
   open,
   onOpenChange,
+  compact = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  compact?: boolean;
 }) {
   const { state } = useReview();
   const { current, isViewed, resolved } = usePage();
@@ -37,18 +42,26 @@ export function StackPicker({
       </Button>
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="min-w-0 max-w-[480px] gap-1.5">
-            <span className="hidden min-w-0 truncate min-[900px]:inline">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Commit ${current + 1} of ${total}${here === undefined ? "" : ` · ${titleOf(here.message)}`}`}
+            className="min-w-0 max-w-[300px] gap-1.5 xl:max-w-[480px]"
+          >
+            <span className={cn("hidden min-w-0 truncate", !compact && "min-[900px]:inline")}>
               Commit {current + 1} of {total}
               {here === undefined ? "" : ` · ${titleOf(here.message)}`}
             </span>
-            <span className="min-[900px]:hidden">
+            <span className={cn("tabular-nums", !compact && "min-[900px]:hidden")}>
               {current + 1}/{total}
             </span>
             <ChevronDownIcon />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="center" className="max-h-[70vh] w-[440px]">
+        <DropdownMenuContent
+          align="center"
+          className="max-h-[70vh] w-[min(440px,calc(100vw-24px))]"
+        >
           {state.commits.map((commit) => {
             const badges = badgesOf(commit, state.comments, state.concerns, resolved);
             return (

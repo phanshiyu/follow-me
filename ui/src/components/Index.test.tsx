@@ -51,7 +51,9 @@ test("the open index lists commits under their sections, marks them, and follows
   for (const heading of ["The story", "The steps", "The details", "Wiring"]) {
     await expect.element(index().getByRole("heading", { name: heading })).toBeVisible();
   }
-  await expect.element(page.getByRole("button", { name: /Commit 1 of 8/ })).not.toBeInTheDocument();
+  // Beside the open index, which names the commit, the header keeps only ‹1/8›.
+  await expect.element(page.getByRole("banner").getByText("1/8", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeVisible();
 
   const first = indexEntry(/^1 · Add the number guard import$/);
   await expect.element(first).toHaveAttribute("aria-current", "location");

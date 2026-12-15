@@ -335,7 +335,8 @@ export function Index() {
     <nav
       aria-label="Index"
       className={cn(
-        "sticky top-[var(--chrome-h,2.75rem)] flex h-[calc(100vh-var(--chrome-h,2.75rem))] shrink-0 flex-col border-r bg-muted/20",
+        // On a phone the stack menu in the header is the navigator, and the code needs the width.
+        "sticky top-[var(--chrome-h,2.75rem)] flex max-sm:hidden h-[calc(100vh-var(--chrome-h,2.75rem))] shrink-0 flex-col border-r bg-muted/20",
         indexOpen ? "w-[216px]" : "w-10",
       )}
     >

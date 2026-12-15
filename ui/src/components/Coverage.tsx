@@ -48,8 +48,16 @@ export function CommitCoverage({ commit }: { commit: number }) {
         TONE[tone],
       )}
     >
-      {tally.run} of {tally.total} new lines covered
-      <span aria-hidden className="h-1 w-10 overflow-hidden rounded-full bg-foreground/10">
+      <span className="max-sm:hidden">
+        {tally.run} of {tally.total} new lines covered
+      </span>
+      <span className="sm:hidden" title={`${tally.run} of ${tally.total} new lines covered`}>
+        {tally.run}/{tally.total}
+      </span>
+      <span
+        aria-hidden
+        className="h-1 w-10 max-sm:w-6 overflow-hidden rounded-full bg-foreground/10"
+      >
         <span className={cn("block h-full", BAR[tone])} style={{ width: `${percentOf(tally)}%` }} />
       </span>
     </span>

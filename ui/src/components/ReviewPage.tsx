@@ -13,7 +13,8 @@ import { GoToProvider, useDefinitions } from "./Definition.tsx";
 import { Tip, WriteButton } from "./Gate.tsx";
 import { focusIndex, Index } from "./Index.tsx";
 import { KeySheet } from "./KeySheet.tsx";
-import { Notices, PageOptions, UnreadMenu } from "./Notices.tsx";
+import { Notices, UnreadMenu } from "./Notices.tsx";
+import { PageMenu } from "./PageMenu.tsx";
 import { RefsProvider, WalkthroughBar } from "./Refs.tsx";
 import { StackPicker } from "./StackPicker.tsx";
 import { SubmitDialog } from "./SubmitDialog.tsx";
@@ -92,7 +93,8 @@ function usePageKeys(openStack: () => void, openSheet: () => void, openSubmit: (
           if (here !== undefined) setViewed(here, !isViewed(here));
           break;
         case "s":
-          if (indexOpen) focusIndex();
+          // On a phone the index is hidden, so the stack menu is the way to the list.
+          if (indexOpen && window.matchMedia("(min-width: 640px)").matches) focusIndex();
           else openStack();
           break;
         case "[":
@@ -190,7 +192,7 @@ function SubmitButton({ onOpen }: { onOpen: () => void }) {
     );
   return (
     <WriteButton size="sm" tip="Finish and hand the review to your agent (⌘⇧↵)" onClick={onOpen}>
-      Submit review
+      Submit<span className="max-sm:sr-only"> review</span>
     </WriteButton>
   );
 }
@@ -258,30 +260,42 @@ function Page() {
           <div className="min-h-screen">
             <Chrome>
               <header className="h-11 border-b bg-background/95 backdrop-blur">
-                {/* The actions keep their width; the commit title in the middle truncates before they overlap it. */}
-                <div className="grid h-full grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2 px-4 text-sm">
-                  <div className="min-w-0 truncate">
-                    <strong>follow-me</strong>
-                    <span className="text-muted-foreground">
-                      {" "}
-                      · {state.anchor.branch} → {state.anchor.baseRef} · plan v{state.version}
+                {/*
+                 * The actions keep their width; the branch and the commit title truncate before they
+                 * overlap them. On a phone only the picker and the actions stay: ‹3/7› Ask Submit ⋯.
+                 */}
+                <div className="flex h-full items-center justify-between gap-2 px-3 text-sm sm:grid sm:grid-cols-[minmax(20ch,1fr)_minmax(0,auto)_minmax(max-content,1fr)] sm:px-4">
+                  <div className="flex min-w-0 items-baseline gap-1 max-sm:hidden">
+                    <a
+                      href="/"
+                      title="All sessions"
+                      className="shrink-0 rounded-sm font-semibold outline-none hover:underline focus-visible:outline-2 focus-visible:outline-[var(--focus,var(--ring))] focus-visible:outline-offset-2"
+                    >
+                      follow-me
+                    </a>
+                    <span className="flex min-w-0 items-baseline gap-1 text-muted-foreground">
+                      <span aria-hidden>·</span>
+                      <span className="min-w-0 truncate" title={state.anchor.branch}>
+                        {state.anchor.branch}
+                      </span>
+                      <span className="shrink-0">→ {state.anchor.baseRef}</span>
                     </span>
                   </div>
                   <div className="flex min-w-0 items-center gap-2">
-                    {indexOpen ? null : (
-                      <StackPicker open={stackOpen} onOpenChange={setStackOpen} />
-                    )}
+                    <StackPicker open={stackOpen} onOpenChange={setStackOpen} compact={indexOpen} />
                     {definitions.back}
                   </div>
-                  <div className="flex items-center justify-end gap-2">
+                  <div className="flex items-center justify-end gap-1.5 sm:gap-2">
                     {reconnecting ? <Reconnecting /> : null}
-                    <BranchCoverage />
-                    <StaleCoverage />
-                    <CoverageToggle />
+                    <span className="contents max-sm:hidden">
+                      <BranchCoverage />
+                      <StaleCoverage />
+                      <CoverageToggle />
+                    </span>
                     <UnreadMenu />
                     <AskBranch />
                     <SubmitButton onOpen={() => setSubmitOpen(true)} />
-                    <PageOptions />
+                    <PageMenu />
                   </div>
                 </div>
               </header>
@@ -290,7 +304,7 @@ function Page() {
             <div className="flex">
               <Index />
               <main className="min-w-0 flex-1">
-                <div className="mx-auto max-w-[1232px] px-6">
+                <div className="mx-auto max-w-[1232px] px-3 sm:px-6">
                   <BranchSummary />
                   {state.commits.map((commit) => (
                     <CommitSection key={commitKey(commit)} commit={commit} />
