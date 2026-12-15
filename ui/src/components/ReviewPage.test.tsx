@@ -57,7 +57,7 @@ test("a new plan version shows a bar with Got it, and Got it takes it away", asy
   const { server } = await renderReview(aState());
   server.on("GET", "/api/state", () => aState({ version: JSON.parse("2") }));
   server.push({ type: "version", version: JSON.parse("2"), hash: "h2", carried: [] });
-  const bar = page.getByRole("status", { name: "New plan version" });
+  const bar = page.getByRole("region", { name: "New plan version" });
   await expect.element(bar).toMatchTextContent(/Plan v2/);
   await expect.poll(chromeHeight).toBeGreaterThan(44);
   await bar.getByRole("button", { name: "Got it" }).click();
@@ -156,4 +156,67 @@ test("after a plan swap, First answer goes to the carried thread the agent answe
       return box !== undefined && box.top >= 0 && box.bottom <= window.innerHeight;
     })
     .toBe(true);
+});
+
+const heading = (n: number) =>
+  document.getElementById(`commit-${n}-heading`) ?? document.getElementById(`commit-${n}-title`);
+const announced = () => document.querySelector("[data-announcer]")?.textContent ?? "";
+
+test("j, k, n and the index take focus to the commit they land on", async () => {
+  await renderReview(aGuardedState());
+  await userEvent.keyboard("j");
+  await expect.poll(() => document.activeElement).toBe(heading(2));
+  await userEvent.keyboard("j");
+  await expect.poll(() => document.activeElement).toBe(heading(3));
+  await userEvent.keyboard("k");
+  await expect.poll(() => document.activeElement).toBe(heading(2));
+  await page
+    .getByRole("navigation", { name: "Index" })
+    .getByRole("button", { name: /^6 · / })
+    .click();
+  await expect.poll(() => document.activeElement).toBe(heading(6));
+  await expect
+    .poll(() => document.getElementById("commit-6")?.getBoundingClientRect().top)
+    .toBe(44);
+});
+
+test("the first Tab offers a skip to the first commit", async () => {
+  await renderReview(aState());
+  await userEvent.tab();
+  const skip = page.getByRole("button", { name: "Skip to the first commit" });
+  await expect.element(skip).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => document.activeElement).toBe(heading(1));
+});
+
+test("u and U step through open threads both ways, saying which one of how many", async () => {
+  await renderReview(
+    aGuardedState({
+      comments: [
+        aComment({ id: JSON.parse('"c_aaaaaa"'), body: "First" }),
+        aComment({
+          id: JSON.parse('"c_bbbbbb"'),
+          body: "Second",
+          anchor: { kind: "message", commit: 5 },
+        }),
+      ],
+    }),
+  );
+  const focusedThread = () => document.activeElement?.getAttribute("data-thread-id");
+  await userEvent.keyboard("u");
+  await expect.element(page.getByText("Thread 1 of 2")).toBeVisible();
+  await expect.poll(focusedThread).toBe("c_aaaaaa");
+  await userEvent.keyboard("u");
+  await expect.poll(focusedThread).toBe("c_bbbbbb");
+  await expect.poll(announced).toBe("Thread 2 of 2");
+  await userEvent.keyboard("U");
+  await expect.poll(focusedThread).toBe("c_aaaaaa");
+  await userEvent.keyboard("U");
+  await expect.poll(focusedThread).toBe("c_bbbbbb");
+});
+
+test("marking a commit viewed says so and names the next one", async () => {
+  await renderReview(aState());
+  await page.getByRole("checkbox", { name: "Viewed commit 1" }).click();
+  await expect.poll(announced).toBe("Viewed. Next: commit 2 of 2.");
 });

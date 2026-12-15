@@ -6,7 +6,7 @@ import { filesOf, sectionLabel, titleOf } from "../lib/commit.ts";
 import { percentOf, toneOf } from "../lib/coverage.ts";
 import { describeEntry, groupsOf, type Marks, progressOf, unreadByCommit } from "../lib/outline.ts";
 import { badgesOf } from "../lib/stack.ts";
-import { scrollToCommit, useCoverage, usePage } from "../page.tsx";
+import { fromPointer, scrollToCommit, useCoverage, usePage } from "../page.tsx";
 import { useDerived, usePlacements, useReview } from "../store.tsx";
 import { TONE } from "./Coverage.tsx";
 
@@ -179,7 +179,9 @@ function IndexPanel() {
                       tabIndex={here ? 0 : -1}
                       aria-current={here ? "location" : undefined}
                       aria-label={describeEntry(commit, mine)}
-                      onClick={() => scrollToCommit(commit.index)}
+                      onClick={(event) =>
+                        scrollToCommit(commit.index, { smooth: fromPointer(event) })
+                      }
                       className={cn(
                         "flex w-full items-start gap-2 py-1 pr-2 pl-3 text-left text-[13px] leading-5 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                         here &&
@@ -278,7 +280,9 @@ function IndexRail() {
                           tabIndex={here ? 0 : -1}
                           aria-current={here ? "location" : undefined}
                           aria-label={name}
-                          onClick={() => scrollToCommit(commit.index)}
+                          onClick={(event) =>
+                            scrollToCommit(commit.index, { smooth: fromPointer(event) })
+                          }
                           className={cn(
                             "relative flex h-7 w-full items-center justify-center text-muted-foreground text-xs tabular-nums outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                             mine?.viewed && "text-emerald-700 dark:text-emerald-400",

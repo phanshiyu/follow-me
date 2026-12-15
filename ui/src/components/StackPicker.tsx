@@ -1,4 +1,5 @@
 import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -28,6 +29,7 @@ export function StackPicker({
   const { state } = useReview();
   const { current, isViewed, resolved } = usePage();
   const placements = usePlacements();
+  const picked = useRef(false);
   const total = state.commits.length;
   const here = state.commits[current];
   return (
@@ -62,6 +64,12 @@ export function StackPicker({
         <DropdownMenuContent
           align="center"
           className="max-h-[70vh] w-[min(440px,calc(100vw-24px))]"
+          // A picked commit took focus to its heading; closing must not pull it back here.
+          onCloseAutoFocus={(event) => {
+            if (!picked.current) return;
+            picked.current = false;
+            event.preventDefault();
+          }}
         >
           {state.commits.map((commit) => {
             const badges = badgesOf(commit, state.comments, state.concerns, resolved, placements);
@@ -69,7 +77,10 @@ export function StackPicker({
               <DropdownMenuItem
                 key={commit.index}
                 className={cn("items-start gap-2", commit.index === current && "bg-muted/60")}
-                onSelect={() => scrollToCommit(commit.index)}
+                onSelect={() => {
+                  picked.current = true;
+                  scrollToCommit(commit.index);
+                }}
               >
                 <span className="w-5 shrink-0 text-right text-muted-foreground tabular-nums">
                   {commit.index + 1}

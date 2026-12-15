@@ -17,7 +17,7 @@ import {
   type Marks,
 } from "../lib/outline.ts";
 import { commitStats } from "../lib/rows.ts";
-import { scrollToCommit, usePage } from "../page.tsx";
+import { fromPointer, scrollToCommit, usePage } from "../page.tsx";
 import { useAnswers, useDerived, usePlacements, useReview } from "../store.tsx";
 import { AnswerCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
@@ -96,8 +96,8 @@ function Progress({ marks }: { marks: readonly Marks[] }) {
                 type="button"
                 aria-label={name}
                 aria-current={commit.index === current ? "location" : undefined}
-                onClick={() => scrollToCommit(commit.index)}
-                className="group relative flex h-6 w-full items-center rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-[var(--focus,var(--ring))] focus-visible:outline-offset-1"
+                onClick={(event) => scrollToCommit(commit.index, { smooth: fromPointer(event) })}
+                className="group relative flex h-6 w-full items-center rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-1"
               >
                 <span
                   className={cn(
@@ -200,7 +200,11 @@ export function BranchSummary() {
                 </span>
               )}
               {next === null ? null : (
-                <Button variant="outline" size="sm" onClick={() => scrollToCommit(next)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={(event) => scrollToCommit(next, { smooth: fromPointer(event) })}
+                >
                   Continue: commit {next + 1}
                   <ArrowDownIcon aria-hidden />
                 </Button>

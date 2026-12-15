@@ -7,10 +7,12 @@ import {
   useMemo,
   useState,
 } from "react";
+import { announce } from "./lib/announce.ts";
 import { commitKey } from "./lib/commit.ts";
 import type { BoxKind } from "./lib/compose.ts";
 import type { PageCoverage } from "./lib/coverage.ts";
 import type { Spot } from "./lib/history.ts";
+import { flash } from "./lib/jump.ts";
 import { indexOpenAtStart } from "./lib/outline.ts";
 import type { Pick } from "./lib/selection.ts";
 import { loadSet, saveSet } from "./lib/storage.ts";
@@ -106,8 +108,59 @@ export function useWriteGate(): WriteGate {
   }, [ended, reconnecting]);
 }
 
-export function scrollToCommit(index: number): void {
-  document.getElementById(`commit-${index + 1}`)?.scrollIntoView({ block: "start" });
+/** The commit's heading: stream A's h2#commit-N-heading once it lands, else the title h2. */
+function headingOf(index: number): HTMLElement | null {
+  return (
+    document.getElementById(`commit-${index + 1}-heading`) ??
+    document.getElementById(`commit-${index + 1}-title`)
+  );
+}
+
+/** A short ring on the commit's number, so the eye finds where a jump landed. */
+function markArrival(index: number): void {
+  const badge = document.querySelector(`#commit-${index + 1} header > span:first-child`);
+  if (badge !== null) flash(badge, "commit-arrive");
+}
+
+/** How far a smooth scroll may travel before a jump teleports instead: three screens. */
+const SMOOTH_SCREENS = 3;
+
+/**
+ * Brings a commit under the header and moves focus to its heading, so the next Tab starts there
+ * and a screen reader names it. A jump the pointer asked for glides when it is short and motion is
+ * allowed; one from the keyboard lands at once, with only the ring on its number as a cue.
+ */
+export function scrollToCommit(index: number, how: { smooth?: boolean } = {}): void {
+  const section = document.getElementById(`commit-${index + 1}`);
+  if (section === null) return;
+  const by = section.getBoundingClientRect().top - chromePx();
+  const smooth =
+    how.smooth === true &&
+    Math.abs(by) <= SMOOTH_SCREENS * window.innerHeight &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const heading = headingOf(index);
+  // Until every heading carries tabIndex={-1}, give it one so focus can land there.
+  if (heading !== null && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+  heading?.focus({ preventScroll: true });
+  if (!smooth) {
+    window.scrollBy(0, by);
+    markArrival(index);
+    return;
+  }
+  window.scrollBy({ top: by, behavior: "smooth" });
+  let landed = false;
+  const land = () => {
+    if (landed) return;
+    landed = true;
+    markArrival(index);
+  };
+  window.addEventListener("scrollend", land, { once: true });
+  setTimeout(land, 700);
+}
+
+/** A click from the pointer has a detail count; Enter or Space on a button has none. */
+export function fromPointer(event: { readonly detail: number }): boolean {
+  return event.detail > 0;
 }
 
 /** The commit section at the top of the viewport and how far it has scrolled under the header. */
@@ -248,8 +301,17 @@ export function PageProvider({ children }: { children: ReactNode }) {
       isViewed: (commit) => viewed.has(commitKey(commit)),
       setViewed: (commit, on) => {
         toggle(commitKey(commit), on);
-        if (!on) return;
+        if (!on) {
+          announce(`Commit ${commit.index + 1} marked not viewed.`);
+          return;
+        }
         const next = state.commits.find((c) => c.index > commit.index && !viewed.has(commitKey(c)));
+        const total = state.commits.length;
+        announce(
+          next === undefined
+            ? `Viewed. Commit ${commit.index + 1} of ${total}.`
+            : `Viewed. Next: commit ${next.index + 1} of ${total}.`,
+        );
         if (next !== undefined) requestAnimationFrame(() => scrollToCommit(next.index));
       },
       isFileViewed: (commit, path) => viewed.has(fileKey(commit, path)),

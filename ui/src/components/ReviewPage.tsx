@@ -1,8 +1,18 @@
 import { CircleAlertIcon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { announce } from "../lib/announce.ts";
 import { commitKey } from "../lib/commit.ts";
+import { flash } from "../lib/jump.ts";
 import { useDocumentHidden } from "../lib/media.ts";
 import { navigate } from "../lib/route.ts";
 import { chromePx, PageProvider, scrollToCommit, usePage } from "../page.tsx";
@@ -30,15 +40,54 @@ export function isTyping(event: KeyboardEvent): boolean {
   );
 }
 
-/** The next unresolved thread below the viewport's top, wrapping to the first. */
-function nextUnresolved(): void {
+/** The thread card u or U last landed on, so the next step counts from it. */
+let lastThread: HTMLElement | null = null;
+
+/**
+ * u and U: the next or previous unresolved thread, wrapping around, counted from the card the last
+ * step landed on while it is still on screen, else from the middle of the viewport. The card is
+ * centred and takes focus; the answer is "Thread 2 of 3", or null when there are none.
+ */
+function stepThread(dir: 1 | -1): string | null {
   const cards = [...document.querySelectorAll<HTMLElement>("article[data-open-thread]")];
-  const top = chromePx() + 60;
-  const next = cards.find((card) => card.getBoundingClientRect().top > top) ?? cards[0];
-  next?.scrollIntoView({ block: "center" });
+  if (cards.length === 0) return null;
+  const mid = window.innerHeight / 2;
+  const centre = (card: HTMLElement) => {
+    const box = card.getBoundingClientRect();
+    return (box.top + box.bottom) / 2;
+  };
+  const shown = (card: HTMLElement) => {
+    const box = card.getBoundingClientRect();
+    return box.bottom > chromePx() && box.top < window.innerHeight;
+  };
+  const from = lastThread === null || !shown(lastThread) ? -1 : cards.indexOf(lastThread);
+  let at: number;
+  if (from >= 0) at = (from + dir + cards.length) % cards.length;
+  else if (dir === 1)
+    at = Math.max(
+      0,
+      cards.findIndex((card) => centre(card) > mid + 1),
+    );
+  else {
+    const above = cards.findLastIndex((card) => centre(card) < mid - 1);
+    at = above < 0 ? cards.length - 1 : above;
+  }
+  const card = cards[at];
+  if (card === undefined) return null;
+  card.scrollIntoView({ block: "center" });
+  if (!card.hasAttribute("tabindex")) card.tabIndex = -1;
+  card.focus({ preventScroll: true });
+  flash(card);
+  lastThread = card;
+  return `Thread ${at + 1} of ${cards.length}`;
 }
 
-function usePageKeys(openStack: () => void, openSheet: () => void, openSubmit: () => void) {
+function usePageKeys(
+  openStack: () => void,
+  openSheet: () => void,
+  openSubmit: () => void,
+  say: (text: string) => void,
+) {
   const { state, ended } = useReview();
   const {
     current,
@@ -107,8 +156,11 @@ function usePageKeys(openStack: () => void, openSheet: () => void, openSubmit: (
           setBox(event.key === "f" ? "flag" : "ask");
           break;
         case "u":
-          nextUnresolved();
+        case "U": {
+          const where = stepThread(event.key === "u" ? 1 : -1);
+          say(where ?? "No open threads");
           break;
+        }
         case "?":
           openSheet();
           break;
@@ -137,6 +189,7 @@ function usePageKeys(openStack: () => void, openSheet: () => void, openSubmit: (
     setCoverageOn,
     hasCoverage,
     ended,
+    say,
   ]);
 }
 
@@ -204,11 +257,14 @@ function SubmitButton({ onOpen }: { onOpen: () => void }) {
  */
 function Banners() {
   const { error, ended, arrived, dismissArrived } = useReview();
+  // Said once when it arrives; the bar itself is not a live region, so it is not read twice.
+  useEffect(() => {
+    if (arrived !== null) announce(`${arrived}. The page now shows the new version.`);
+  }, [arrived]);
   return (
     <>
       {arrived === null ? null : (
-        <div
-          role="status"
+        <section
           aria-label="New plan version"
           className="flex min-h-8 items-center justify-center gap-3 border-b bg-violet-50 px-4 py-1 text-sm text-violet-950 dark:bg-violet-950 dark:text-violet-50"
         >
@@ -220,7 +276,7 @@ function Banners() {
           <Button variant="ghost" size="xs" onClick={dismissArrived}>
             Got it
           </Button>
-        </div>
+        </section>
       )}
       {error === null && !ended ? null : (
         <div
@@ -255,6 +311,48 @@ function useTabTitle(): void {
   }, [base, count]);
 }
 
+/** How long "Thread 2 of 3" stays on screen after a step. */
+const READOUT_MS = 1600;
+
+/** A short line that says where a step landed, shown for a moment and read out. */
+function useReadout(): [string | null, (text: string) => void] {
+  const [text, setText] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const say = useCallback((next: string) => {
+    setText(next);
+    announce(next);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setText(null), READOUT_MS);
+  }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return [text, say];
+}
+
+function Readout({ text }: { text: string | null }) {
+  if (text === null) return null;
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-full bg-foreground px-3 py-1 text-background text-sm tabular-nums shadow-lg motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1"
+    >
+      {text}
+    </div>
+  );
+}
+
+/** The first Tab stop: past the header and the overview, straight to the first commit. */
+function SkipLink() {
+  return (
+    <button
+      type="button"
+      onClick={() => scrollToCommit(0)}
+      className="fixed top-2 left-2 z-50 -translate-y-16 rounded-md border bg-background px-3 py-2 font-medium text-sm shadow-lg outline-none focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
+    >
+      Skip to the first commit
+    </button>
+  );
+}
+
 function Page() {
   const { state, reconnecting } = useReview();
   const { indexOpen } = usePage();
@@ -268,16 +366,19 @@ function Page() {
   const [stackOpen, setStackOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
+  const [readout, say] = useReadout();
   usePageKeys(
     () => setStackOpen(true),
     () => setSheetOpen(true),
     () => setSubmitOpen(true),
+    say,
   );
   return (
     <GoToProvider value={going}>
       <RefsProvider>
         <TooltipProvider delayDuration={400}>
           <div className="min-h-screen">
+            <SkipLink />
             <Chrome>
               <header className="h-11 border-b bg-background/95 backdrop-blur">
                 {/*
@@ -289,7 +390,7 @@ function Page() {
                     <a
                       href="/"
                       title="All sessions"
-                      className="shrink-0 rounded-sm font-semibold outline-none hover:underline focus-visible:outline-2 focus-visible:outline-[var(--focus,var(--ring))] focus-visible:outline-offset-2"
+                      className="shrink-0 rounded-sm font-semibold outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
                     >
                       follow-me
                     </a>
@@ -335,6 +436,7 @@ function Page() {
             </div>
             {definitions.layer}
             <Notices />
+            <Readout text={readout} />
             <KeySheet open={sheetOpen} onOpenChange={setSheetOpen} />
             <SubmitDialog open={submitOpen} onOpenChange={setSubmitOpen} />
           </div>

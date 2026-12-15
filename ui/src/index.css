@@ -874,6 +874,28 @@
   animation: thread-flash 1.6s ease-out;
 }
 
+/* === stream C: E26 arrival ring === */
+/* The commit number a jump lands on rings once, so the eye finds it; no motion when reduced. */
+@keyframes commit-arrive {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--focus, var(--ring)) 70%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 8px color-mix(in oklch, var(--focus, var(--ring)) 0%, transparent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .commit-arrive {
+    animation: commit-arrive 600ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .commit-arrive {
+    outline: 2px solid var(--focus, var(--ring));
+    outline-offset: 2px;
+  }
+}
+/* === end stream C: E26 === */
 /* The row a jump to a definition lands on. */
 @keyframes row-flash {
   from {

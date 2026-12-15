@@ -72,7 +72,7 @@ test("a new plan version shows its banner, keeps the commit in place and carries
 
   await page.getByRole("button", { name: "Got it" }).click();
   await expect
-    .element(page.getByRole("status", { name: "New plan version" }))
+    .element(page.getByRole("region", { name: "New plan version" }))
     .not.toBeInTheDocument();
 
   const changed = page.getByRole("article", { name: "Thread" }).first();
