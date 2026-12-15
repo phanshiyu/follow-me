@@ -796,6 +796,12 @@
 [data-code-x][data-cov] {
   --cov-w: 8px;
 }
+/* A phone shows one number column, 36px, and no + cell. */
+@media (width < 40rem) {
+  [data-code-x] {
+    --code-x: calc(56px + var(--cov-w));
+  }
+}
 
 /* === stream A: E31 === a faint ↪ beside every wrapped line of a row, never beside its first. */
 .wrap-mark::after {

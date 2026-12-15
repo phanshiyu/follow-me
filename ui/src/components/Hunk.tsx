@@ -413,202 +413,214 @@ export function Hunk({
           </span>
         )}
       </div>
-      <div
-        ref={container}
-        className="font-mono text-[12.5px] leading-5"
-        role="listbox"
-        aria-multiselectable
-        aria-label={`Rows of ${hunk.path}`}
-        data-path={hunk.path}
-        data-code-x={whole === null ? "2" : "1"}
-        data-cov={coverage === null ? undefined : ""}
-        onMouseUp={onCodeUp}
-      >
-        {shownRows.map((row) => {
-          if (row.kind === "gap") {
-            const count = row.lines.length;
-            const opens = opening(row).length;
-            const label = `${count} unchanged line${count === 1 ? "" : "s"}`;
-            return (
-              <button
-                key={`gap-${row.lines[0]}`}
-                type="button"
-                data-gap={row.edge ?? "middle"}
-                aria-label={opens < count ? `Show ${opens} of ${label}` : `Show ${label}`}
-                className="flex w-full items-center gap-2 bg-muted/40 py-0.5 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
-                onClick={() => openRows(opening(row))}
-              >
-                <span className="flex w-[calc(var(--code-x)-20px)] shrink-0 justify-end">
-                  <ChevronsUpDownIcon aria-hidden className="size-3.5" />
-                </span>
-                <span>{label}</span>
-                {opens < count ? (
-                  <span className="text-muted-foreground/80">· show {opens}</span>
-                ) : null}
-              </button>
-            );
-          }
-          if (row.kind === "fold") {
-            return (
-              // Out of the Tab order: j and k reach that commit, and the rows are the stops here.
-              <button
-                key={`fold-${row.lines[0]}`}
-                type="button"
-                tabIndex={-1}
-                title={`Go to commit ${row.commit + 1}`}
-                className="flex w-full items-center gap-2 bg-muted/40 py-0.5 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground"
-                onClick={() => scrollToCommit(row.commit)}
-              >
-                <span className="flex w-[calc(var(--code-x)-20px)] shrink-0 justify-end">
-                  <ArrowDownIcon aria-hidden className="size-3.5" />
-                </span>
-                <span>
-                  {folded(row.lines.length)}{" "}
-                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-medium text-[10px] text-foreground tabular-nums ring-1 ring-border">
-                    {row.commit + 1}
+      {/* On a phone the code scrolls sideways inside the hunk instead of wrapping to a sliver. */}
+      <div className="max-sm:overflow-x-auto max-sm:[container-type:inline-size]">
+        <div
+          ref={container}
+          className="font-mono text-[12.5px] leading-5 max-sm:w-max max-sm:min-w-full"
+          role="listbox"
+          aria-multiselectable
+          aria-label={`Rows of ${hunk.path}`}
+          data-path={hunk.path}
+          data-code-x={whole === null ? "2" : "1"}
+          data-cov={coverage === null ? undefined : ""}
+          onMouseUp={onCodeUp}
+        >
+          {shownRows.map((row) => {
+            if (row.kind === "gap") {
+              const count = row.lines.length;
+              const opens = opening(row).length;
+              const label = `${count} unchanged line${count === 1 ? "" : "s"}`;
+              return (
+                <button
+                  key={`gap-${row.lines[0]}`}
+                  type="button"
+                  data-gap={row.edge ?? "middle"}
+                  aria-label={opens < count ? `Show ${opens} of ${label}` : `Show ${label}`}
+                  className="flex w-full items-center gap-2 bg-muted/40 py-0.5 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+                  onClick={() => openRows(opening(row))}
+                >
+                  <span className="flex w-[calc(var(--code-x)-20px)] shrink-0 justify-end">
+                    <ChevronsUpDownIcon aria-hidden className="size-3.5" />
                   </span>
-                </span>
-              </button>
-            );
-          }
-          const line = hunk.body[row.line];
-          if (line === undefined) return null;
-          const n = at[row.line];
-          const op = row.mine ? line.op : " ";
-          const picked = range?.has(row.line) ?? pick?.lines.includes(row.line) ?? false;
-          const what = op === "+" ? "Added" : op === "-" ? "Removed" : "Context";
-          const mark = covered?.get(row.line);
-          // The gutter carries a stronger tint than the code, and gives way to the pick's. A whole
-          // file is one long change, so it takes a faint tint and no gutter of its own.
-          const gutter =
-            picked || whole !== null
-              ? null
-              : op === "+"
-                ? "bg-[var(--diff-add-gutter)]"
-                : op === "-"
-                  ? "bg-[var(--diff-del-gutter)]"
-                  : "bg-[var(--gutter-bg)]";
-          const owner = line.op === " " ? undefined : own[line.change];
-          // A line an earlier commit wrote is context here; one a later commit removes still stands.
-          const earlier = !row.mine && line.op === "+" && owner !== undefined ? owner : null;
-          const later = !row.mine && line.op === "-" && owner !== undefined ? owner : null;
-          const indent = indentOf(textOf(line)) + 4;
-          return (
-            <div key={row.line}>
-              <div
-                role="option"
-                aria-selected={picked}
-                aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${line.text.trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}`}
-                tabIndex={row.line === tabStop ? 0 : -1}
-                data-row={row.line}
-                onKeyDown={(event) => onRowKey(event, row.line)}
-                onFocus={() => setFocus(row.line)}
-                onMouseDown={(event) => {
-                  if (event.target instanceof Element && event.target.closest("[data-gutter]")) {
-                    onGutterDown(event, row.line);
-                  }
-                }}
-                onMouseEnter={() => setDrag((d) => (d === null ? d : { ...d, to: row.line }))}
-                className={cn(
-                  "group relative flex outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
-                  op === "+" &&
-                    (whole === null ? "bg-[var(--diff-add-code)]" : "bg-[var(--diff-add-whole)]"),
-                  op === "-" &&
-                    (whole === null ? "bg-[var(--diff-del-code)]" : "bg-[var(--diff-del-whole)]"),
-                  marked.has(row.line) && "shadow-[inset_3px_0_0] shadow-amber-500/70",
-                  picked && "bg-sky-500/20 shadow-[inset_3px_0_0] shadow-sky-500",
-                )}
-              >
-                {coverage === null ? null : (
+                  <span>{label}</span>
+                  {opens < count ? (
+                    <span className="text-muted-foreground/80">· show {opens}</span>
+                  ) : null}
+                </button>
+              );
+            }
+            if (row.kind === "fold") {
+              return (
+                // Out of the Tab order: j and k reach that commit, and the rows are the stops here.
+                <button
+                  key={`fold-${row.lines[0]}`}
+                  type="button"
+                  tabIndex={-1}
+                  title={`Go to commit ${row.commit + 1}`}
+                  className="flex w-full items-center gap-2 bg-muted/40 py-0.5 text-left font-sans text-muted-foreground text-xs outline-none hover:bg-muted hover:text-foreground"
+                  onClick={() => scrollToCommit(row.commit)}
+                >
+                  <span className="flex w-[calc(var(--code-x)-20px)] shrink-0 justify-end">
+                    <ArrowDownIcon aria-hidden className="size-3.5" />
+                  </span>
+                  <span>
+                    {folded(row.lines.length)}{" "}
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-medium text-[10px] text-foreground tabular-nums ring-1 ring-border">
+                      {row.commit + 1}
+                    </span>
+                  </span>
+                </button>
+              );
+            }
+            const line = hunk.body[row.line];
+            if (line === undefined) return null;
+            const n = at[row.line];
+            const op = row.mine ? line.op : " ";
+            const picked = range?.has(row.line) ?? pick?.lines.includes(row.line) ?? false;
+            const what = op === "+" ? "Added" : op === "-" ? "Removed" : "Context";
+            const mark = covered?.get(row.line);
+            // The gutter carries a stronger tint than the code, and gives way to the pick's. A whole
+            // file is one long change, so it takes a faint tint and no gutter of its own.
+            const gutter =
+              picked || whole !== null
+                ? null
+                : op === "+"
+                  ? "bg-[var(--diff-add-gutter)]"
+                  : op === "-"
+                    ? "bg-[var(--diff-del-gutter)]"
+                    : "bg-[var(--gutter-bg)]";
+            const owner = line.op === " " ? undefined : own[line.change];
+            // A line an earlier commit wrote is context here; one a later commit removes still stands.
+            const earlier = !row.mine && line.op === "+" && owner !== undefined ? owner : null;
+            const later = !row.mine && line.op === "-" && owner !== undefined ? owner : null;
+            const indent = indentOf(textOf(line)) + 4;
+            const barHere = row.line === last && box === null && drag === null && pick !== null;
+            const boxHere = row.line === last && box !== null && pick !== null;
+            return (
+              <div key={row.line}>
+                <div
+                  role="option"
+                  aria-selected={picked}
+                  aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${line.text.trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}`}
+                  tabIndex={row.line === tabStop ? 0 : -1}
+                  data-row={row.line}
+                  onKeyDown={(event) => onRowKey(event, row.line)}
+                  onFocus={() => setFocus(row.line)}
+                  onMouseDown={(event) => {
+                    if (event.target instanceof Element && event.target.closest("[data-gutter]")) {
+                      onGutterDown(event, row.line);
+                    }
+                  }}
+                  onMouseEnter={() => setDrag((d) => (d === null ? d : { ...d, to: row.line }))}
+                  className={cn(
+                    "group relative flex outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
+                    op === "+" &&
+                      (whole === null ? "bg-[var(--diff-add-code)]" : "bg-[var(--diff-add-whole)]"),
+                    op === "-" &&
+                      (whole === null ? "bg-[var(--diff-del-code)]" : "bg-[var(--diff-del-whole)]"),
+                    marked.has(row.line) && "shadow-[inset_3px_0_0] shadow-amber-500/70",
+                    picked && "bg-sky-500/20 shadow-[inset_3px_0_0] shadow-sky-500",
+                  )}
+                >
+                  {coverage === null ? null : (
+                    <span
+                      data-coverage={mark?.kind}
+                      data-stale={mark?.stale || undefined}
+                      className={cn("relative w-2 shrink-0 select-none", gutter)}
+                    >
+                      {mark === undefined ? null : (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          aria-label={`Coverage of line ${n?.new}`}
+                          className="absolute inset-0 cursor-pointer"
+                          onClick={() => openDetails(row.line)}
+                        >
+                          <span className="cov-bar" />
+                        </button>
+                      )}
+                    </span>
+                  )}
                   <span
-                    data-coverage={mark?.kind}
-                    data-stale={mark?.stale || undefined}
-                    className={cn("relative w-2 shrink-0 select-none", gutter)}
+                    data-gutter
+                    className={cn(
+                      "flex shrink-0 cursor-pointer select-none text-[var(--gutter-fg)]",
+                      gutter,
+                    )}
                   >
-                    {mark === undefined ? null : (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        aria-label={`Coverage of line ${n?.new}`}
-                        className="absolute inset-0 cursor-pointer"
-                        onClick={() => openDetails(row.line)}
+                    <span className="flex w-6 items-center justify-center max-sm:hidden">
+                      <span
+                        aria-hidden
+                        className="hidden size-4 items-center justify-center rounded bg-sky-600 text-white group-hover:flex group-focus-visible:flex"
                       >
-                        <span className="cov-bar" />
-                      </button>
+                        <PlusIcon className="size-3" />
+                      </span>
+                    </span>
+                    {whole === "added" ? null : (
+                      <span className="w-10 pr-2 text-right max-sm:hidden">
+                        {n?.old ?? (earlier === null ? "" : "·")}
+                      </span>
+                    )}
+                    {whole === "deleted" ? null : (
+                      <span className="w-10 pr-2 text-right max-sm:hidden">
+                        {n?.new ?? (later === null ? "" : "·")}
+                      </span>
+                    )}
+                    {/* One column on a phone: the tip number, or the base one for a removal. */}
+                    <span className="hidden w-9 pr-2 text-right max-sm:block">
+                      {n?.new ?? n?.old ?? ""}
+                    </span>
+                  </span>
+                  <span
+                    title={earlier === null ? undefined : `Added in commit ${earlier + 1}`}
+                    className={cn(
+                      "wrap-mark relative flex w-5 shrink-0 select-none justify-center",
+                      op === "+" && "text-emerald-700 dark:text-emerald-400",
+                      op === "-" && "text-rose-700 dark:text-rose-400",
+                    )}
+                  >
+                    {earlier === null ? (
+                      op
+                    ) : (
+                      <span
+                        aria-hidden
+                        className="mt-2 size-1 rounded-full bg-[var(--gutter-fg)]/60"
+                      />
                     )}
                   </span>
-                )}
-                <span
-                  data-gutter
-                  className={cn(
-                    "flex shrink-0 cursor-pointer select-none text-[var(--gutter-fg)]",
-                    gutter,
-                  )}
-                >
-                  <span className="flex w-6 items-center justify-center">
-                    <span
-                      aria-hidden
-                      className="hidden size-4 items-center justify-center rounded bg-sky-600 text-white group-hover:flex group-focus-visible:flex"
-                    >
-                      <PlusIcon className="size-3" />
-                    </span>
+                  <span
+                    data-code
+                    className="min-w-0 flex-1 whitespace-pre-wrap pr-3 [overflow-wrap:anywhere] [tab-size:4] max-sm:whitespace-pre max-sm:[overflow-wrap:normal]"
+                    // Wrapped code hangs under its own indent plus four, so it never reads as a new line.
+                    style={{ paddingLeft: `${indent}ch`, textIndent: `-${indent}ch` }}
+                  >
+                    <Code line={line} spans={spans?.[row.line]} changed={changed.get(row.line)} />
                   </span>
-                  {whole === "added" ? null : (
-                    <span className="w-10 pr-2 text-right">
-                      {n?.old ?? (earlier === null ? "" : "·")}
-                    </span>
-                  )}
-                  {whole === "deleted" ? null : (
-                    <span className="w-10 pr-2 text-right">
-                      {n?.new ?? (later === null ? "" : "·")}
-                    </span>
-                  )}
-                </span>
-                <span
-                  title={earlier === null ? undefined : `Added in commit ${earlier + 1}`}
-                  className={cn(
-                    "wrap-mark relative flex w-5 shrink-0 select-none justify-center",
-                    op === "+" && "text-emerald-700 dark:text-emerald-400",
-                    op === "-" && "text-rose-700 dark:text-rose-400",
-                  )}
-                >
-                  {earlier === null ? (
-                    op
-                  ) : (
-                    <span
-                      aria-hidden
-                      className="mt-2 size-1 rounded-full bg-[var(--gutter-fg)]/60"
-                    />
-                  )}
-                </span>
-                <span
-                  data-code
-                  className="min-w-0 flex-1 whitespace-pre-wrap pr-3 [overflow-wrap:anywhere] [tab-size:4]"
-                  // Wrapped code hangs under its own indent plus four, so it never reads as a new line.
-                  style={{ paddingLeft: `${indent}ch`, textIndent: `-${indent}ch` }}
-                >
-                  <Code line={line} spans={spans?.[row.line]} changed={changed.get(row.line)} />
-                </span>
+                </div>
+                {barHere || boxHere || under?.has(row.line) || threads.has(row.line) ? (
+                  // Cards stay in view while the code beside them scrolls sideways on a phone.
+                  <div className="max-sm:sticky max-sm:left-0 max-sm:w-[100cqw]">
+                    {barHere ? <PickBar onBox={setBox} /> : null}
+                    {under?.get(row.line)}
+                    {threads.get(row.line)}
+                    {boxHere && pick !== null ? (
+                      <CommentBox
+                        key={`${box}|${boxBody}`}
+                        className="my-2 ml-[var(--code-x)] max-w-[760px] max-sm:mx-1"
+                        kind={box}
+                        initialBody={boxBody ?? ""}
+                        label={`${box === "ask" ? "Ask about" : "Flag"} ${describeRows(hunk.body, at, pick.lines)}`}
+                        onCancel={() => setPick(null)}
+                        actions={boxActions(post)}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
-              {row.line === last && box === null && drag === null && pick !== null ? (
-                <PickBar onBox={setBox} />
-              ) : null}
-              {under?.get(row.line)}
-              {threads.get(row.line)}
-              {row.line === last && box !== null && pick !== null ? (
-                <CommentBox
-                  key={`${box}|${boxBody}`}
-                  className="my-2 ml-[var(--code-x)] max-w-[760px]"
-                  kind={box}
-                  initialBody={boxBody ?? ""}
-                  label={`${box === "ask" ? "Ask about" : "Flag"} ${describeRows(hunk.body, at, pick.lines)}`}
-                  onCancel={() => setPick(null)}
-                  actions={boxActions(post)}
-                />
-              ) : null}
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
       {loose.length > 0 ? <div className="border-t px-1 pb-1">{loose}</div> : null}
       <CoverageDetails

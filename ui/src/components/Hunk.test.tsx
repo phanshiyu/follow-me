@@ -183,7 +183,7 @@ test("rows an earlier commit wrote say so, and later lines fold into a row out o
 
 test("the hunk header names its lines in words and keeps the @@ form in the tooltip", async () => {
   await renderReview(aState());
-  const header = guards().element().previousElementSibling;
+  const header = guards().element().parentElement?.previousElementSibling;
   expect(header?.textContent).toBe("Lines 1–7 · in add");
   expect(header?.getAttribute("title")).toContain("@@ -1,3 +1,7 @@");
 });
@@ -201,5 +201,26 @@ test("a pick offers Ask, then Flag, as 24px buttons in a bar under its last row"
   expect(names).toEqual(["Ask", "Flag"]);
   expect(ask.element().getBoundingClientRect().height).toBe(24);
   // The bar sits under the row, not on its code.
-  expect(bar?.previousElementSibling).toBe(start);
+  expect(bar?.parentElement?.previousElementSibling).toBe(start);
+});
+
+test("on a phone a row shows one number column and its code scrolls instead of wrapping", async () => {
+  await page.viewport(390, 800);
+  try {
+    await renderReview(aState());
+    const added = row(/^Added 4/).element();
+    const numbers = [...added.querySelectorAll("[data-gutter] > span")].filter(
+      (cell) => getComputedStyle(cell).display !== "none",
+    );
+    expect(numbers.map((cell) => cell.textContent)).toEqual(["4"]);
+    const code = added.querySelector("[data-code]");
+    if (code === null) throw new Error("a row has code");
+    expect(getComputedStyle(code).whiteSpace).toBe("pre");
+    const scroller = guards().element().parentElement;
+    if (scroller === null) throw new Error("the rows sit in a scroller");
+    expect(getComputedStyle(scroller).overflowX).toBe("auto");
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  } finally {
+    await page.viewport(1280, 900);
+  }
 });

@@ -71,7 +71,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
       // The last section fills the viewport so that every commit can scroll to the top.
       className="scroll-mt-11 pb-10 last:min-h-[calc(100vh-44px)]"
     >
-      <header className="sticky top-11 z-20 -mx-6 flex h-11 items-center gap-3 border-b bg-background/95 px-6 backdrop-blur">
+      <header className="sticky top-11 z-20 -mx-6 flex h-11 items-center gap-3 border-b bg-background/95 px-6 backdrop-blur max-sm:-mx-3 max-sm:gap-2 max-sm:px-3">
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted font-medium text-xs tabular-nums">
           {commit.index + 1}
         </span>

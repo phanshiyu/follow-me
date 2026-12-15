@@ -48,7 +48,10 @@ export function StackPicker({
             <ChevronDownIcon />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="center" className="max-h-[70vh] w-[440px]">
+        <DropdownMenuContent
+          align="center"
+          className="max-h-[70vh] w-[min(440px,calc(100vw-24px))]"
+        >
           {state.commits.map((commit) => {
             const badges = badgesOf(commit, state.comments, state.concerns, resolved);
             return (
