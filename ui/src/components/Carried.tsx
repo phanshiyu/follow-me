@@ -2,14 +2,16 @@ import { cn } from "@/lib/utils";
 import type { Placement } from "../lib/carried.ts";
 import { nearRows, newRows, whatChanged } from "../lib/whatChanged.ts";
 import { useReview } from "../store.tsx";
+import { responseStatus } from "./Cards.tsx";
 import { Markdown } from "./Markdown.tsx";
-import { ThreadCard } from "./Thread.tsx";
+import { ThreadCard, Turn } from "./Thread.tsx";
 
 const chip = "rounded-full bg-amber-500/15 px-2 py-px text-amber-800 dark:text-amber-300";
 
 /**
  * A thread from the previous plan version, placed in this one. Replies still go to the old
- * comment id, so the conversation carries on where the code now is.
+ * comment id, so the conversation carries on where the code now is. What this plan answered comes
+ * after the replies, because the plan was written after them.
  */
 export function CarriedCard({
   placement,
@@ -80,13 +82,14 @@ export function CarriedCard({
               </section>
             </details>
           )}
-          {response === undefined ? null : (
-            <div className="mt-3 border-l-2 border-sky-500/60 pl-3">
-              <div className="mb-1 font-medium text-xs">Agent</div>
-              <Markdown text={response.note} />
-            </div>
-          )}
         </>
+      }
+      after={
+        response === undefined ? null : (
+          <Turn author="agent" verb={`in v${state.version} · ${responseStatus(response.status)}`}>
+            <Markdown text={response.note} />
+          </Turn>
+        )
       }
     />
   );

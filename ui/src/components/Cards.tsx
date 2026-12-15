@@ -9,13 +9,13 @@ import {
 import { cn } from "@/lib/utils";
 import { type AnswerCard as Answer, askAgain } from "../lib/answers.ts";
 import { api } from "../lib/api.ts";
-import type { PlacedConcern, Severity } from "../lib/wire.ts";
+import type { CommentResponse, PlacedConcern, Severity } from "../lib/wire.ts";
 import { scrollToCommit } from "../page.tsx";
 import { useReview } from "../store.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { SEVERITIES, SeverityChip } from "./Severity.tsx";
-import { Card, Text } from "./Thread.tsx";
+import { Card, Text, Turn, TurnHead } from "./Thread.tsx";
 
 function firstLine(text: string): string {
   return text.split("\n")[0] ?? "";
@@ -92,8 +92,8 @@ export function ConcernCard({
   );
 }
 
-function statusOf(card: Answer): string {
-  const status = card.response?.status;
+/** What a plan's response did with a question: "Answered", "Deferred" and so on. */
+export function responseStatus(status: CommentResponse["status"] | undefined): string {
   if (status === "answered") return "Answered";
   if (status === "deferred") return "Deferred";
   if (status === undefined) return "Not answered";
@@ -122,21 +122,23 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
   const lines = comment.context.lines ?? [];
   return (
     <Card label="Answer to your question" open className={className}>
-      <div className="mb-1 text-muted-foreground text-xs">
-        <span className="font-medium text-foreground">You asked</span> in v{state.previous?.version}{" "}
-        · {statusOf(card)}
-      </div>
+      <TurnHead
+        author="reviewer"
+        verb={`asked in v${state.previous?.version}`}
+        at={comment.createdAt}
+      />
       <Text>{comment.body}</Text>
       {lines.length > 0 ? (
         <pre className="mt-2 overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-xs">
           {lines.join("\n")}
         </pre>
       ) : null}
-      {response === null ? null : (
-        <div className="mt-3 border-l-2 border-sky-500/60 pl-3">
-          <div className="mb-1 font-medium text-xs">Agent</div>
+      {response === null ? (
+        <p className="mt-2 text-muted-foreground text-xs">Not answered in v{state.version}.</p>
+      ) : (
+        <Turn author="agent" verb={`in v${state.version} · ${responseStatus(response.status)}`}>
           <Markdown text={response.note} />
-        </div>
+        </Turn>
       )}
       {place === null && comment.anchor.kind === "hunk" ? (
         <p className="mt-2 text-muted-foreground text-xs">

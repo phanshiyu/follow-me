@@ -874,6 +874,21 @@
   animation: thread-flash 1.6s ease-out;
 }
 
+/* === B: E13 — an agent turn that just became read glows violet once, then settles. === */
+@keyframes turn-flash {
+  from {
+    background-color: var(--ref-tint);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .turn-flash {
+    animation: turn-flash 1.6s ease-out;
+  }
+}
+
 /* The row a jump to a definition lands on. */
 @keyframes row-flash {
   from {

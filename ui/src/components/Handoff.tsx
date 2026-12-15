@@ -17,6 +17,7 @@ import { useReview } from "../store.tsx";
 import { Check } from "./Check.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { SeverityChip } from "./Severity.tsx";
+import { TurnHead } from "./Thread.tsx";
 
 const COMMAND = "follow-me report --json";
 
@@ -104,8 +105,8 @@ function ItemCard({
       {/* The chip already shows the severity line the body opens with. */}
       <Markdown text={said.replace(/^\*\*(blocker|major|minor)\*\*\n\n/, "")} />
       {answer === null ? null : (
-        <div className="mt-3 border-sky-500/60 border-l-2 pl-3">
-          <div className="mb-1 font-medium text-xs">Agent</div>
+        <div className="mt-3 border-[var(--ref-violet)] border-l-2 pl-3">
+          <TurnHead author="agent" />
           <Markdown text={answer} />
         </div>
       )}
@@ -114,12 +115,16 @@ function ItemCard({
           <summary className="cursor-pointer text-xs">{rest.length} more in the thread</summary>
           <div className="mt-2 space-y-2">
             {rest.map((entry, i) => (
-              // The thread is a fixed list in the order it was said.
-              // biome-ignore lint/suspicious/noArrayIndexKey: see above
-              <div key={i}>
-                <div className="font-medium text-foreground text-xs">
-                  {entry.author === "agent" ? "Agent" : "You"}
-                </div>
+              <div
+                // The thread is a fixed list in the order it was said.
+                // biome-ignore lint/suspicious/noArrayIndexKey: see above
+                key={i}
+                className={cn(
+                  "border-l-2 pl-3",
+                  entry.author === "agent" ? "border-[var(--ref-violet)]" : "border-border",
+                )}
+              >
+                <TurnHead author={entry.author} />
                 <Markdown text={entry.body} />
               </div>
             ))}

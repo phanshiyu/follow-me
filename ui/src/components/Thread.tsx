@@ -1,7 +1,12 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { BotIcon, UserIcon } from "lucide-react";
+import { type ReactNode, type Ref, useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
+import { flash } from "../lib/jump.ts";
+import { useSeen } from "../lib/seen.ts";
+import { ago, exactTime, timeOf } from "../lib/time.ts";
+import { useNow } from "../lib/useNow.ts";
 import type { CodeRef, WireComment } from "../lib/wire.ts";
 import { usePage } from "../page.tsx";
 import { useReview } from "../store.tsx";
@@ -23,6 +28,7 @@ export function Card({
   label,
   open = false,
   threadId,
+  ref,
 }: {
   children: React.ReactNode;
   className?: string;
@@ -31,9 +37,11 @@ export function Card({
   open?: boolean;
   /** The comment this card shows, so a notification can find and flash it. */
   threadId?: string;
+  ref?: Ref<HTMLElement>;
 }) {
   return (
     <article
+      ref={ref}
       aria-label={label}
       data-open-thread={open ? "" : undefined}
       data-thread-id={threadId}
@@ -51,6 +59,127 @@ export function Text({ children }: { children: string }) {
   return <p className="max-w-[72ch] whitespace-pre-wrap leading-6">{children}</p>;
 }
 
+type Author = "agent" | "reviewer";
+
+/** Violet with a bot for the agent, a neutral person for the reviewer, the same size everywhere. */
+export function Avatar({ author }: { author: Author }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "grid size-5 shrink-0 place-items-center rounded-full",
+        author === "agent"
+          ? "bg-[var(--ref-violet)] text-white"
+          : "bg-muted text-muted-foreground ring-1 ring-border ring-inset",
+      )}
+    >
+      {author === "agent" ? <BotIcon className="size-3" /> : <UserIcon className="size-3" />}
+    </span>
+  );
+}
+
+/** "3 min ago", moving on by itself, with the exact time on hover. */
+export function When({ at }: { at: string }) {
+  const now = useNow();
+  const ms = timeOf(at);
+  if (ms === null) return null;
+  return (
+    <time dateTime={at} title={exactTime(ms)} className="whitespace-nowrap">
+      {ago(ms, now)}
+    </time>
+  );
+}
+
+/**
+ * Who said it and when: avatar, name, what they did, the time, and a violet dot while the agent's
+ * words are new to the reader. `children` follows, for chips such as a severity.
+ */
+export function TurnHead({
+  author,
+  verb,
+  at,
+  fresh = false,
+  children,
+}: {
+  author: Author;
+  /** "asked", "flagged", "in v2 · Deferred". */
+  verb?: string;
+  at?: string;
+  fresh?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="mb-1 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+      <Avatar author={author} />
+      <span className="font-medium text-foreground">{author === "agent" ? "Agent" : "You"}</span>
+      {verb === undefined ? null : <span>{verb}</span>}
+      {at === undefined ? null : (
+        <>
+          <span aria-hidden>·</span>
+          <When at={at} />
+        </>
+      )}
+      {fresh ? (
+        <span className="flex items-center gap-1 font-medium text-[var(--ref-ink)]">
+          <span aria-hidden className="size-2 rounded-full bg-[var(--ref-violet)]" />
+          New
+        </span>
+      ) : null}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Whether the agent's turn behind this unread key is new to the reader. It marks itself read once
+ * it is on screen, with one soft violet flash so the eye finds what just arrived.
+ */
+function useFresh(notice: string | null) {
+  const { unread, markSeen } = useReview();
+  const fresh = notice !== null && unread.some((n) => n.key === notice);
+  const ref = useRef<HTMLDivElement>(null);
+  const seen = useCallback(() => {
+    if (notice === null) return;
+    markSeen([notice]);
+    if (ref.current !== null) flash(ref.current, "turn-flash");
+  }, [notice, markSeen]);
+  useSeen(ref, fresh, seen);
+  return { fresh, ref };
+}
+
+/**
+ * One turn under the opening words. The agent's carry a violet line, the reviewer's a grey one.
+ */
+export function Turn({
+  author,
+  verb,
+  at,
+  notice = null,
+  children,
+}: {
+  author: Author;
+  verb?: string;
+  at?: string;
+  /** The unread key this turn clears, such as "reply:r_x". */
+  notice?: string | null;
+  children: ReactNode;
+}) {
+  const { fresh, ref } = useFresh(notice);
+  return (
+    <div
+      ref={ref}
+      data-turn={author}
+      className={cn(
+        "mt-3 rounded-r-md border-l-2 py-0.5 pl-3",
+        author === "agent" ? "border-[var(--ref-violet)]" : "border-border",
+      )}
+    >
+      <TurnHead author={author} verb={verb} at={at} fresh={fresh} />
+      {children}
+    </div>
+  );
+}
+
 /** The words of a turn; a reply that only carries a diagram has none. */
 function Body({
   author,
@@ -59,7 +188,7 @@ function Body({
   id,
   own,
 }: {
-  author: "agent" | "reviewer";
+  author: Author;
   text: string;
   refs: readonly CodeRef[] | undefined;
   id: string;
@@ -71,9 +200,23 @@ function Body({
   return <RefBody id={id} text={text} refs={refs} own={own} />;
 }
 
-function who(comment: WireComment): string {
-  if (comment.author === "agent") return "Agent";
-  return comment.kind === "question" ? "You asked" : "You flagged";
+function verbOf(comment: WireComment): string | undefined {
+  if (comment.author === "agent") return undefined;
+  return comment.kind === "question" ? "asked" : "flagged";
+}
+
+/**
+ * Notices about this thread that no single turn clears, such as a new plan version that moved it:
+ * read once the card itself is on screen.
+ */
+function useCardSeen(id: string, turns: ReadonlySet<string>) {
+  const { unread, markSeen } = useReview();
+  const keys = unread.filter((n) => n.thread === id && !turns.has(n.key)).map((n) => n.key);
+  const ref = useRef<HTMLElement>(null);
+  const joined = keys.join("\n");
+  const seen = useCallback(() => markSeen(joined.split("\n")), [joined, markSeen]);
+  useSeen(ref, keys.length > 0, seen);
+  return ref;
 }
 
 /** A thread inline under its lines: the opening words, the replies, Reply and Resolve. */
@@ -82,6 +225,7 @@ export function ThreadCard({
   className,
   chip,
   extra,
+  after,
   label,
 }: {
   comment: WireComment;
@@ -92,28 +236,21 @@ export function ThreadCard({
   chip?: ReactNode;
   /** Shown under the opening words, above the replies. */
   extra?: ReactNode;
+  /** Shown after the replies, such as what a later plan version answered. */
+  after?: ReactNode;
 }) {
   const { run } = useReview();
   const { resolved, setLocallyResolved } = usePage();
   const [replying, setReplying] = useState(false);
   const own = comment.anchor.kind === "plan" ? null : comment.anchor.commit;
-  const { unread, markSeen } = useReview();
-  const mine = unread.filter((n) => n.thread === comment.id).map((n) => n.key);
-  const watched = mine.join();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: watched stands for mine
-  useEffect(() => {
-    if (mine.length === 0) return;
-    const card = document.querySelector(`[data-thread-id="${CSS.escape(comment.id)}"]`);
-    if (card === null) return;
-    const watch = new IntersectionObserver(
-      (entries) => {
-        if (!document.hidden && entries.some((e) => e.isIntersecting)) markSeen(mine);
-      },
-      { threshold: 0.6 },
-    );
-    watch.observe(card);
-    return () => watch.disconnect();
-  }, [watched, comment.id, markSeen]);
+  const author = comment.author ?? "reviewer";
+  const opening = author === "agent" ? `explain:${comment.id}` : null;
+  const turns = new Set([
+    ...(opening === null ? [] : [opening]),
+    ...(comment.replies ?? []).map((r) => `reply:${r.id}`),
+  ]);
+  const cardRef = useCardSeen(comment.id, turns);
+  const { fresh: openingFresh, ref: openingRef } = useFresh(opening);
   if (resolved.has(comment.id)) {
     return (
       <Card
@@ -135,37 +272,37 @@ export function ThreadCard({
   }
   return (
     <Card
+      ref={cardRef}
       label={label ?? (comment.kind === "question" ? "Question thread" : "Thread")}
       className={className}
       threadId={comment.id}
       open
     >
-      <div className="mb-1 flex items-center gap-2 text-muted-foreground text-xs">
-        <span className="font-medium text-foreground">{who(comment)}</span>
-        {comment.severity === undefined ? null : <SeverityChip severity={comment.severity} />}
-        {chip}
+      <div ref={openingRef} data-turn={author} className="rounded-md">
+        <TurnHead
+          author={author}
+          verb={verbOf(comment)}
+          at={comment.createdAt}
+          fresh={openingFresh}
+        >
+          {comment.severity === undefined ? null : <SeverityChip severity={comment.severity} />}
+          {chip}
+        </TurnHead>
+        <Body author={author} text={comment.body} refs={comment.refs} id={comment.id} own={own} />
+        {comment.diagram === undefined ? null : (
+          <div className={cn(comment.body.trim() !== "" && "mt-2")}>
+            <Diagram source={comment.diagram} title="The agent's diagram" />
+          </div>
+        )}
       </div>
-      <Body
-        author={comment.author ?? "reviewer"}
-        text={comment.body}
-        refs={comment.refs}
-        id={comment.id}
-        own={own}
-      />
-      {comment.diagram === undefined ? null : (
-        <div className={cn(comment.body.trim() !== "" && "mt-2")}>
-          <Diagram source={comment.diagram} title="The agent's diagram" />
-        </div>
-      )}
       {extra}
       {(comment.replies ?? []).map((reply) => (
-        <div
+        <Turn
           key={reply.id}
-          className={cn("mt-3 border-l-2 pl-3", reply.author === "agent" && "border-sky-500/60")}
+          author={reply.author}
+          at={reply.createdAt}
+          notice={reply.author === "agent" ? `reply:${reply.id}` : null}
         >
-          <div className="mb-1 font-medium text-xs">
-            {reply.author === "agent" ? "Agent" : "You"}
-          </div>
           <Body author={reply.author} text={reply.body} refs={reply.refs} id={reply.id} own={own} />
           {reply.diagram === undefined ? null : (
             <div className={cn(reply.body.trim() !== "" && "mt-2")}>
@@ -181,8 +318,9 @@ export function ThreadCard({
               )}
             </div>
           )}
-        </div>
+        </Turn>
       ))}
+      {after}
       {replying ? (
         <CommentBox
           className="mt-3 shadow-none"
