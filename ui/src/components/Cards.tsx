@@ -16,7 +16,7 @@ import { useReview } from "../store.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { SEVERITIES, SeverityChip } from "./Severity.tsx";
-import { Card, Text, Turn, TurnHead } from "./Thread.tsx";
+import { Card, ResolveButton, ResolvedRow, Text, Turn, TurnHead } from "./Thread.tsx";
 
 function firstLine(text: string): string {
   return text.split("\n")[0] ?? "";
@@ -114,15 +114,13 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
   const resolve = (resolved: boolean) => run(() => api.resolve(card.id, resolved));
   if (card.resolved) {
     return (
-      <Card
+      <ResolvedRow
         label="Resolved answer"
-        className={cn("flex items-center gap-2 py-1.5 text-muted-foreground", className)}
-      >
-        <span className="min-w-0 truncate">✓ Resolved · {firstLine(comment.body)}</span>
-        <Button variant="link" size="xs" className="ml-auto" onClick={() => void resolve(false)}>
-          Reopen
-        </Button>
-      </Card>
+        text={comment.body}
+        replies={(comment.replies?.length ?? 0) + (response === null ? 0 : 1)}
+        onReopen={() => void resolve(false)}
+        className={className}
+      />
     );
   }
   const lines = comment.context.lines ?? [];
@@ -175,12 +173,10 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
         />
       ) : (
         <div className="mt-2 flex gap-1">
-          <Button size="xs" onClick={() => void resolve(true)}>
-            Resolve
-          </Button>
           <Button variant="ghost" size="xs" onClick={() => setAsking(true)}>
             Ask again
           </Button>
+          <ResolveButton onClick={() => void resolve(true)} />
         </div>
       )}
     </Card>

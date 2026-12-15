@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { aComment, aReply, aState, HUNK } from "../test/factories.ts";
-import { titleOfNotice, unreadOf } from "./unread.ts";
+import { plainText, titleOfNotice, unreadOf } from "./unread.ts";
 import type { ServerEvent } from "./wire.ts";
 
 function event(raw: unknown): ServerEvent {
@@ -67,7 +67,7 @@ describe("unreadOf", () => {
     const unread = unreadOf(new Set(), [agentReply, mine, explain, swap]);
     expect(unread.map((n) => n.key)).toEqual(["reply:r_1", "explain:c_expl00", "version:3"]);
     expect(unread[2]?.thread).toBe("c_aaaaaa");
-    expect(unread[0]?.preview).toBe("Because **a** is read first. Second line.");
+    expect(unread[0]?.preview).toBe("Because a is read first. Second line.");
   });
 
   test("a replayed event counts once, and a seen key drops out", () => {
@@ -109,5 +109,26 @@ describe("titleOfNotice", () => {
       ],
     });
     expect(titleOfNotice(notice, withIt)).toBe("Agent explained commit 3");
+  });
+});
+
+describe("plainText", () => {
+  test("drops markdown marks and keeps the words", () => {
+    expect(plainText("Because **a** is read _first_, see `take()`.")).toBe(
+      "Because a is read first, see take().",
+    );
+    expect(plainText("# Title\n\n> quoted\n\n- one\n- two\n1. three")).toBe(
+      "Title quoted one two three",
+    );
+    expect(plainText("See [the docs](https://x.y) and ![pic](a.png).")).toBe(
+      "See the docs and pic.",
+    );
+    expect(plainText("Look:\n```ts\nconst a = 1;\n```\nthen\n```mermaid\nflowchart LR\n```")).toBe(
+      "Look: [code] then [diagram]",
+    );
+  });
+
+  test("leaves snake_case, a * b and lone marks alone", () => {
+    expect(plainText("rate_limit_key and a * b * c")).toBe("rate_limit_key and a * b * c");
   });
 });

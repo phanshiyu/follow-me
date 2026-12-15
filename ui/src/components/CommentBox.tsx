@@ -106,8 +106,10 @@ export function CommentBox({
     else announce(`${action.label}: sent`);
     onCancel();
   };
+  // Words the reviewer wrote and has not sent: anything but what the box opened with.
+  const unsaved = body.trim() !== "" && body.trim() !== initialBody.trim();
   const cancel = () => {
-    if (body.trim() !== "" && !armed) {
+    if (unsaved && !armed) {
       setArmed(true);
       return;
     }
@@ -191,7 +193,9 @@ export function CommentBox({
             armed ? "font-medium text-foreground" : "hidden text-muted-foreground sm:inline",
           )}
         >
-          {armed ? "Press Esc again to discard" : `${MOD}↵ send · Esc cancel`}
+          {armed
+            ? "Press Esc again to discard"
+            : `${MOD}↵ ${available.some((a) => a.label === "Save") ? "save" : "send"} · Esc cancel`}
         </span>
         <Button
           variant={armed ? "destructive" : "ghost"}

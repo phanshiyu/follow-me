@@ -191,6 +191,9 @@ test("a review session autosaves a draft and ends by writing the Review", async 
     body: JSON.stringify(edited),
   });
   assert.equal(put.status, 200);
+  // The words changed, so the server stamped the edit.
+  const { editedAt } = await jsonOf(put);
+  assert.match(editedAt, /^\d{4}-\d\d-\d\dT/);
 
   const message = await jsonOf(
     await post(run.url, "api/comments", {
@@ -206,7 +209,7 @@ test("a review session autosaves a draft and ends by writing the Review", async 
   assert.deepEqual(draft, {
     schema: "follow-me/review-draft@1",
     planVersion: 3,
-    comments: [edited],
+    comments: [{ ...edited, editedAt }],
   });
 
   const ended = await post(run.url, "api/end", {});
@@ -221,7 +224,7 @@ test("a review session autosaves a draft and ends by writing the Review", async 
     planVersion: 3,
     planHash: "hash-of-v3",
     endedAt: review?.endedAt,
-    comments: [edited],
+    comments: [{ ...edited, editedAt }],
   });
   await assert.rejects(stat(join(run.dir, "v3.draft.json")), { code: "ENOENT" });
   assert.equal((await fetch(new URL("api/state", run.url))).status, 404);
@@ -1478,4 +1481,56 @@ test("presence: an agent's stream counts as listening and never receives presenc
     seen.events.map((e) => e.data.type),
     ["comment"],
   );
+});
+
+test("resolving a thread of this version reaches the state, the event log and the report", async (t) => {
+  const run = await start(t, twoCommitState());
+  const { id } = await jsonOf(
+    await post(run.url, "api/comments", { ...newComment("guard both?"), kind: "question" }),
+  );
+  const res = await post(run.url, "api/resolved", { comment: id, resolved: true });
+  assert.equal(res.status, 200);
+  assert.deepEqual((await jsonOf(res)).resolved, [id]);
+  assert.deepEqual((await jsonOf(await fetch(new URL("api/state", run.url)))).resolved, [id]);
+  const log = await eventsOf(run.url, 1, 0);
+  assert.deepEqual(log.events, [{ seq: 2, type: "resolved", commentId: id, resolved: true }]);
+  const items = await jsonOf(await fetch(new URL("api/report?format=json", run.url)));
+  assert.equal(items.find((i: { id: string }) => i.id === id)?.resolved, true);
+
+  await post(run.url, "api/resolved", { comment: id, resolved: false });
+  assert.deepEqual((await jsonOf(await fetch(new URL("api/state", run.url)))).resolved, []);
+  await post(run.url, "api/resolved", { comment: id, resolved: true });
+  await fetch(new URL(`api/comments/${id}`, run.url), { method: "DELETE" });
+  assert.deepEqual((await jsonOf(await fetch(new URL("api/state", run.url)))).resolved, []);
+
+  assert.equal(
+    (await post(run.url, "api/resolved", { comment: "c_zzzzzz", resolved: true })).status,
+    404,
+  );
+  assert.equal((await post(run.url, "api/resolved", { comment: id })).status, 400);
+  assert.equal((await post(run.url, "api/resolved", { comment: "x", resolved: true })).status, 400);
+});
+
+test("a PUT that changes the words stamps editedAt, and a client cannot claim one", async (t) => {
+  const run = await start(t, twoCommitState());
+  const { id } = await jsonOf(await post(run.url, "api/comments", newComment("why drop old1?")));
+  const state = await jsonOf(await fetch(new URL("api/state", run.url)));
+  const saved = state.comments[0];
+  const put = (body: unknown) =>
+    fetch(new URL(`api/comments/${id}`, run.url), {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  const same = await jsonOf(await put({ ...saved, editedAt: "2000-01-01T00:00:00.000Z" }));
+  assert.equal(same.editedAt, undefined);
+  const changed = await jsonOf(await put({ ...saved, body: "why drop old1 here?" }));
+  assert.match(changed.editedAt, /^\d{4}-\d\d-\d\dT/);
+  assert.notEqual(changed.editedAt, "2000-01-01T00:00:00.000Z");
+  const kept = await jsonOf(await put({ ...saved, body: "why drop old1 here?" }));
+  assert.equal(kept.editedAt, changed.editedAt);
+  await post(run.url, "api/end", {});
+  const review = JSON.parse(await readFile(join(run.dir, "v3.json"), "utf8"));
+  assert.equal(review.comments[0].editedAt, changed.editedAt);
 });

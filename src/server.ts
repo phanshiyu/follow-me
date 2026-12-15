@@ -906,8 +906,15 @@ function hostSession(
             : offerProblem(view, parsed.offer);
         if (problem !== null) throw new HttpError(400, problem);
       }
+      // The server stamps an edit of the words; a client's own editedAt is ignored.
+      const { editedAt: _claimed, ...words } = parsed;
+      const editedAt =
+        before !== undefined && before.body !== parsed.body
+          ? new Date().toISOString()
+          : before?.editedAt;
+      const stamped: Comment = editedAt === undefined ? words : { ...words, editedAt };
       // Replies belong to the conversation, not to the page's copy of the comment.
-      const comment = withReplies(parsed, view.comments.get(target)?.replies);
+      const comment = withReplies(stamped, view.comments.get(target)?.replies);
       view.comments.set(comment.id, comment);
       emit({ type: "comment-updated", comment });
       await saveDraft();
@@ -919,6 +926,7 @@ function hostSession(
       if (gone === undefined) throw new HttpError(404, "no such comment");
       view.comments.delete(target);
       view.excludedComments.delete(gone.id);
+      view.resolved.delete(gone.id);
       emit({ type: "comment-deleted", id: gone.id });
       await saveDraft();
     },
@@ -1022,17 +1030,19 @@ function hostSession(
       emit({ type: "submitted" });
       return { released: 0 };
     },
+    /** Marks a thread of this review resolved or open again, on this version or an earlier one. */
     resolve: async (raw: unknown): Promise<readonly CommentId[]> => {
       open();
       const body = isRecord(raw) ? raw : {};
       const target = body["comment"];
-      const asked = view.comments.has(String(target)) ? undefined : findSaid(view, target);
-      if (asked === undefined || typeof body["resolved"] !== "boolean") {
+      if (!isCommentId(target) || typeof body["resolved"] !== "boolean") {
         throw new HttpError(
           400,
-          "expected { comment: <id of a question of an earlier version>, resolved }",
+          "expected { comment: <id of a comment of this review>, resolved }",
         );
       }
+      const asked = findSaid(view, target);
+      if (asked === undefined) throw new HttpError(404, "no such comment");
       if (body["resolved"]) view.resolved.add(asked.id);
       else view.resolved.delete(asked.id);
       emit({ type: "resolved", commentId: asked.id, resolved: body["resolved"] });

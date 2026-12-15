@@ -398,6 +398,10 @@ files stay the durable record written as it goes (`reviews/vN.draft.json`) and a
 - **Replies.** `Comment.replies` holds the conversation under a comment, posted to
   `POST api/comments/<cid>/replies` by the agent (`follow-me reply`) or the reviewer. They are
   autosaved and written into the review. A page's `PUT` of a comment never overwrites them.
+- **Edit, delete, resolve.** A `PUT` that changes a comment's body stamps `editedAt` (a client's own
+  value is ignored); `DELETE` removes the comment with its exclusion and resolution. `POST
+  api/resolved { comment, resolved }` marks any thread of the review resolved or open again, of this
+  version or an earlier one, emits `resolved`, and the report and hand-off mark the item resolved.
 - **Row offsets.** `Anchor.hunk.offsets` lists 0-based, strictly ascending positions in the hunk body
   of the rows a reviewer picked, context rows included, within one hunk. `changes` keeps its meaning
   (the change indices among the picked rows) and is `[]` when only context is picked. The server

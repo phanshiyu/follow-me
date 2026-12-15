@@ -1,11 +1,18 @@
-import { BotIcon, MoonIcon, UserIcon } from "lucide-react";
-import { type ReactNode, type Ref, useCallback, useRef, useState } from "react";
+import { BotIcon, CheckIcon, EllipsisIcon, MoonIcon, UserIcon } from "lucide-react";
+import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
 import { flash } from "../lib/jump.ts";
 import { useSeen } from "../lib/seen.ts";
 import { ago, exactTime, timeOf } from "../lib/time.ts";
+import { plainText } from "../lib/unread.ts";
 import { useNow } from "../lib/useNow.ts";
 import type { CodeRef, WireComment } from "../lib/wire.ts";
 import { usePage } from "../page.tsx";
@@ -98,6 +105,7 @@ export function TurnHead({
   author,
   verb,
   at,
+  edited,
   fresh = false,
   children,
 }: {
@@ -105,11 +113,14 @@ export function TurnHead({
   /** "asked", "flagged", "in v2 · Deferred". */
   verb?: string;
   at?: string;
+  /** When the words were last changed, for an "edited" mark. */
+  edited?: string;
   fresh?: boolean;
   children?: ReactNode;
 }) {
+  const editedMs = edited === undefined ? null : timeOf(edited);
   return (
-    <div className="mb-1 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+    <div className="mb-1 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
       <Avatar author={author} />
       <span className="font-medium text-foreground">{author === "agent" ? "Agent" : "You"}</span>
       {verb === undefined ? null : <span>{verb}</span>}
@@ -118,6 +129,11 @@ export function TurnHead({
           <span aria-hidden>·</span>
           <When at={at} />
         </>
+      )}
+      {editedMs === null ? null : (
+        <span title={`Edited ${exactTime(editedMs)}`}>
+          <span aria-hidden>· </span>edited
+        </span>
       )}
       {fresh ? (
         <span className="flex items-center gap-1 font-medium text-[var(--ref-ink)]">
@@ -231,6 +247,114 @@ function WaitingFor({ comment }: { comment: WireComment }) {
   return since === null ? null : <WaitingLine since={since} />;
 }
 
+/** "Resolve" the same everywhere: a quiet button with a check. */
+export function ResolveButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button variant="ghost" size="xs" onClick={onClick}>
+      <CheckIcon aria-hidden />
+      Resolve
+    </Button>
+  );
+}
+
+/** A resolved thread folded to one line: its first words, how long it ran, and Reopen. */
+export function ResolvedRow({
+  label,
+  threadId,
+  text,
+  replies,
+  onReopen,
+  className,
+}: {
+  label: string;
+  threadId?: string;
+  text: string;
+  replies: number;
+  onReopen: () => void;
+  className?: string;
+}) {
+  return (
+    <Card
+      label={label}
+      threadId={threadId}
+      className={cn("flex items-center gap-2 py-1.5 text-muted-foreground", className)}
+    >
+      <CheckIcon aria-hidden className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+      <span className="shrink-0 font-medium text-foreground text-xs">Resolved</span>
+      <span className="min-w-0 truncate text-xs">
+        · {plainText(firstLine(text))}
+        {replies === 0 ? "" : ` · ${replies} ${replies === 1 ? "reply" : "replies"}`}
+      </span>
+      <Button variant="ghost" size="xs" className="ml-auto" onClick={onReopen}>
+        Reopen
+      </Button>
+    </Card>
+  );
+}
+
+/** ⋯ on the reviewer's own words: Edit or Delete. */
+function OwnMenu({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
+  // The choice runs once the menu has closed and let go of focus, so the edit box or the
+  // confirmation can take it instead of ⋯ getting it back.
+  const pending = useRef<(() => void) | null>(null);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-xs" className="ml-auto" aria-label="Your comment">
+          <EllipsisIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-36"
+        onCloseAutoFocus={(event) => {
+          const chosen = pending.current;
+          pending.current = null;
+          if (chosen === null) return;
+          event.preventDefault();
+          chosen();
+        }}
+      >
+        <DropdownMenuItem onSelect={() => (pending.current = onEdit)}>Edit</DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onSelect={() => (pending.current = onDelete)}>
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Asks once before deleting the reviewer's words, which the agent may already have read. */
+function ConfirmDelete({
+  what,
+  onCancel,
+  onDelete,
+}: {
+  what: string;
+  onCancel: () => void;
+  onDelete: () => void;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => cancel.current?.focus(), []);
+  return (
+    <fieldset className="mt-3 flex flex-wrap items-center gap-2 rounded-md bg-destructive/5 px-3 py-2 text-sm">
+      <legend className="sr-only">Delete this {what}</legend>
+      <span>
+        Delete this {what}?{" "}
+        <span className="text-muted-foreground">Your agent may already have seen it.</span>
+      </span>
+      <span className="ml-auto flex gap-1">
+        <Button ref={cancel} variant="ghost" size="xs" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button variant="destructive" size="xs" onClick={onDelete}>
+          Delete
+        </Button>
+      </span>
+    </fieldset>
+  );
+}
+
 /** The words of a turn; a reply that only carries a diagram has none. */
 function Body({
   author,
@@ -293,9 +417,17 @@ export function ThreadCard({
   /** The agent already answered outside the replies, as a later plan version does. */
   answered?: boolean;
 }) {
-  const { run } = useReview();
+  const { run, state } = useReview();
   const { resolved, setLocallyResolved } = usePage();
   const [replying, setReplying] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // The server takes resolves of any thread; a mark this browser kept before that goes too.
+  const resolve = (on: boolean) => {
+    if (!on) setLocallyResolved(comment.id, false);
+    return run(() => api.resolve(comment.id, on));
+  };
+  const what = comment.kind === "question" ? "question" : "flag";
   const own = comment.anchor.kind === "plan" ? null : comment.anchor.commit;
   const author = comment.author ?? "reviewer";
   const opening = author === "agent" ? `explain:${comment.id}` : null;
@@ -305,23 +437,18 @@ export function ThreadCard({
   ]);
   const cardRef = useCardSeen(comment.id, turns);
   const { fresh: openingFresh, ref: openingRef } = useFresh(opening);
+  // Only words said on this version can change: earlier ones are part of a finished review.
+  const mine = author === "reviewer" && state.comments.some((c) => c.id === comment.id);
   if (resolved.has(comment.id)) {
     return (
-      <Card
+      <ResolvedRow
         label="Resolved thread"
         threadId={comment.id}
-        className="flex items-center gap-2 py-1.5 text-muted-foreground"
-      >
-        <span className="min-w-0 truncate">✓ Resolved · {firstLine(comment.body)}</span>
-        <Button
-          variant="link"
-          size="xs"
-          className="ml-auto"
-          onClick={() => setLocallyResolved(comment.id, false)}
-        >
-          Reopen
-        </Button>
-      </Card>
+        text={comment.body}
+        replies={comment.replies?.length ?? 0}
+        onReopen={() => void resolve(false)}
+        className={className}
+      />
     );
   }
   return (
@@ -337,12 +464,41 @@ export function ThreadCard({
           author={author}
           verb={verbOf(comment)}
           at={comment.createdAt}
+          edited={comment.editedAt}
           fresh={openingFresh}
         >
           {comment.severity === undefined ? null : <SeverityChip severity={comment.severity} />}
           {chip}
+          {mine && !editing ? (
+            <OwnMenu
+              onEdit={() => {
+                setDeleting(false);
+                setEditing(true);
+              }}
+              onDelete={() => setDeleting(true)}
+            />
+          ) : null}
         </TurnHead>
-        <Body author={author} text={comment.body} refs={comment.refs} id={comment.id} own={own} />
+        {editing ? (
+          <CommentBox
+            className="mt-2 shadow-none"
+            kind={comment.kind === "question" ? "ask" : "flag"}
+            kinds={false}
+            label={`Edit your ${what}`}
+            initialBody={comment.body}
+            draftKey={`edit|${comment.id}`}
+            onCancel={() => setEditing(false)}
+            actions={() => [
+              {
+                label: "Save",
+                primary: true,
+                run: (d) => run(() => api.update({ ...comment, body: d.body })),
+              },
+            ]}
+          />
+        ) : (
+          <Body author={author} text={comment.body} refs={comment.refs} id={comment.id} own={own} />
+        )}
         {comment.diagram === undefined ? null : (
           <div className={cn(comment.body.trim() !== "" && "mt-2")}>
             <Diagram source={comment.diagram} title="The agent's diagram" />
@@ -376,7 +532,13 @@ export function ThreadCard({
       ))}
       {after}
       {answered || replying ? null : <WaitingFor comment={comment} />}
-      {replying ? (
+      {deleting ? (
+        <ConfirmDelete
+          what={what}
+          onCancel={() => setDeleting(false)}
+          onDelete={() => void run(() => api.remove(comment.id))}
+        />
+      ) : replying ? (
         <CommentBox
           className="mt-3 shadow-none"
           kind="ask"
@@ -394,9 +556,7 @@ export function ThreadCard({
           <Button variant="ghost" size="xs" onClick={() => setReplying(true)}>
             Reply
           </Button>
-          <Button variant="ghost" size="xs" onClick={() => setLocallyResolved(comment.id, true)}>
-            Resolve
-          </Button>
+          <ResolveButton onClick={() => void resolve(true)} />
         </div>
       )}
     </Card>

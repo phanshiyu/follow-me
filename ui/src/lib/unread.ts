@@ -17,8 +17,28 @@ export type Notice = {
 
 const PREVIEW_CHARS = 80;
 
+/**
+ * Markdown as plain words, for one-line previews: code spans keep their text, emphasis, links,
+ * headings, quotes and list marks go, fenced blocks become "[code]" or "[diagram]".
+ */
+export function plainText(markdown: string): string {
+  return markdown
+    .replace(/```(\w*)[\s\S]*?(```|$)/g, (_, lang: string) =>
+      lang === "mermaid" ? " [diagram] " : " [code] ",
+    )
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
+    .replace(/(^|[\s(])([*_])(?=\S)([^*_\n]*?\S)\2(?=[\s).,:;!?]|$)/g, "$1$3")
+    .replace(/~~(.*?)~~/g, "$1")
+    .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function firstWords(text: string): string {
-  const flat = text.replace(/\s+/g, " ").trim();
+  const flat = plainText(text);
   return flat.length <= PREVIEW_CHARS ? flat : `${flat.slice(0, PREVIEW_CHARS).trimEnd()}…`;
 }
 

@@ -1,5 +1,5 @@
 import type { Coverage } from "./coverage.ts";
-import type { Candidate, NewComment, ReportItem, Severity, State } from "./wire.ts";
+import type { Candidate, NewComment, ReportItem, Severity, State, WireComment } from "./wire.ts";
 
 /** "/s/<id>": every session API sits under it, and the page is served at its root. */
 export const sessionPrefix = /^\/s\/[^/]+/.exec(location.pathname)?.[0] ?? "";
@@ -59,6 +59,12 @@ export const api = {
     }
     return posted;
   },
+  /** Replaces a comment's words; replies stay the server's, and the server stamps the edit. */
+  update: (comment: WireComment) => {
+    const { replies: _replies, editedAt: _editedAt, ...rest } = comment;
+    return call<WireComment>("PUT", `/api/comments/${encodeURIComponent(comment.id)}`, rest);
+  },
+  remove: (id: string) => call<unknown>("DELETE", `/api/comments/${encodeURIComponent(id)}`),
   reply: (id: string, body: string) =>
     call<{ id: string }>("POST", `/api/comments/${id}/replies`, { author: "reviewer", body }),
   decide: (id: string, decision: "kept" | "dismissed", severity?: Severity) =>
