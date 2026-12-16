@@ -2128,7 +2128,7 @@ test("show <name> prints each definition at the tip with the commit it lands in"
   assert.equal(run(repo.dir, "show", "nowhere").out, "no definition of nowhere at the tip\n");
 });
 
-test("an accepted offer reaches watch and the entry as one line, and next: names it until answered", async (t) => {
+test("an accepted offer or a drawing request reaches watch and the entry as one line, and next: names it until answered", async (t) => {
   const cli = cliIn(t);
   const { run } = cli;
   const repo = makeFixtureRepo();
@@ -2182,30 +2182,55 @@ test("an accepted offer reaches watch and the entry as one line, and next: names
   );
   const second = await accept(commitOffer, { kind: "message", commit: 1 }, flow.label);
 
+  // One press of Draw on one picked row, twice: the second asks nothing new.
+  const row = lib.body.findIndex((r) => r.op === "+");
+  const picked = { kind: "hunk", unit: lib.id, commit: 0, changes: [0], offsets: [row] };
+  const draw = () =>
+    postJson(url, "api/comments", {
+      kind: "question",
+      draw: true,
+      body: "",
+      anchor: picked,
+      context: { commitMessage: "", path: "src/lib.js" },
+    });
+  const third = commentIdIn(await (await draw()).text());
+  assert.equal(commentIdIn(await (await draw()).text()), third);
+
   const from = tipStartOf(lib, diff.units);
-  const to = from + lib.body.filter((row) => row.op !== "-").length - 1;
+  const to = from + lib.body.filter((r) => r.op !== "-").length - 1;
+  const at = from + lib.body.slice(0, row).filter((r) => r.op !== "-").length;
   const lines = [
-    `Reviewer accepted offer ${unitOffer} on src/lib.js:${from}-${to} (commit 1): Draw div as a state machine. Reply with follow-me reply ${first} --diagram <file> [--map <file>].`,
-    `Reviewer accepted offer ${commitOffer} on commit 2: Draw how the rest calls div. Reply with follow-me reply ${second} --diagram <file> [--map <file>].`,
+    `Reviewer asked for a diagram of src/lib.js:${from}-${to} (commit 1): Draw div as a state machine. Reply with follow-me reply ${first} --diagram <file> --map <file>.`,
+    `Reviewer asked for a diagram of commit 2: Draw how the rest calls div. Reply with follow-me reply ${second} --diagram <file>.`,
+    `Reviewer asked for a diagram of src/lib.js:${at} (commit 1). Reply with follow-me reply ${third} --diagram <file>.`,
   ];
   const watched = run(repo.dir, "watch", "--since", "0");
   assert.equal(watched.code, 0, watched.err);
   assert.equal(watched.out.split("\nnext:")[0], lines.join("\n"));
 
-  const waits = (offer: string, comment: string) =>
-    `next: the reviewer is still working; offer ${offer} waits for your diagram: follow-me reply ${comment} --diagram <file> [--map <file>], then run follow-me again\n`;
+  const waits = (comment: string) =>
+    `next: the reviewer is still working; ${comment} waits for your diagram: follow-me reply ${comment} --diagram <file>, then run follow-me again\n`;
   const heard = run(repo.dir, "--wait", "0");
-  assert.equal(heard.out, `${lines.join("\n")}\n${waits(unitOffer, first)}`);
+  assert.equal(heard.out, `${lines.join("\n")}\n${waits(first)}`);
 
   const diagram = join(repo.dir, "machine.mmd");
   writeFileSync(diagram, "stateDiagram-v2\n  Idle --> Dividing\n");
   assert.equal(run(repo.dir, "reply", first, "--diagram", diagram).code, 0);
-  assert.equal(run(repo.dir, "--wait", "0").out, waits(commitOffer, second));
+  assert.equal(run(repo.dir, "--wait", "0").out, waits(second));
   assert.equal(run(repo.dir, "reply", second, "--diagram", diagram, "--body", "Here.").code, 0);
+  assert.equal(run(repo.dir, "--wait", "0").out, waits(third));
+  assert.equal(run(repo.dir, "reply", third, "--body", "Too small to draw.").code, 0);
   assert.equal(
     run(repo.dir, "--wait", "0").out,
     "next: the reviewer is still working; run follow-me again to keep listening\n",
   );
+  // The reviewer asks again on the thread, so it waits on the agent again.
+  const again = await postJson(url, `api/comments/${third}/replies`, {
+    author: "reviewer",
+    body: "Please draw it anyway.",
+  });
+  assert.equal(again.status, 201);
+  assert.match(run(repo.dir, "--wait", "0").out, new RegExp(`${third} waits for your diagram`));
   await fetch(new URL("api/end", url), { method: "POST" });
 });
 

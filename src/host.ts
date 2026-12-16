@@ -46,7 +46,6 @@ import type {
   Comment,
   CommentId,
   HostedSummary,
-  OfferId,
   PlanVersion,
   ServerEvent,
   ServerRecord,
@@ -402,17 +401,14 @@ export async function fetchComments(
   return out;
 }
 
-/** An offer the reviewer accepted, by the comment that accepted it. */
-export type AcceptedOffer = { readonly offer: OfferId; readonly comment: CommentId };
-
 /**
- * Offers accepted during the hosted review, on this version or a carried one, whose comment has no
- * reply from the agent yet, oldest first.
+ * Drawing requests of the hosted review, accepted offers included, on this version or a carried
+ * one, that wait on the agent: the reviewer spoke last on them. Oldest first.
  */
-export async function fetchWaitingOffers(
+export async function fetchWaitingDrawings(
   port: number,
   summary: HostedSummary,
-): Promise<readonly AcceptedOffer[]> {
+): Promise<readonly CommentId[]> {
   const state = await call(port, "GET", `${summary.url}api/state`);
   if (!isFields(state)) throw new RegistrationError("the server sent no state");
   const comments = Array.isArray(state["comments"]) ? state["comments"] : [];
@@ -426,9 +422,9 @@ export async function fetchWaitingOffers(
   ];
   return said
     .flatMap((c) => (typeof c === "string" ? [] : [c]))
-    .filter((c) => !(c.replies ?? []).some((r) => r.author === "agent"))
+    .filter((c) => c.draw === true && (c.replies ?? []).at(-1)?.author !== "agent")
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .flatMap((c) => (c.offer === undefined ? [] : [{ offer: c.offer, comment: c.id }]));
+    .map((c) => c.id);
 }
 
 /** One long poll of the session's event log: what happened after `since`, or nothing at timeout. */

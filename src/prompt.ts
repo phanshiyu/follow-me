@@ -10,7 +10,6 @@ import type {
   Diff,
   FileCoverage,
   Loc,
-  OfferId,
   PlacedConcern,
   PlanFile,
   PlanVersion,
@@ -149,6 +148,12 @@ function renderPreviousPlan(plan: PlanFile): string {
       return [`${i + 1}. ${commit.message.split("\n")[0] ?? ""}`, ...units].join("\n");
     })
     .join("\n");
+}
+
+/** "question", "diagram request", or a change request by its severity. */
+function kindOf(c: Comment): string {
+  if (c.draw === true) return "diagram request";
+  return c.kind === "question" ? "question" : (c.severity ?? "comment");
 }
 
 function describeAnchor(anchor: Anchor, ctx: Context | null): string {
@@ -341,7 +346,7 @@ function shortQuote(rows: readonly string[]): string[] {
 
 /** One comment in a line or two, with its quote only when the agent cannot see the hunk now. */
 function renderOpen(c: Comment, ctx: Context, quote: boolean): string {
-  const what = c.kind === "question" ? "question" : (c.severity ?? "comment");
+  const what = kindOf(c);
   const lines = [
     `- ${c.id} ${what} on ${describeAnchor(c.anchor, ctx)}: ${JSON.stringify(c.body)}`,
   ];
@@ -1349,28 +1354,41 @@ function said(head: string, body: string): string[] {
   return body.includes("\n") ? [`${head}:`, indented(body)] : [`${head}: ${body}`];
 }
 
+/** "src/a.ts:12-20", the tip lines a hunk keeps, or its path when it is not a text hunk. */
+function hunkPlace(unitId: UnitId, ctx: Context | null): string {
+  const unit = ctx?.units.get(unitId);
+  if (unit?.kind !== "hunk" || ctx === null) return unit?.path ?? unitId;
+  const from = tipStartOf(unit, ctx.units);
+  const kept = unit.body.filter((row) => row.op !== "-").length;
+  return `${unit.path}:${from}-${from + Math.max(kept, 1) - 1}`;
+}
+
+/** Where a drawing request points: the picked rows, the whole hunk, or the commit. */
+function drawingPlace(anchor: Anchor, ctx: Context | null): string {
+  if (anchor.kind === "message") return `commit ${anchor.commit + 1}`;
+  if (anchor.kind !== "hunk") return describeAnchor(anchor, ctx);
+  const pick = ctx === null ? null : pickRows(ctx, anchor);
+  return `${pick?.label ?? hunkPlace(anchor.unit, ctx)} (commit ${anchor.commit + 1})`;
+}
+
 /**
- * The one line that tells the agent a reviewer accepted an offer: where it sits, as the tip lines
- * of its hunk or its commit, its label, and the command that answers it.
+ * The one line that tells the agent a reviewer wants a drawing, an accepted offer included: where,
+ * the offer's label or the reviewer's words, and the command that answers it. A map belongs only to
+ * a state machine, so only a state-machine offer names --map.
  */
-export function acceptedOfferLine(c: Comment, offer: OfferId, ctx: Context | null): string {
+export function drawingLine(c: Comment, ctx: Context | null): string {
   const found = (ctx?.commits ?? []).flatMap((commit, k) =>
-    (commit.offers ?? []).flatMap((o) => (o.id === offer ? [{ o, k }] : [])),
+    (commit.offers ?? []).flatMap((o) => (o.id === c.offer ? [{ o, k }] : [])),
   )[0];
-  let place = describeAnchor(c.anchor, ctx);
-  if (found !== undefined && found.o.unit === undefined) place = `commit ${found.k + 1}`;
-  else if (found?.o.unit !== undefined) {
-    const unit = ctx?.units.get(found.o.unit);
-    let where: string = unit?.path ?? found.o.unit;
-    if (unit?.kind === "hunk" && ctx !== null) {
-      const from = tipStartOf(unit, ctx.units);
-      const kept = unit.body.filter((row) => row.op !== "-").length;
-      where = `${unit.path}:${from}-${from + Math.max(kept, 1) - 1}`;
-    }
-    place = `${where} (commit ${found.k + 1})`;
-  }
-  const label = (found?.o.label ?? c.body).trim().replace(/\.+$/, "");
-  return `Reviewer accepted offer ${offer} on ${place}: ${label}. Reply with follow-me reply ${c.id} --diagram <file> [--map <file>].`;
+  const place =
+    found === undefined
+      ? drawingPlace(c.anchor, ctx)
+      : found.o.unit === undefined
+        ? `commit ${found.k + 1}`
+        : `${hunkPlace(found.o.unit, ctx)} (commit ${found.k + 1})`;
+  const words = (found?.o.label ?? c.body).trim().replace(/\.+$/, "");
+  const map = found?.o.kind === "state-machine" ? " --map <file>" : "";
+  return `Reviewer asked for a diagram of ${place}${words === "" ? "" : `: ${words}`}. Reply with follow-me reply ${c.id} --diagram <file>${map}.`;
 }
 
 /**
@@ -1381,8 +1399,8 @@ function renderEvent(event: ServerEvent, ctx: Context | null): string[] {
   switch (event.type) {
     case "comment": {
       const { comment: c } = event;
-      if (c.offer !== undefined) return [acceptedOfferLine(c, c.offer, ctx)];
-      const what = c.kind === "question" ? "question" : (c.severity ?? "comment");
+      if (c.draw === true) return [drawingLine(c, ctx)];
+      const what = kindOf(c);
       const lines = [`- ${c.id} ${what} on ${describeAnchor(c.anchor, ctx)}`];
       if (c.follows) lines.push(`  asks again after ${c.follows}`);
       lines.push(...shortQuote(anchorRows(ctx, c.anchor)).map((r) => `    ${r}`));
@@ -1441,7 +1459,7 @@ export function renderShownUnit(
 
 /** A comment with every row it was made on, its words and the whole thread under it. */
 export function renderShownComment(c: Comment, ctx: Context, version: PlanVersion): string {
-  const what = c.kind === "question" ? "question" : (c.severity ?? "comment");
+  const what = kindOf(c);
   const lines = [`${c.id} ${what} on plan v${version}, on ${describeAnchor(c.anchor, ctx)}`];
   if (c.follows) lines.push(`asks again after ${c.follows}`);
   const rows = anchorRows(ctx, c.anchor);
