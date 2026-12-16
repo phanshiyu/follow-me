@@ -217,11 +217,12 @@ wire and are displayed by tip line number (`describeLines`).
 
 A commit and any unit may carry `diagram`, Mermaid source, beside `narration`. It parses like
 narration, and `parsePlanFile` rejects one whose first line does not name a Mermaid diagram type.
-The page draws the commit's diagram in a side panel and swaps to a unit's while playback is on that
-unit (`diagramAt`). The server serves Mermaid's ESM entry from `node_modules` at
+The page draws a commit's diagram full width under its message and a unit's full width above its
+hunk; a click opens it in a lightbox that zooms and pans. There is no side panel: a diagram is never
+narrower than the code it explains. See "Drawings" for when the agent draws. The server serves Mermaid's ESM entry from `node_modules` at
 `/vendor/mermaid.mjs` and its chunks beside it, because the ESM build imports them by relative
-path. The page imports it only when the plan has a diagram, and shows Mermaid's error text in the
-panel when a diagram does not render.
+path. The page imports it only when the plan has a diagram, and shows Mermaid's error text in
+place of a diagram that does not render.
 Playback is a script of steps built from the projected commits: a commit begins (its narration,
 else its title, is spoken), each unit begins (its narration is spoken and waited for), then each of
 the commit's own change lines appears or fades out. The UI holds a position into that script, and
@@ -324,11 +325,78 @@ per test run alone. The report uses only files that are not stale: the markdown 
 "coverage: M of K changed lines" under each file heading, and `report --json` gives each flag and kept
 concern over added rows `covered`, true when every executable added row it points at ran.
 
+## Drawings
+
+A picture can save a reviewer a lot of reading, so diagrams come from two sides: the agent draws
+where it judges one helps, and the reviewer can ask for one anywhere, at any time.
+
+- **The agent draws first.** The skill tells the agent to put a `diagram` on a commit or unit
+  wherever a picture says what code and prose cannot: data crossing modules, a state machine, a call
+  sequence, the before and after shape of a structure. The bar is "it helps the reviewer", not
+  "every commit gets one"; `check` counts no diagrams. Where the agent is sure, it draws; it offers
+  (next section) only a picture it is unsure the reviewer wants, typically a state machine with a
+  `--map`, which costs a reply round. The offer limits stay at one per commit and three per plan:
+  with the reviewer able to ask for anything, more chips would only be noise.
+- **The reviewer asks.** `Comment.draw: true` marks a reviewer's question that asks for a diagram,
+  a *drawing request*. The page posts one with one press, no box: Draw on the picked rows (a `hunk`
+  anchor with `offsets`, like Ask), and Draw this commit (a `message` anchor) from the commit's ⋯
+  menu and ⌘K. A whole hunk is its rows picked. The body may be empty: it holds only what the
+  reviewer adds about what to draw (by editing the request), and every renderer derives "a diagram
+  of lines 12–20" from the anchor, so nothing frozen at post time goes stale when commits renumber.
+- **One path with offers.** Accepting an offer is a drawing request that names its offer, with the
+  offer's label as its body. `parseComment` sets `draw` on every comment that carries `offer`, so
+  review files written before `draw` existed read the same, and every reader (server, CLI and page)
+  asks one field; a re-saved file gains the field, which no reader minds. `draw` is exactly `true`,
+  only for a reviewer's question on a `hunk` or `message` anchor (a 400 otherwise), and a `PUT`
+  cannot add or drop it, as it cannot change `offer`. A second request on the same anchor while the
+  first still waits returns the first one's id and emits nothing, so a double press or a key repeat
+  costs the agent one turn, not two.
+- **The agent's line.** One function, `drawingLine` in `prompt.ts`, prints every request:
+  `Reviewer asked for a diagram of <place>[: <words>]. Reply with follow-me reply <cid> --diagram
+  <file>.` The place is `path:a-b (commit N)` in the picked rows' tip lines (as `describeAnchor`
+  prints a pick, base lines when only removals are picked), the hunk's tip lines when no rows are
+  picked, and `commit N` for a commit; an accepted offer's place is its unit or commit. The words are
+  the offer's label, else the reviewer's body when it is not empty. ` --map <file>` is appended only
+  for a `state-machine` offer, the one picture a map belongs to; the skill says a stateDiagram takes
+  one. The offer id is not printed: the agent answers by comment id.
+- **Waiting.** A request waits while the reviewer spoke last on it: no reply yet, or a reviewer reply
+  after the agent's ("redraw it left to right"), the rule `waitingSince` already applies on the page.
+  The entry's `next:` names the oldest waiting request of the hosted review, on this version or a
+  carried one (`fetchWaitingDrawings`, which replaces `fetchWaitingOffers`). An agent reply in words
+  only (declining, or answering in prose) ends the wait like a diagram does.
+- **The report.** A drawing request is a question, listed under Questions as "Reviewer asked for a
+  diagram" plus its words. `report --json` gives a drawing request the body "Asked the agent for a
+  diagram." when it has no words, and for any question puts the latest agent diagram as a `mermaid`
+  block after the body, outside the Answer details, which keep only words and are left out when
+  there are none. Every mermaid block, in both reports, is fenced by `fence()`, which outgrows any
+  backtick run in the source. Like every question, a request starts out of the hand-off (the page excludes it as it posts); the reviewer can include it.
+- **On the page: diagrams are never in the margin.** A thread whose opening or any reply carries a
+  diagram (a drawing request answered, a question answered with `--diagram`, an `explain
+  --diagram`) sits full width in the text column: under its last picked row when it names rows,
+  where a narrow page already puts cards, else at its place, above the hunk for a hunk and under the
+  message for a commit, where plan diagrams and offer chips sit. The diagram opens in the lightbox.
+  A thread with several diagrams shows the latest and folds the earlier ones into a disclosure.
+- **Waiting on the page.** A request on picked rows waits as a note in the margin beside them, like
+  any question, then, drawn, takes the full width under the same rows. A request with no rows (an
+  accepted offer, a whole hunk, a commit) waits where its drawing will land, so pressing a chip never
+  sends the card to the bottom of a long hunk; the full-width pulsing placeholder goes. Carried
+  threads follow the same rules at their placement. `ui/src/lib/drawings.ts` (pure, renamed from
+  `offers.ts`) holds `hasDiagram` and `fullWidth`, the one predicate the margin renderers and the
+  place renderers share.
+- **Keys.** `d` asks for a drawing of the picked rows, beside `a` and `f`, ignoring key repeat, and
+  the pick bar shows Draw beside Ask and Flag. ⌘K lists "Draw commit N" for the commit at the top and
+  "Draw the picked rows" while there is a pick. The key sheet lists `d`. Every Draw control is a write
+  control, gated while the review has ended or the server is away, and a posted request is announced
+  to screen readers ("Asked the agent for a diagram").
+- **Not now.** A request on the whole branch (the `plan` anchor), a one-press Draw on a hunk's
+  caption, and telling the agent when Mermaid fails to render its reply.
+
 ## Offers and state maps
 
 An offer is the agent saying "I can draw this for you". It is neither a concern nor a question, and
 it is written in the plan, where the agent has just read the code: `offers: [{ kind, label }]` on a
-commit or a unit ref, with kind one of `state-machine`, `sequence`, `diagram`.
+commit or a unit ref, with kind one of `state-machine`, `sequence`, `diagram`. Accepting one makes a
+drawing request (see "Drawings").
 
 - **Ids.** Validation gives each offer `o_` plus 8 hex of sha256 over its unit (empty for a commit
   offer) and its label, so a re-plan that moves the same offer to another commit keeps its id. Two
@@ -348,11 +416,10 @@ commit or a unit ref, with kind one of `state-machine`, `sequence`, `diagram`.
   `api/state` sends it, so a later version of the same review never shows either kind as a chip:
   accepted ones are found by `offer` on `comments` and `carried`. A dismissal asks nothing of the
   agent, so it is not news.
-- **The agent's line.** For an accepting comment the digest prints only
-  `Reviewer accepted offer o_… on <path:start-end> (commit N): <label>. Reply with follow-me reply <cid> --diagram <file> [--map <file>].`
-  (`on commit N` for a commit offer), with the place and label read from the plan the comment was
-  made on and the range the hunk's tip lines. While an accepted offer has no agent reply, the entry's
-  `next:` names the oldest one. A reply may be only a diagram: `--body` is optional with
+- **The agent's line.** For an accepting comment the digest prints the drawing request's line (see
+  "Drawings"): `Reviewer asked for a diagram of <path:start-end> (commit N): <label>. Reply with
+  follow-me reply <cid> --diagram <file> --map <file>.`, with the place and label read from the plan
+  the comment was made on, the range the hunk's tip lines, and `--map` only for a state machine. A reply may be only a diagram: `--body` is optional with
   `--diagram`, and the server takes an empty body only then.
 - **State maps.** `Reply.map = { states: { <name>: Loc[] }, transitions?: [{ from, to, event?, at: Loc[] }] }`
   in tip lines ties a stateDiagram to code, so the page can make states clickable and derive their
