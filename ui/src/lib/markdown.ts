@@ -128,6 +128,37 @@ export function blocksOf(text: string, numberOf?: RefNumber): Block[] {
   return blocks;
 }
 
+/**
+ * The most characters of a code line a margin note shows before its frame scrolls a long way: the
+ * note is 300 to 340px, and code in it sets about 8px a character.
+ */
+export const MARGIN_CODE_COLUMNS = 48;
+
+/**
+ * Whether markdown holds something wider than a margin note can show: a table, or a code block
+ * with a line longer than MARGIN_CODE_COLUMNS. A mermaid fence is a diagram, not code.
+ */
+export function isWide(text: string): boolean {
+  const wide = (tokens: readonly Token[]): boolean =>
+    tokens.some((token) => {
+      if (token.type === "table") return true;
+      if (token.type === "code" && "text" in token) {
+        const lang = "lang" in token ? String(token.lang ?? "").trim() : "";
+        return (
+          lang !== "mermaid" &&
+          String(token.text)
+            .split("\n")
+            .some((line) => line.length > MARGIN_CODE_COLUMNS)
+        );
+      }
+      if (token.type === "list" && "items" in token && Array.isArray(token.items)) {
+        return wide(token.items);
+      }
+      return wide(childrenOf(token));
+    });
+  return wide(marked.lexer(text));
+}
+
 function childrenOf(token: Token): readonly Token[] {
   return "tokens" in token && Array.isArray(token.tokens) ? token.tokens : [];
 }

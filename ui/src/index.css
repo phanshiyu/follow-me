@@ -1546,6 +1546,17 @@ body:has(.ref-bar) .toast-stack {
   /* The commit clips its overflow, not its notes' hairline edge. */
   overflow-clip-margin: 4px;
 }
+/*
+ * A thread that breaks out of the margin spans the text column and the margin, so a table or a
+ * diagram gets the page's whole width. Its own box holds its card's margins, so the engine measures
+ * what it takes, and room the engine adds above it (padding-top) never collapses away.
+ */
+[data-span] {
+  display: flow-root;
+}
+[data-manuscript="margin"] [data-span="margin"] {
+  margin-right: calc(-1 * (var(--margin-w) + var(--margin-gap)));
+}
 /* Unplaced for at most a frame: see-through rather than hidden, so focus can still land in it. */
 [data-note="margin"] {
   position: absolute;

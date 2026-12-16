@@ -1,7 +1,9 @@
 // Drawings: the agent's "I can draw this" chips, the reviewer's requests for a diagram, and where a
-// thread with a diagram sits. A diagram is never squeezed into the margin. Pure.
+// thread with a diagram, or with wide words such as a table, sits. Neither is squeezed into the
+// margin. Pure.
 
 import type { Placement } from "./carried.ts";
+import { isWide } from "./markdown.ts";
 import { anchorFor, rowsOfAnchor, snapshotRows } from "./selection.ts";
 import type {
   NewComment,
@@ -48,13 +50,29 @@ export function hasDiagram(comment: WireComment): boolean {
   );
 }
 
+/** The agent's latest words in a thread: its last reply, else the opening of a thread it started. */
+function agentsLatest(comment: WireComment): string | null {
+  const reply = (comment.replies ?? []).findLast((r) => r.author === "agent");
+  if (reply !== undefined) return reply.body;
+  return comment.author === "agent" ? comment.body : null;
+}
+
+/**
+ * The agent's latest words hold something wider than a margin note: a table, or a long code
+ * line. Earlier words scroll in place; only what the agent says last moves the thread.
+ */
+export function hasWideWords(comment: WireComment): boolean {
+  const words = agentsLatest(comment);
+  return words !== null && isWide(words);
+}
+
 /**
  * Whether a thread sits full width in the text column rather than in the margin: once it has a
- * diagram, and while it is a drawing request with no rows of its own, which waits where its
- * drawing will land.
+ * diagram, while the agent's latest words are wider than the margin, and while it is a drawing
+ * request with no rows of its own, which waits where its drawing will land.
  */
 export function fullWidth(comment: WireComment, onRows: boolean): boolean {
-  return hasDiagram(comment) || (comment.draw === true && !onRows);
+  return hasDiagram(comment) || hasWideWords(comment) || (comment.draw === true && !onRows);
 }
 
 /** What sits full width at a place with no row of its own: threads of this version and carried ones. */

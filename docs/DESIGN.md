@@ -382,13 +382,29 @@ where it judges one helps, and the reviewer can ask for one anywhere, at any tim
   where a narrow page already puts cards, else at its place, above the hunk for a hunk and under the
   message for a commit, where plan diagrams and offer chips sit. The diagram opens in the lightbox.
   A thread with several diagrams shows the latest and folds the earlier ones into a disclosure.
+- **Wide words leave the margin too.** A thread whose agent's latest words (its last reply, else the
+  opening of a thread it started) hold a table, or a code line longer than `MARGIN_CODE_COLUMNS`
+  (48), takes the same full-width place. The rule reads the markdown (`isWide` in
+  `ui/src/lib/markdown.ts`), never the rendered width, so a thread cannot flip between the margin
+  and the column as it lays out. Earlier wide words and the reviewer's own stay where they are:
+  every table and code block scrolls sideways in its own frame, which is a named keyboard stop only
+  while it scrolls, so nothing is ever cut off.
+- **Breaking out spans the margin too.** On a wide page every thread that takes the full-width
+  place (a diagram, a table, wide code, a waiting request) spans the text column and the margin
+  together (`MarginSpan` in `components/Margin.tsx`), so its words get the page's whole width
+  rather than the code's. The margin engine treats it as a barrier no note shares a line with:
+  notes whose rows come after it start at its bottom edge, and when a note above would run into it
+  the engine adds room above it (its padding-top) and moves it, and everything after it, down,
+  never the note. Room is measured and set in the engine's same read and write passes, so it
+  follows replies, resizes and fonts like the blocks' own room. Below the breakpoint it keeps to
+  the text column.
 - **Waiting on the page.** A request on picked rows waits as a note in the margin beside them, like
   any question, then, drawn, takes the full width under the same rows. A request with no rows (an
   accepted offer, a whole hunk, a commit) waits where its drawing will land, so pressing a chip never
   sends the card to the bottom of a long hunk; the full-width pulsing placeholder goes. Carried
   threads follow the same rules at their placement. `ui/src/lib/drawings.ts` (pure, renamed from
-  `offers.ts`) holds `hasDiagram` and `fullWidth`, the one predicate the margin renderers and the
-  place renderers share.
+  `offers.ts`) holds `hasDiagram`, `hasWideWords` and `fullWidth`, the one predicate the margin
+  renderers and the place renderers share.
 - **Keys.** `d` asks for a drawing of the picked rows, beside `a` and `f`, ignoring key repeat, and
   the pick bar shows Draw beside Ask and Flag. ⌘K lists "Draw commit N" for the commit at the top and
   "Draw the picked rows" while there is a pick. The key sheet lists `d`. Every Draw control is a write

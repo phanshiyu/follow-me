@@ -62,7 +62,7 @@ import { CarriedCard } from "./Carried.tsx";
 import { type BoxAction, CommentBox } from "./CommentBox.tsx";
 import { MarkDetails } from "./Coverage.tsx";
 import { useDrawPick } from "./Drawings.tsx";
-import { MarginNote, useInMargin } from "./Margin.tsx";
+import { MarginNote, MarginSpan, useInMargin } from "./Margin.tsx";
 import { ThreadCard } from "./Thread.tsx";
 
 /** A row's code: its syntax spans, and what changed against its paired row marked on top. */
@@ -754,9 +754,9 @@ export function Hunk({
                 ) : null}
                 {drawn.has(row.line) ? (
                   // Full width under the rows it draws, scrolling with the code's frame on a phone.
-                  <div data-drawn className="max-sm:sticky max-sm:left-0 max-sm:w-[100cqw]">
+                  <MarginSpan data-drawn className="max-sm:sticky max-sm:left-0 max-sm:w-[100cqw]">
                     {drawn.get(row.line)}
-                  </div>
+                  </MarginSpan>
                 ) : null}
               </div>
             );
@@ -792,7 +792,7 @@ export function Hunk({
           Comment on {describeRows(hunk.body, at, offer.lines).replaceAll("-", "–")}
         </Button>
       )}
-      {drawnLoose}
+      {drawnLoose.length > 0 ? <MarginSpan>{drawnLoose}</MarginSpan> : null}
       {loose.length > 0 ? (
         <MarginNote anchor="block" className="pt-2">
           {loose}

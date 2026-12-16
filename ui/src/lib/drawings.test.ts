@@ -6,6 +6,7 @@ import {
   anOffer,
   aReply,
   aState,
+  aWideTable,
   HUNK,
   OFFER,
 } from "../test/factories.ts";
@@ -18,6 +19,7 @@ import {
   drawRows,
   fullWidth,
   hasDiagram,
+  hasWideWords,
   openOffers,
   wideAt,
 } from "./drawings.ts";
@@ -77,6 +79,28 @@ test("a thread with a diagram is full width, and so is a request with no rows wh
   const request = aComment({ draw: true, kind: "question", body: "" });
   expect(fullWidth(request, true)).toBe(false);
   expect(fullWidth(request, false)).toBe(true);
+});
+
+test("a thread the agent last answered with a table or a long code line is full width", () => {
+  const asked = aComment();
+  const answer = (body: string, id = "r_answer") =>
+    aReply({ id: JSON.parse(`"${id}"`), body: `Here it is.\n\n${body}` });
+  const reviewer = aReply({ id: JSON.parse('"r_thanks"'), author: "reviewer", body: "Thanks." });
+  const longLine = `\`\`\`ts\nconst sum = ${"assertNumber(a) + ".repeat(4)}b;\n\`\`\``;
+  expect(fullWidth({ ...asked, replies: [answer(aWideTable())] }, true)).toBe(true);
+  expect(fullWidth({ ...asked, replies: [answer(longLine)] }, true)).toBe(true);
+  expect(fullWidth({ ...asked, replies: [answer("```ts\nconst a = 1;\n```")] }, true)).toBe(false);
+  // The reviewer answering the table leaves it where it is.
+  expect(fullWidth({ ...asked, replies: [answer(aWideTable()), reviewer] }, true)).toBe(true);
+  // Only the agent's latest words count: a plain answer after the table goes back to the margin.
+  const later = answer("Fixed in the next commit.", "r_later1");
+  expect(fullWidth({ ...asked, replies: [answer(aWideTable()), later] }, true)).toBe(false);
+  // The reviewer's own table scrolls in place; a thread the agent opened counts its opening.
+  expect(fullWidth({ ...asked, body: aWideTable() }, true)).toBe(false);
+  expect(fullWidth(aComment({ author: "agent", body: aWideTable() }), true)).toBe(true);
+  // A mermaid fence is a diagram, not code: a long line in one is not wide words.
+  const fence = `\`\`\`mermaid\nflowchart LR\n  ${"a --> b; ".repeat(10)}\n\`\`\``;
+  expect(hasWideWords({ ...asked, replies: [answer(fence)] })).toBe(false);
 });
 
 test("the full-width threads of a place are those no row holds", () => {
