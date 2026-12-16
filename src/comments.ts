@@ -330,6 +330,7 @@ type CommentFields =
   | "diagram"
   | "refs"
   | "offer"
+  | "draw"
   | "editedAt";
 
 /** Boundary parse of a comment, from a file or a request. Returns the reason when it is not one. */
@@ -374,6 +375,15 @@ export function parseComment(v: unknown): Comment | string {
       return "offer is only for a reviewer's question";
     }
   }
+  if (v.draw !== undefined && v.draw !== true) return "draw is not true";
+  // Accepting an offer asks for a drawing, also in review files written before draw existed.
+  const draw = v.draw === true || offer !== undefined;
+  if (draw && (v.kind !== "question" || v.author !== undefined)) {
+    return "draw is only for a reviewer's question";
+  }
+  if (draw && anchor.kind !== "hunk" && anchor.kind !== "message") {
+    return "draw is only for a hunk or a commit message";
+  }
   const refs = parseCodeRefs(v.refs);
   if (typeof refs === "string") return refs;
   if (refs.length > 0 && v.author !== "agent") return "refs are only for an agent's comment";
@@ -399,6 +409,7 @@ export function parseComment(v: unknown): Comment | string {
     ...(v.diagram === undefined ? {} : { diagram: v.diagram }),
     ...(refs.length === 0 ? {} : { refs }),
     ...(offer === undefined ? {} : { offer }),
+    ...(draw ? { draw: true } : {}),
     ...(editedAt === undefined ? {} : { editedAt }),
   };
 }

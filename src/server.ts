@@ -21,6 +21,7 @@ import { type Earlier, renderReport, reportItems } from "./prompt.ts";
 import { coverageAt, isLockToken, readCoverageIn, SessionFileError } from "./session.ts";
 import type {
   AgentPresence,
+  Anchor,
   Candidate,
   CarriedComment,
   CarriedConcern,
@@ -578,6 +579,20 @@ function acceptedBy(view: View, offer: OfferId): Comment | undefined {
   return said.find((c) => c.offer === offer);
 }
 
+/**
+ * The drawing request of this version on the same place that still waits on the agent, so a
+ * second press of Draw asks nothing new.
+ */
+function waitingDrawing(view: View, anchor: Anchor): Comment | undefined {
+  const place = JSON.stringify(anchor);
+  return [...view.comments.values()].find(
+    (c) =>
+      c.draw === true &&
+      JSON.stringify(c.anchor) === place &&
+      (c.replies ?? []).at(-1)?.author !== "agent",
+  );
+}
+
 /** Why a comment may not accept this offer, or null when it may. */
 function offerProblem(view: View, offer: OfferId): string | null {
   if (!view.offers.has(offer)) {
@@ -971,6 +986,8 @@ function hostSession(
       );
       const problem = comment.offer === undefined ? null : offerProblem(view, comment.offer);
       if (problem !== null) throw new HttpError(400, problem);
+      const asked = comment.draw === true ? waitingDrawing(view, comment.anchor) : undefined;
+      if (asked !== undefined) return asked.id;
       view.comments.set(commentId, comment);
       emit({ type: "comment", comment });
       await saveDraft();
@@ -987,6 +1004,9 @@ function hostSession(
             ? "a comment keeps the offer it accepted"
             : offerProblem(view, parsed.offer);
         if (problem !== null) throw new HttpError(400, problem);
+      }
+      if (before !== undefined && parsed.draw !== before.draw) {
+        throw new HttpError(400, "a comment keeps whether it asks for a drawing");
       }
       // The server stamps an edit of the words; a client's own editedAt is ignored.
       const { editedAt: _claimed, ...words } = parsed;
