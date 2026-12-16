@@ -567,3 +567,36 @@ test("with a test run, each file says how many changed lines ran and each flag w
   assert.deepEqual(report.slice(2, 6), ["## src/a.ts", "", "coverage: 2 of 3 changed lines", ""]);
   assert.equal(renderReport(review, commits, units, REPORT).includes("coverage:"), false);
 });
+
+test("a drawing request reads as one in the report, and report --json carries the picture open", () => {
+  const { review, commits } = reportFixture();
+  const stamp = "2026-01-01T00:00:00.000Z";
+  const source = 'flowchart LR\n  a["```md```"] --> b';
+  const request = {
+    id: "c_draw23",
+    kind: "question",
+    draw: true,
+    anchor: { kind: "message", commit: 0 },
+    context: { commitMessage: "Add parser", path: null },
+    body: "",
+    createdAt: stamp,
+    replies: [{ id: "r_draw23", author: "agent", body: "", diagram: source, createdAt: stamp }],
+  };
+  const drawn: Review = JSON.parse(JSON.stringify({ ...review, comments: [request] }));
+  const text = renderReport(drawn, commits, fixtureDiff().units, REPORT);
+  // The source holds a backtick run, so the fence outgrows it.
+  assert.ok(
+    text.includes(
+      ["Reviewer asked for a diagram", "Agent replied with a diagram:", "````mermaid"].join("\n"),
+    ),
+  );
+  assert.ok(text.includes(`${source}\n\`\`\`\``));
+  const [item] = reportItems(drawn, commits, fixtureDiff().units, REPORT).filter(
+    (i) => i.id === "c_draw23",
+  );
+  assert.equal(
+    item?.body,
+    `Asked the agent for a diagram.\n\n\`\`\`\`mermaid\n${source}\n\`\`\`\``,
+    "no empty Answer details when the agent said no words",
+  );
+});

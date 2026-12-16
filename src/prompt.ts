@@ -756,13 +756,29 @@ function voices(item: Item) {
   return out;
 }
 
+/** "Reviewer asked: …", or for a drawing request "Reviewer asked for a diagram" and any words. */
+function askedLine(c: Comment): string {
+  if (c.draw !== true) return `Reviewer asked: ${c.body}`;
+  return c.body.trim() === ""
+    ? "Reviewer asked for a diagram"
+    : `Reviewer asked for a diagram: ${c.body}`;
+}
+
+/** A mermaid block whose fence outgrows any backtick run in the source. */
+function mermaidBlock(source: string): string[] {
+  const lines = source.trimEnd().split("\n");
+  const f = fence(lines);
+  return [`${f}mermaid`, ...lines, f];
+}
+
 function renderReplies(c: Comment): string[] {
   return (c.replies ?? []).flatMap((r) => {
     const label = r.author === "agent" ? "Agent replied" : "Reviewer replied";
-    return [
-      `${label}: ${r.body}`,
-      ...(r.diagram === undefined ? [] : ["```mermaid", r.diagram.trimEnd(), "```"]),
-    ];
+    const words = r.body.trim() === "" ? [] : [`${label}: ${r.body}`];
+    const drawn = r.diagram === undefined ? [] : mermaidBlock(r.diagram);
+    return words.length === 0 && drawn.length > 0
+      ? [`${label} with a diagram:`, ...drawn]
+      : [...words, ...drawn];
   });
 }
 
@@ -841,7 +857,7 @@ function renderQuestions(
     const place = where.path === null ? where.label : `${where.path} · ${where.label}`;
     out.push(`### ${comment.id} · ${place}`, "", ...quoteBlock(where.quote));
     if (where.quote.length > 0) out.push("");
-    out.push(`Reviewer asked: ${comment.body}`, ...renderReplies(comment));
+    out.push(askedLine(comment), ...renderReplies(comment));
     const answer = responses.find((r) => r.comment === comment.id);
     if (answer !== undefined) {
       const at = answer.at;
@@ -1099,10 +1115,15 @@ function collectItems(
   for (const q of fromReviewer.filter((c) => c.kind === "question")) {
     const where = whereComment(ctx, q);
     const answer = responses.find((r) => r.comment === q.id)?.note;
-    const lastAgent = (q.replies ?? []).findLast((r) => r.author === "agent")?.body;
-    const said = answer ?? lastAgent;
+    const fromAgent = (q.replies ?? []).filter((r) => r.author === "agent");
+    const words = answer ?? fromAgent.at(-1)?.body ?? "";
+    const drawn = fromAgent.findLast((r) => r.diagram !== undefined)?.diagram;
+    // The picture shows open, since it is the answer; GitHub and GitLab both draw a mermaid block.
+    const picture = drawn === undefined ? "" : `\n\n${mermaidBlock(drawn).join("\n")}`;
     const details =
-      said === undefined ? "" : `\n\n<details><summary>Answer</summary>\n\n${said}\n\n</details>`;
+      words.trim() === "" ? "" : `\n\n<details><summary>Answer</summary>\n\n${words}\n\n</details>`;
+    const asked =
+      q.draw === true && q.body.trim() === "" ? "Asked the agent for a diagram." : q.body;
     out.push({
       where,
       item: {
@@ -1112,7 +1133,7 @@ function collectItems(
         oldPath: where.path,
         severity: q.severity ?? null,
         kind: "question",
-        body: `${q.body}${details}`,
+        body: `${asked}${picture}${details}`,
         thread: threadOf(q),
         resolved: resolved.has(q.id),
         excluded: noComments.has(q.id),
