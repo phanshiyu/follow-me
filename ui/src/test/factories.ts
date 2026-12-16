@@ -254,3 +254,29 @@ export function aRef(overrides: Partial<Omit<CodeRef, "path">> & { path?: string
     ...overrides,
   });
 }
+
+/** A six-column table with long cells, wider than any margin note, as an agent writes one. */
+export function aWideTable(): string {
+  return [
+    "| Field | Type | Default | Read by | Written by | Notes |",
+    "| --- | --- | --- | --- | --- | --- |",
+    "| `retryBudgetMilliseconds` | number | 30000 | the scheduler and the retry loop | the config loader | Clamped to the server maximum before the first attempt |",
+    "| `maxConcurrentUploads` | number | 4 | the upload queue | the settings page | Lowered to one while the connection reports metered |",
+    "| `lastSuccessfulSyncTimestamp` | string | null | the status bar and the conflict check | the sync worker | Written only after every chunk was acknowledged |",
+  ].join("\n");
+}
+
+/**
+ * A conversation of `count` replies, the agent and the reviewer taking turns from the agent, each
+ * long enough that ten of them run well past a screen.
+ */
+export function aLongTalk(count: number): Reply[] {
+  return Array.from({ length: count }, (_, i) =>
+    aReply({
+      id: JSON.parse(`"r_talk${String(i).padStart(2, "0")}"`),
+      author: i % 2 === 0 ? "agent" : "reviewer",
+      body: `Turn ${i + 1}. ${"The guard runs before the sum, so a string never reaches it. ".repeat(3)}`,
+      createdAt: new Date(Date.UTC(2026, 9, 21, 10, i + 1)).toISOString(),
+    }),
+  );
+}

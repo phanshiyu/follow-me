@@ -1,4 +1,5 @@
 import {
+  type ComponentProps,
   createContext,
   type ReactNode,
   useCallback,
@@ -8,7 +9,7 @@ import {
   useState,
 } from "react";
 import { cn } from "@/lib/utils";
-import { layoutMargin, type MarginBlock, unpadded } from "../lib/margin.ts";
+import { layoutMargin, type MarginBarrier, type MarginBlock, unpadded } from "../lib/margin.ts";
 import { useMedia } from "../lib/media.ts";
 import { usePage } from "../page.tsx";
 
@@ -66,6 +67,8 @@ const ROW_MID = 10;
 export class MarginEngine {
   private readonly notes = new Map<HTMLElement, Entry>();
   private readonly pads = new Map<HTMLElement, number>();
+  /** Threads that span the text column and the margin, each with the room added above it. */
+  private readonly spans = new Map<HTMLElement, number>();
   private readonly observer: ResizeObserver;
   private frame = 0;
   private timer: ReturnType<typeof setTimeout> | undefined = undefined;
@@ -99,6 +102,22 @@ export class MarginEngine {
     this.observer.observe(note);
     const block = note.closest<HTMLElement>("[data-margin-block]");
     if (block !== null) this.observer.observe(block);
+    this.soon();
+  }
+
+  /** A thread that spans the margin: no note shares a line with it. */
+  addSpan(span: HTMLElement): void {
+    this.spans.set(span, 0);
+    this.observer.observe(span);
+    const block = span.closest<HTMLElement>("[data-margin-block]");
+    if (block !== null) this.observer.observe(block);
+    this.soon();
+  }
+
+  removeSpan(span: HTMLElement): void {
+    this.spans.delete(span);
+    this.observer.unobserve(span);
+    span.style.removeProperty("padding-top");
     this.soon();
   }
 
@@ -155,6 +174,8 @@ export class MarginEngine {
     }
     for (const block of this.pads.keys()) block.style.removeProperty("padding-bottom");
     this.pads.clear();
+    for (const span of this.spans.keys()) span.style.removeProperty("padding-top");
+    this.spans.clear();
   }
 
   private blocks(): HTMLElement[] {
@@ -184,9 +205,34 @@ export class MarginEngine {
       const r = el.getBoundingClientRect();
       return { el, top: r.top - box.top, bottom: r.bottom - box.top, pad: this.pads.get(el) ?? 0 };
     });
+    const spans = [...this.spans].flatMap(([el, lift]) => {
+      if (!el.isConnected) return [];
+      const r = el.getBoundingClientRect();
+      const block = el.closest<HTMLElement>("[data-margin-block]");
+      const index = block === null ? -1 : blockEls.indexOf(block);
+      return [
+        {
+          el,
+          top: r.top - box.top,
+          bottom: r.bottom - box.top,
+          lift,
+          block: index < 0 ? null : index,
+        },
+      ];
+    });
+    // Each block's pad ends at its bottom; each span's lift where its card starts.
+    const rooms = [
+      ...measured.map((b) => ({ bottom: b.bottom, pad: b.pad })),
+      ...spans.map((b) => ({ bottom: b.top + b.lift, pad: b.lift })),
+    ];
     const blocks: MarginBlock[] = measured.map((b) => ({
-      top: unpadded(b.top, measured),
-      bottom: unpadded(b.bottom - b.pad, measured),
+      top: unpadded(b.top, rooms),
+      bottom: unpadded(b.bottom - b.pad, rooms),
+    }));
+    const barriers: MarginBarrier[] = spans.map((b) => ({
+      top: unpadded(b.top, rooms),
+      bottom: unpadded(b.bottom, rooms),
+      block: b.block,
     }));
     const notes = [...this.notes].flatMap(([note, entry]) => {
       const anchor = this.anchorOf(note, entry.anchor);
@@ -199,7 +245,7 @@ export class MarginEngine {
         {
           note,
           entry,
-          want: unpadded(at.top - box.top, measured),
+          want: unpadded(at.top - box.top, rooms),
           row: at.top - box.top,
           height: note.offsetHeight,
           block: index < 0 ? null : index,
@@ -212,10 +258,12 @@ export class MarginEngine {
     notes.sort((a, b) =>
       a.note.compareDocumentPosition(b.note) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
     );
-    const { tops, pads } = layoutMargin(blocks, notes);
-    // Write: pads first, then each note, then the leaders. A pass that changes pads makes the
-    // next one; should pads ever keep changing, they freeze until something else moves.
-    const padding = measured.some((b, i) => Math.round(pads[i] ?? 0) !== Math.round(b.pad));
+    const { tops, pads, lifts } = layoutMargin(blocks, notes, barriers);
+    // Write: pads and lifts first, then each note, then the leaders. A pass that changes them
+    // makes the next one; should they ever keep changing, they freeze until something else moves.
+    const padding =
+      measured.some((b, i) => Math.round(pads[i] ?? 0) !== Math.round(b.pad)) ||
+      spans.some((b, i) => Math.round(lifts[i] ?? 0) !== Math.round(b.lift));
     this.padPasses = padding ? this.padPasses + 1 : 0;
     const frozen = this.padPasses > MAX_PAD_PASSES;
     measured.forEach((b, i) => {
@@ -229,13 +277,24 @@ export class MarginEngine {
         this.pads.set(b.el, pad);
       }
     });
-    // A pad moves what follows it; the rows a note points at move with them.
+    spans.forEach((b, i) => {
+      const lift = Math.round(lifts[i] ?? 0);
+      if (frozen || lift === Math.round(b.lift)) return;
+      if (lift === 0) b.el.style.removeProperty("padding-top");
+      else b.el.style.paddingTop = `${lift}px`;
+      this.spans.set(b.el, lift);
+    });
+    // A pad or lift moves what follows it; the rows a note points at move with them.
     const shiftAt = (y: number) => {
-      let lift = 0;
+      if (frozen) return 0;
+      let moved = 0;
       measured.forEach((b, i) => {
-        if (!frozen && b.bottom - b.pad <= y + 0.5) lift += (pads[i] ?? 0) - b.pad;
+        if (b.bottom - b.pad <= y + 0.5) moved += (pads[i] ?? 0) - b.pad;
       });
-      return lift;
+      spans.forEach((b, i) => {
+        if (b.top + b.lift <= y + 0.5) moved += (lifts[i] ?? 0) - b.lift;
+      });
+      return moved;
     };
     const left = text + gap;
     notes.forEach((n, i) => {
@@ -408,6 +467,28 @@ export function MarginNote({
       data-rows={rows === undefined || rows.length === 0 ? undefined : rows.join(" ")}
       className={className}
     >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A thread that breaks out of the margin: in the margin, as wide as the text column and the margin
+ * together, and no note shares a line with it; inline otherwise, as wide as the text column.
+ */
+export function MarginSpan({ children, ...props }: ComponentProps<"div">) {
+  const engine = useContext(EngineContext);
+  const on = useInMargin();
+  const attach = useCallback(
+    (span: HTMLDivElement | null) => {
+      if (span === null || engine === null) return;
+      engine.addSpan(span);
+      return () => engine.removeSpan(span);
+    },
+    [engine],
+  );
+  return (
+    <div {...props} ref={attach} data-span={on && engine !== null ? "margin" : "inline"}>
       {children}
     </div>
   );

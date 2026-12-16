@@ -240,7 +240,13 @@ the diff. A commit is a chapter with its number hanging in the left gutter and a
 head; a hunk is captioned code on a tinted paper with a lit rule at the gutter's edge, word marks
 set as a proofreader's (highlighter under added words, a pen stroke through removed ones), and a
 bracket in the gutter over the rows a concern or thread names. The header carries the branch's
-spine, one segment per commit.
+spine, one segment per commit. The agent's tables are set like the notes: hairline rules, small-caps
+heads, tabular figures. A body cell of prose longer than 16 characters keeps 16ch (`markdown.ts`
+marks it), so a column never crushes below a reading width, and code in a cell never breaks. A
+table or code block wider than its column scrolls sideways in its own frame and fades the edge with
+more beyond it: the `scroll-fade-x` mask on the frame's own scroll timeline, so no listener and no
+paper colour, and a frame that fits does not fade. Focused, its ring sits inside the frame and the
+mask keeps a 2px band for it, since a mask clips whatever is drawn outside.
 
 On a wide page (1280px with the index open, 1100px without) each commit is a text column and a
 margin, and every note (threads, concerns, carried threads, answers, narration, the comment box)
@@ -249,9 +255,15 @@ DOM right after their row, so reading order and the rows' listbox are unchanged;
 commit measures rows and notes in one read pass and positions the notes in one write pass, on
 resize, font loads and notes coming or going. Notes stack in reading order 8px apart and may run on
 beside the next hunk; a block only grows when a later note would be pushed off its row, and the
-last block grows so no note leaves the commit. A hairline leader joins each note to its row, and
-hovering or focusing either lights both. Below the breakpoint notes fall back inline under their
-rows.
+last block grows so no note leaves the commit. A thread's conversation (its opening words and
+replies) is capped at 60% of the screen and scrolls inside itself past that (`Conversation.tsx`),
+so a long talk never shoves the notes below it; who opened the thread, the waiting line and Reply
+and Resolve stay outside the cap. It rests on the newest words, the bottom or the newest turn's
+first line when that turn is taller than the frame, and follows each reply unless the reader has
+scrolled up; a fade marks an edge with more beyond it, the wheel goes on to the page at either end,
+and only a frame that scrolls is a named region the keyboard stops on. A hairline leader joins each
+note to its row, and hovering or focusing either lights both. Below the breakpoint notes fall back
+inline under their rows.
 
 ## Definitions
 
@@ -376,13 +388,29 @@ where it judges one helps, and the reviewer can ask for one anywhere, at any tim
   where a narrow page already puts cards, else at its place, above the hunk for a hunk and under the
   message for a commit, where plan diagrams and offer chips sit. The diagram opens in the lightbox.
   A thread with several diagrams shows the latest and folds the earlier ones into a disclosure.
+- **Wide words leave the margin too.** A thread whose agent's latest words (its last reply, else the
+  opening of a thread it started) hold a table, or a code line longer than `MARGIN_CODE_COLUMNS`
+  (48), takes the same full-width place. The rule reads the markdown (`isWide` in
+  `ui/src/lib/markdown.ts`), never the rendered width, so a thread cannot flip between the margin
+  and the column as it lays out. Earlier wide words and the reviewer's own stay where they are:
+  every table and code block scrolls sideways in its own frame, which is a named keyboard stop only
+  while it scrolls, so nothing is ever cut off.
+- **Breaking out spans the margin too.** On a wide page every thread that takes the full-width
+  place (a diagram, a table, wide code, a waiting request) spans the text column and the margin
+  together (`MarginSpan` in `components/Margin.tsx`), so its words get the page's whole width
+  rather than the code's. The margin engine treats it as a barrier no note shares a line with:
+  notes whose rows come after it start at its bottom edge, and when a note above would run into it
+  the engine adds room above it (its padding-top) and moves it, and everything after it, down,
+  never the note. Room is measured and set in the engine's same read and write passes, so it
+  follows replies, resizes and fonts like the blocks' own room. Below the breakpoint it keeps to
+  the text column.
 - **Waiting on the page.** A request on picked rows waits as a note in the margin beside them, like
   any question, then, drawn, takes the full width under the same rows. A request with no rows (an
   accepted offer, a whole hunk, a commit) waits where its drawing will land, so pressing a chip never
   sends the card to the bottom of a long hunk; the full-width pulsing placeholder goes. Carried
   threads follow the same rules at their placement. `ui/src/lib/drawings.ts` (pure, renamed from
-  `offers.ts`) holds `hasDiagram` and `fullWidth`, the one predicate the margin renderers and the
-  place renderers share.
+  `offers.ts`) holds `hasDiagram`, `hasWideWords` and `fullWidth`, the one predicate the margin
+  renderers and the place renderers share.
 - **Keys.** `d` asks for a drawing of the picked rows, beside `a` and `f`, ignoring key repeat, and
   the pick bar shows Draw beside Ask and Flag. ⌘K lists "Draw commit N" for the commit at the top and
   "Draw the picked rows" while there is a pick. The key sheet lists `d`. Every Draw control is a write

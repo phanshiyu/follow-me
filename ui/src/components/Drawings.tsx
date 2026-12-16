@@ -17,6 +17,7 @@ import type { NewComment, Offer, OfferId, ProjectedCommit, UnitId } from "../lib
 import { useCurrent, usePage, useWriteGate } from "../page.tsx";
 import { useDerived, usePlacements, useReview } from "../store.tsx";
 import { CarriedCard } from "./Carried.tsx";
+import { MarginSpan } from "./Margin.tsx";
 import { Card, Text, ThreadCard, TurnHead, WaitingLine } from "./Thread.tsx";
 
 /**
@@ -138,26 +139,31 @@ export function Drawings({ commit, unit }: { commit: ProjectedCommit; unit: Unit
     const ok = await run(() => api.dismissOffer(offer.id));
     if (!ok) setDismissed((before) => new Set([...before].filter((id) => id !== offer.id)));
   };
+  const spans = wide.comments.length + wide.placed.length + sent.length > 0;
   return (
     <>
-      {wide.comments.map((comment) => (
-        <ThreadCard
-          key={comment.id}
-          comment={comment}
-          label={drawingLabel(comment, commit)}
-          className={WIDE}
-        />
-      ))}
-      {wide.placed.map((placed) => (
-        <CarriedCard key={placed.comment.id} placement={placed} className={WIDE} />
-      ))}
-      {sent.map((offer) => (
-        <Card key={offer.id} label={`Offer: ${offer.label}`} className={WIDE}>
-          <TurnHead author="reviewer" verb="asked for a diagram" />
-          <Text>{offer.label}</Text>
-          <WaitingLine since={null} drawing />
-        </Card>
-      ))}
+      {spans ? (
+        <MarginSpan>
+          {wide.comments.map((comment) => (
+            <ThreadCard
+              key={comment.id}
+              comment={comment}
+              label={drawingLabel(comment, commit)}
+              className={WIDE}
+            />
+          ))}
+          {wide.placed.map((placed) => (
+            <CarriedCard key={placed.comment.id} placement={placed} className={WIDE} />
+          ))}
+          {sent.map((offer) => (
+            <Card key={offer.id} label={`Offer: ${offer.label}`} className={WIDE}>
+              <TurnHead author="reviewer" verb="asked for a diagram" />
+              <Text>{offer.label}</Text>
+              <WaitingLine since={null} drawing />
+            </Card>
+          ))}
+        </MarginSpan>
+      ) : null}
       {chips.map((offer) => (
         <Chip
           key={offer.id}

@@ -27,6 +27,7 @@ import type { CodeRef, WireComment } from "../lib/wire.ts";
 import { usePage } from "../page.tsx";
 import { useAgent, useReview } from "../store.tsx";
 import { CommentBox } from "./CommentBox.tsx";
+import { Conversation } from "./Conversation.tsx";
 import { Diagram } from "./Diagram.tsx";
 import { WriteButton } from "./Gate.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -491,7 +492,10 @@ function useCardSeen(id: string, turns: ReadonlySet<string>) {
   return ref;
 }
 
-/** A thread inline under its lines: the opening words, the replies, Reply and Resolve. */
+/**
+ * A thread inline under its lines: who opened it, the conversation (the opening words and the
+ * replies, capped in height), and Reply and Resolve, which stay outside the cap.
+ */
 export function ThreadCard({
   comment,
   className,
@@ -557,88 +561,102 @@ export function ThreadCard({
       threadId={comment.id}
       open
     >
-      <div ref={openingRef} data-turn={author} className="rounded-md">
-        <TurnHead
-          author={author}
-          verb={verbOf(comment)}
-          at={comment.createdAt}
-          edited={comment.editedAt}
-          fresh={openingFresh}
-        >
-          {comment.severity === undefined ? null : <SeverityChip severity={comment.severity} />}
-          {chip}
-          {mine && !editing ? (
-            <OwnMenu
-              onEdit={() => {
-                setDeleting(false);
-                setEditing(true);
-              }}
-              onDelete={() => setDeleting(true)}
-            />
-          ) : null}
-        </TurnHead>
-        {editing ? (
-          <CommentBox
-            className="mt-2 shadow-none"
-            kind={comment.kind === "question" ? "ask" : "flag"}
-            kinds={false}
-            label={`Edit your ${what}`}
-            initialBody={comment.body}
-            draftKey={`edit|${comment.id}`}
-            onCancel={() => setEditing(false)}
-            actions={() => [
-              {
-                label: "Save",
-                primary: true,
-                run: (d) => run(() => api.update({ ...comment, body: d.body })),
-              },
-            ]}
+      <TurnHead
+        author={author}
+        verb={verbOf(comment)}
+        at={comment.createdAt}
+        edited={comment.editedAt}
+        fresh={openingFresh}
+      >
+        {comment.severity === undefined ? null : <SeverityChip severity={comment.severity} />}
+        {chip}
+        {mine && !editing ? (
+          <OwnMenu
+            onEdit={() => {
+              setDeleting(false);
+              setEditing(true);
+            }}
+            onDelete={() => setDeleting(true)}
           />
-        ) : (
-          <Body author={author} text={comment.body} refs={comment.refs} id={comment.id} own={own} />
-        )}
-        {comment.diagram === undefined ? null : (
-          <div className={cn(comment.body.trim() !== "" && "mt-2")}>
-            <Diagram source={comment.diagram} title="The agent's diagram" />
-          </div>
-        )}
-      </div>
-      {extra}
-      {(comment.replies ?? []).map((reply) => (
-        <Turn
-          key={reply.id}
-          author={reply.author}
-          at={reply.createdAt}
-          notice={reply.author === "agent" ? `reply:${reply.id}` : null}
-        >
-          <Body author={reply.author} text={reply.body} refs={reply.refs} id={reply.id} own={own} />
-          {reply.diagram === undefined ? null : reply.id === latest ? (
-            <div className={cn(reply.body.trim() !== "" && "mt-2")}>
-              {reply.map === undefined ? (
-                <Diagram source={reply.diagram} title="The agent's diagram" />
-              ) : (
-                <StateMachine
-                  source={reply.diagram}
-                  map={reply.map}
-                  from={comment.anchor.kind === "plan" ? 0 : comment.anchor.commit}
-                  title="The agent's state machine"
-                />
-              )}
-            </div>
+        ) : null}
+      </TurnHead>
+      <Conversation>
+        <div ref={openingRef} data-turn={author} className="rounded-md">
+          {editing ? (
+            <CommentBox
+              className="mt-2 shadow-none"
+              kind={comment.kind === "question" ? "ask" : "flag"}
+              kinds={false}
+              label={`Edit your ${what}`}
+              initialBody={comment.body}
+              draftKey={`edit|${comment.id}`}
+              onCancel={() => setEditing(false)}
+              actions={() => [
+                {
+                  label: "Save",
+                  primary: true,
+                  run: (d) => run(() => api.update({ ...comment, body: d.body })),
+                },
+              ]}
+            />
           ) : (
-            // Only the latest drawing takes the full width; an earlier one waits a click away.
-            <details className="mt-2">
-              <summary className="caps cursor-pointer text-muted-foreground">
-                Earlier drawing
-              </summary>
-              <div className="mt-2">
-                <Diagram source={reply.diagram} title="An earlier diagram" />
-              </div>
-            </details>
+            <Body
+              author={author}
+              text={comment.body}
+              refs={comment.refs}
+              id={comment.id}
+              own={own}
+            />
           )}
-        </Turn>
-      ))}
-      {after}
+          {comment.diagram === undefined ? null : (
+            <div className={cn(comment.body.trim() !== "" && "mt-2")}>
+              <Diagram source={comment.diagram} title="The agent's diagram" />
+            </div>
+          )}
+        </div>
+        {extra}
+        {(comment.replies ?? []).map((reply) => (
+          <Turn
+            key={reply.id}
+            author={reply.author}
+            at={reply.createdAt}
+            notice={reply.author === "agent" ? `reply:${reply.id}` : null}
+          >
+            <Body
+              author={reply.author}
+              text={reply.body}
+              refs={reply.refs}
+              id={reply.id}
+              own={own}
+            />
+            {reply.diagram === undefined ? null : reply.id === latest ? (
+              <div className={cn(reply.body.trim() !== "" && "mt-2")}>
+                {reply.map === undefined ? (
+                  <Diagram source={reply.diagram} title="The agent's diagram" />
+                ) : (
+                  <StateMachine
+                    source={reply.diagram}
+                    map={reply.map}
+                    from={comment.anchor.kind === "plan" ? 0 : comment.anchor.commit}
+                    title="The agent's state machine"
+                  />
+                )}
+              </div>
+            ) : (
+              // Only the latest drawing takes the full width; an earlier one waits a click away.
+              <details className="mt-2">
+                <summary className="caps cursor-pointer text-muted-foreground">
+                  Earlier drawing
+                </summary>
+                <div className="mt-2">
+                  <Diagram source={reply.diagram} title="An earlier diagram" />
+                </div>
+              </details>
+            )}
+          </Turn>
+        ))}
+        {after}
+      </Conversation>
       {answered || replying ? null : <WaitingFor comment={comment} />}
       {deleting ? (
         <ConfirmDelete

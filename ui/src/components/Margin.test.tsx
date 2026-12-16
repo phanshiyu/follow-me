@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { aComment, aState, HUNK } from "../test/factories.ts";
+import { aComment, aLongTalk, aReply, aState, aWideTable, HUNK } from "../test/factories.ts";
 import { renderReview } from "../test/render.tsx";
 
 afterEach(async () => {
@@ -145,4 +145,195 @@ test("a chapter with nothing beside its code gives the code the full width", asy
   );
   // Commit 1 says nothing beside its code; commit 2 has the thread.
   expect(modes).toEqual(["inline", "margin"]);
+});
+
+function replyTo(thread: string, id: string, body: string, author: "agent" | "reviewer" = "agent") {
+  return {
+    type: "reply" as const,
+    commentId: JSON.parse(`"${thread}"`),
+    reply: aReply({ id: JSON.parse(`"${id}"`), author, body, createdAt: new Date().toISOString() }),
+  };
+}
+
+function cardOf(thread: string): HTMLElement {
+  const card = document.querySelector<HTMLElement>(`[data-thread-id="${thread}"]`);
+  if (card === null) throw new Error(`no card for ${thread}`);
+  return card;
+}
+
+/** The frame a table scrolls in, after checking its whole width can be reached. */
+async function reachable(thread: string): Promise<HTMLElement> {
+  const frame = cardOf(thread).querySelector<HTMLElement>("[data-scroll]");
+  if (frame === null) throw new Error(`no table frame in ${thread}`);
+  expect(getComputedStyle(frame).overflowX).toBe("auto");
+  // The frame is inside the card and the card inside the commit, so nothing is cut off.
+  const card = box(cardOf(thread));
+  const commit = frame.closest("[data-manuscript]");
+  if (commit === null) throw new Error("no manuscript");
+  expect(box(frame).right).toBeLessThanOrEqual(card.right + 0.5);
+  expect(card.right).toBeLessThanOrEqual(box(commit).right + 0.5);
+  frame.scrollLeft = frame.scrollWidth;
+  const last = [...frame.querySelectorAll("th")].at(-1);
+  if (last === undefined) throw new Error("no header");
+  await expect.poll(() => box(last).right - box(frame).right).toBeLessThanOrEqual(1);
+  return frame;
+}
+
+test("a capped thread keeps the notes after it clear, also once a reply arrives", async () => {
+  const long = aComment({ replies: aLongTalk(10) });
+  const { server } = await renderReview(aState({ comments: [long, second] }));
+  await expect.poll(() => noteOf("c_bbbbbb").dataset["placed"]).toBe("");
+  await settled();
+  const cap = window.innerHeight * 0.6 + 200;
+  expect(box(noteOf("c_aaaaaa")).height).toBeLessThan(cap);
+  expect(box(noteOf("c_bbbbbb")).top).toBeGreaterThanOrEqual(box(noteOf("c_aaaaaa")).bottom + 7);
+
+  server.push(replyTo("c_aaaaaa", "r_newest", "Another long answer. ".repeat(30)));
+  await expect.poll(() => cardOf("c_aaaaaa").textContent).toContain("Another long answer.");
+  await settled();
+  await settled();
+  expect(box(noteOf("c_aaaaaa")).height).toBeLessThan(cap);
+  expect(box(noteOf("c_bbbbbb")).top).toBeGreaterThanOrEqual(box(noteOf("c_aaaaaa")).bottom + 7);
+  const block = rows().element().closest("[data-margin-block]");
+  if (block === null) throw new Error("no block");
+  expect(box(block).bottom).toBeGreaterThanOrEqual(box(noteOf("c_bbbbbb")).bottom - 1);
+});
+
+test("an answer holding a table takes its thread out of the margin, full width under its rows", async () => {
+  const { server } = await renderReview(aState({ comments: [aComment(), second] }));
+  await expect.poll(() => noteOf("c_aaaaaa").dataset["placed"]).toBe("");
+  server.push(replyTo("c_aaaaaa", "r_table1", `Where each setting lives:\n\n${aWideTable()}`));
+  await expect.poll(() => cardOf("c_aaaaaa").closest("[data-drawn]")).not.toBeNull();
+  expect(cardOf("c_aaaaaa").closest("[data-note]")).toBeNull();
+  // Wider than any margin note, and under the rows it is about.
+  expect(box(cardOf("c_aaaaaa")).width).toBeGreaterThan(500);
+  expect(box(cardOf("c_aaaaaa")).top).toBeGreaterThanOrEqual(box(rowAt(3)).bottom - 1);
+  await reachable("c_aaaaaa");
+  // The note left behind in the margin still sits clear of it.
+  await settled();
+  await settled();
+  clear(cardOf("c_aaaaaa"), noteOf("c_bbbbbb"));
+});
+
+/** What a thread that breaks out sits in, which in margin mode spans the text column and the margin. */
+function spanOf(thread: string): HTMLElement {
+  const span = cardOf(thread).closest<HTMLElement>("[data-span]");
+  if (span === null) throw new Error(`${thread} does not span`);
+  return span;
+}
+
+/** A note never shares a line of the page with a thread that spans the margin. */
+function clear(wide: Element, note: Element): void {
+  const w = box(wide);
+  const n = box(note);
+  expect(
+    n.bottom <= w.top + 0.5 || n.top >= w.bottom - 0.5,
+    `note ${n.top}-${n.bottom} overlaps ${w.top}-${w.bottom}`,
+  ).toBe(true);
+}
+
+const wideThread = aComment({
+  id: JSON.parse('"c_wwwwww"'),
+  replies: [
+    aReply({ id: JSON.parse('"r_table1"'), body: `Where each setting lives:\n\n${aWideTable()}` }),
+  ],
+});
+
+test("a thread that breaks out spans the text column and the margin beside it", async () => {
+  await renderReview(aState({ comments: [aComment(), wideThread, second] }));
+  await expect.poll(() => noteOf("c_bbbbbb").dataset["placed"]).toBe("");
+  await settled();
+  const manuscript = rows().element().closest("[data-manuscript]");
+  if (manuscript === null) throw new Error("no manuscript");
+  expect(manuscript.getAttribute("data-manuscript")).toBe("margin");
+  const card = box(cardOf("c_wwwwww"));
+  // From the code's left edge to the margin's right edge, inset as a drawn thread is.
+  expect(card.left).toBeLessThanOrEqual(box(rows().element()).left + 9);
+  expect(card.right).toBeGreaterThanOrEqual(box(noteOf("c_bbbbbb")).right - 9);
+  expect(card.right).toBeLessThanOrEqual(box(manuscript).right + 0.5);
+  // Every column of its table can still be reached.
+  await reachable("c_wwwwww");
+});
+
+test("margin notes before and after a thread that spans stay clear of it, also as it grows", async () => {
+  const { server } = await renderReview(aState({ comments: [aComment(), wideThread, second] }));
+  await expect.poll(() => noteOf("c_bbbbbb").dataset["placed"]).toBe("");
+  await settled();
+  await settled();
+  expect(spanOf("c_wwwwww").dataset["span"]).toBe("margin");
+  const wide = cardOf("c_wwwwww");
+  // The note on the row above runs past it, so the spanning thread moves down out of its way.
+  clear(wide, noteOf("c_aaaaaa"));
+  expect(box(noteOf("c_aaaaaa")).bottom).toBeLessThanOrEqual(box(wide).top + 0.5);
+  // The note on the row after it starts below it, and the row it is about moves with it.
+  clear(wide, noteOf("c_bbbbbb"));
+  expect(box(noteOf("c_bbbbbb")).top).toBeGreaterThanOrEqual(box(wide).bottom - 0.5);
+  expect(Math.abs(box(noteOf("c_bbbbbb")).top - box(rowAt(4)).top)).toBeLessThan(1.5);
+
+  // A reply grows the spanning thread; one grows the note above it.
+  server.push(
+    replyTo("c_wwwwww", "r_table2", `And the rest:\n\n${aWideTable()}\n\n${aWideTable()}`),
+  );
+  server.push(replyTo("c_aaaaaa", "r_long1", "A longer answer than before. ".repeat(20)));
+  await expect.poll(() => cardOf("c_wwwwww").textContent).toContain("And the rest:");
+  await expect.poll(() => cardOf("c_aaaaaa").textContent).toContain("A longer answer");
+  await settled();
+  await settled();
+  await settled();
+  clear(wide, noteOf("c_aaaaaa"));
+  expect(box(noteOf("c_aaaaaa")).bottom).toBeLessThanOrEqual(box(wide).top + 0.5);
+  clear(wide, noteOf("c_bbbbbb"));
+  expect(box(noteOf("c_bbbbbb")).top).toBeGreaterThanOrEqual(box(wide).bottom - 0.5);
+});
+
+test("a thread that spans under the commit message keeps the narration above it clear", async () => {
+  const onCommit = aComment({
+    id: JSON.parse('"c_mmmmmm"'),
+    anchor: { kind: "message", commit: 1 },
+    replies: [aReply({ id: JSON.parse('"r_table1"'), body: aWideTable() })],
+  });
+  await renderReview(aState({ comments: [onCommit, second] }));
+  await expect.poll(() => noteOf("c_bbbbbb").dataset["placed"]).toBe("");
+  await settled();
+  await settled();
+  expect(spanOf("c_mmmmmm").dataset["span"]).toBe("margin");
+  const wide = cardOf("c_mmmmmm");
+  const narration = page
+    .getByText("Look at the order of the checks.")
+    .element()
+    .closest("[data-note]");
+  if (narration === null) throw new Error("no narration note");
+  expect(narration.getAttribute("data-note")).toBe("margin");
+  clear(wide, narration);
+  clear(wide, noteOf("c_bbbbbb"));
+  expect(box(cardOf("c_mmmmmm")).right).toBeGreaterThanOrEqual(box(noteOf("c_bbbbbb")).right - 9);
+});
+
+test("below the breakpoint a thread that breaks out keeps to the text column", async () => {
+  await page.viewport(1024, 900);
+  await renderReview(aState({ comments: [aComment(), wideThread, second] }));
+  await expect.poll(() => document.querySelector('[data-thread-id="c_wwwwww"]')).not.toBeNull();
+  expect(document.querySelector('[data-manuscript="margin"]')).toBeNull();
+  const listbox = rows().element().getBoundingClientRect();
+  expect(box(cardOf("c_wwwwww")).right).toBeLessThanOrEqual(listbox.right + 0.5);
+});
+
+test("a table in a thread that stays in the margin scrolls in its own frame, never cut off", async () => {
+  // The agent's latest words are plain, so the thread keeps its place in the margin.
+  const replies = [
+    aReply({ id: JSON.parse('"r_table1"'), body: aWideTable() }),
+    aReply({ id: JSON.parse('"r_plain1"'), body: "That covers every setting." }),
+  ];
+  await renderReview(aState({ comments: [aComment({ replies })] }));
+  await expect.poll(() => noteOf("c_aaaaaa").dataset["placed"]).toBe("");
+  const frame = await reachable("c_aaaaaa");
+  expect(frame.tabIndex).toBe(0);
+});
+
+test("below the breakpoint a wide table scrolls inside its thread too", async () => {
+  await page.viewport(1024, 900);
+  const replies = [aReply({ id: JSON.parse('"r_table1"'), body: aWideTable() })];
+  await renderReview(aState({ comments: [aComment({ replies })] }));
+  expect(document.querySelector('[data-manuscript="margin"]')).toBeNull();
+  await reachable("c_aaaaaa");
 });
