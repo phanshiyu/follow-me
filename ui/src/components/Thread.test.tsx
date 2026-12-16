@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
-import { aComment, aHunk, aLongState, aReply, aState, HUNK } from "../test/factories.ts";
+import { aComment, aHunk, aLongState, aLongTalk, aReply, aState, HUNK } from "../test/factories.ts";
 import { goToCommit } from "../test/pages.ts";
 import { renderReview } from "../test/render.tsx";
 import { Ticked } from "./Thread.tsx";
@@ -9,19 +9,19 @@ import { Ticked } from "./Thread.tsx";
 const thread = () => page.getByRole("article", { name: "Question thread" });
 const bell = () => page.getByRole("button", { name: /new from the agent/ });
 
-function agentReply(body: string) {
+function agentReply(body: string, id = "r_cccccc") {
   return {
     type: "reply" as const,
     commentId: JSON.parse('"c_aaaaaa"'),
-    reply: aReply({ id: JSON.parse('"r_cccccc"'), body, createdAt: new Date().toISOString() }),
+    reply: aReply({ id: JSON.parse(`"${id}"`), body, createdAt: new Date().toISOString() }),
   };
 }
 
 test("each turn says who spoke and when, with the exact time on hover", async () => {
   await renderReview(aState({ comments: [aComment({ replies: [aReply()] })] }));
   const card = thread();
-  const opening = card.element().querySelector('[data-turn="reviewer"]');
-  expect(opening?.textContent).toMatch(/^You·?asked/);
+  // The thread opens on who asked and when, above the conversation.
+  expect(card.element().textContent).toMatch(/^You·?asked/);
   const times = [...card.element().querySelectorAll("time")];
   expect(times.map((t) => t.dateTime)).toEqual([
     "2026-10-21T10:00:00.000Z",
@@ -282,4 +282,84 @@ test("short notes set their `code spans` as code and leave a lone backtick alone
   );
   expect(screen.container.querySelector("code")?.textContent).toBe("cost");
   expect(screen.container.textContent).toBe("a caller with cost tokens, and a stray ` here");
+});
+
+const conversation = () => thread().getByRole("region", { name: "Conversation" });
+
+/** How far the conversation is from resting on its newest words. */
+const fromBottom = (el: Element) => el.scrollHeight - el.scrollTop - el.clientHeight;
+
+/** Scrolls the conversation as a reader would and waits for it to hear about it. */
+async function scrollTo(el: Element, top: number): Promise<void> {
+  await new Promise((done) => {
+    el.addEventListener("scroll", done, { once: true });
+    el.scrollTop = top;
+  });
+}
+
+test("a long conversation scrolls inside its thread, newest words in view, head and Reply outside", async () => {
+  await renderReview(aState({ comments: [aComment({ replies: aLongTalk(10) })] }));
+  await expect.element(conversation()).toBeVisible();
+  const list = conversation().element();
+  expect(list.clientHeight).toBeLessThanOrEqual(window.innerHeight * 0.6 + 1);
+  expect(list.scrollHeight).toBeGreaterThan(list.clientHeight + 100);
+  await expect.poll(() => fromBottom(list)).toBeLessThan(2);
+  // More above, so the top edge fades.
+  expect(list.parentElement?.querySelector("[data-fade=top]")).not.toBeNull();
+  // The keyboard and a screen reader reach every turn through it.
+  expect(list.tabIndex).toBe(0);
+  expect(list.querySelectorAll("[data-turn]")).toHaveLength(11);
+  // Who asked and when, and the actions, stay put outside it.
+  const asked = thread().element().querySelector('time[datetime="2026-10-21T10:00:00.000Z"]');
+  expect(asked).not.toBeNull();
+  expect(list.contains(asked)).toBe(false);
+  const reply = thread().getByRole("button", { name: "Reply", exact: true }).element();
+  expect(list.contains(reply)).toBe(false);
+  // A wheel at either end goes on to the page.
+  expect(getComputedStyle(list).overscrollBehaviorY).toBe("auto");
+});
+
+test("a short thread is not a scroll region and is no extra stop for the keyboard", async () => {
+  await renderReview(aState({ comments: [aComment({ replies: [aReply()] })] }));
+  await expect.element(thread().getByText(/is read first/)).toBeVisible();
+  expect(thread().element().querySelector("[role=region]")).toBeNull();
+  expect(thread().element().querySelector("[data-fade]")).toBeNull();
+  expect(thread().element().querySelector('div[tabindex="0"]')).toBeNull();
+});
+
+test("the conversation follows a new reply, unless the reviewer scrolled up to read", async () => {
+  const { server } = await renderReview(
+    aState({ comments: [aComment({ replies: aLongTalk(10) })] }),
+  );
+  await expect.element(conversation()).toBeVisible();
+  const list = conversation().element();
+  await expect.poll(() => fromBottom(list)).toBeLessThan(2);
+
+  server.push(agentReply("The newest answer, which the reader should not have to look for."));
+  await expect.element(thread().getByText(/The newest answer/)).toBeInTheDocument();
+  await expect.poll(() => fromBottom(list)).toBeLessThan(2);
+
+  await scrollTo(list, 0);
+  server.push(agentReply("One more answer that arrives while they read.", "r_dddddd"));
+  await expect.element(thread().getByText(/One more answer/)).toBeInTheDocument();
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  expect(list.scrollTop).toBe(0);
+  expect(list.parentElement?.querySelector("[data-fade=bottom]")).not.toBeNull();
+});
+
+test("a newest reply taller than the frame opens at its first line, not its last", async () => {
+  const long = Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1} of the answer.`).join(
+    "\n\n",
+  );
+  const replies = [...aLongTalk(4), aReply({ id: JSON.parse('"r_longer"'), body: long })];
+  await renderReview(aState({ comments: [aComment({ replies })] }));
+  await expect.element(conversation()).toBeVisible();
+  const list = conversation().element();
+  const first = thread().getByText("Paragraph 1 of the answer.").element();
+  await expect
+    .poll(() => first.getBoundingClientRect().top - list.getBoundingClientRect().top)
+    .toBeLessThan(80);
+  expect(first.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    list.getBoundingClientRect().top,
+  );
 });

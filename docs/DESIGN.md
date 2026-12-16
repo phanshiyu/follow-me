@@ -255,9 +255,15 @@ DOM right after their row, so reading order and the rows' listbox are unchanged;
 commit measures rows and notes in one read pass and positions the notes in one write pass, on
 resize, font loads and notes coming or going. Notes stack in reading order 8px apart and may run on
 beside the next hunk; a block only grows when a later note would be pushed off its row, and the
-last block grows so no note leaves the commit. A hairline leader joins each note to its row, and
-hovering or focusing either lights both. Below the breakpoint notes fall back inline under their
-rows.
+last block grows so no note leaves the commit. A thread's conversation (its opening words and
+replies) is capped at 60% of the screen and scrolls inside itself past that (`Conversation.tsx`),
+so a long talk never shoves the notes below it; who opened the thread, the waiting line and Reply
+and Resolve stay outside the cap. It rests on the newest words, the bottom or the newest turn's
+first line when that turn is taller than the frame, and follows each reply unless the reader has
+scrolled up; a fade marks an edge with more beyond it, the wheel goes on to the page at either end,
+and only a frame that scrolls is a named region the keyboard stops on. A hairline leader joins each
+note to its row, and hovering or focusing either lights both. Below the breakpoint notes fall back
+inline under their rows.
 
 ## Definitions
 

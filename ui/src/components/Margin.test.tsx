@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { aComment, aReply, aState, aWideTable, HUNK } from "../test/factories.ts";
+import { aComment, aLongTalk, aReply, aState, aWideTable, HUNK } from "../test/factories.ts";
 import { renderReview } from "../test/render.tsx";
 
 afterEach(async () => {
@@ -178,6 +178,26 @@ async function reachable(thread: string): Promise<HTMLElement> {
   await expect.poll(() => box(last).right - box(frame).right).toBeLessThanOrEqual(1);
   return frame;
 }
+
+test("a capped thread keeps the notes after it clear, also once a reply arrives", async () => {
+  const long = aComment({ replies: aLongTalk(10) });
+  const { server } = await renderReview(aState({ comments: [long, second] }));
+  await expect.poll(() => noteOf("c_bbbbbb").dataset["placed"]).toBe("");
+  await settled();
+  const cap = window.innerHeight * 0.6 + 200;
+  expect(box(noteOf("c_aaaaaa")).height).toBeLessThan(cap);
+  expect(box(noteOf("c_bbbbbb")).top).toBeGreaterThanOrEqual(box(noteOf("c_aaaaaa")).bottom + 7);
+
+  server.push(replyTo("c_aaaaaa", "r_newest", "Another long answer. ".repeat(30)));
+  await expect.poll(() => cardOf("c_aaaaaa").textContent).toContain("Another long answer.");
+  await settled();
+  await settled();
+  expect(box(noteOf("c_aaaaaa")).height).toBeLessThan(cap);
+  expect(box(noteOf("c_bbbbbb")).top).toBeGreaterThanOrEqual(box(noteOf("c_aaaaaa")).bottom + 7);
+  const block = rows().element().closest("[data-margin-block]");
+  if (block === null) throw new Error("no block");
+  expect(box(block).bottom).toBeGreaterThanOrEqual(box(noteOf("c_bbbbbb")).bottom - 1);
+});
 
 test("an answer holding a table takes its thread out of the margin, full width under its rows", async () => {
   const { server } = await renderReview(aState({ comments: [aComment(), second] }));

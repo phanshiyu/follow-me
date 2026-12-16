@@ -25,3 +25,17 @@ export const FRAMES: readonly { readonly selector: string; readonly label: strin
   { selector: "[data-scroll=table]", label: "Table" },
   { selector: "pre", label: "Code" },
 ];
+
+/**
+ * Where a capped conversation rests so its newest words are in view: at the bottom, or at the top
+ * of the newest turn when that turn is taller than the frame, so a long answer opens at its first
+ * line. `newest.top` is measured from the top of the content.
+ */
+export function restingTop(
+  frame: { readonly scrollHeight: number; readonly clientHeight: number },
+  newest: { readonly top: number; readonly height: number } | null,
+): number {
+  const bottom = Math.max(0, frame.scrollHeight - frame.clientHeight);
+  if (newest === null || newest.height <= frame.clientHeight) return bottom;
+  return Math.min(bottom, Math.max(0, newest.top));
+}
