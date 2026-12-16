@@ -87,7 +87,7 @@ When your agent's answer names code, like `src/lib.js:4-5`, each place becomes a
 *Your agent offers what it can draw, like "a state machine for this guard", as chips under the commit. Tap one and it answers with the diagram, each state marked by whether a test reached it. A transition is green with the number of tests that take it, or red and dashed when none does. When the tests run one at a time, the table names them, and a list names the sequences each step of which has a test but no one test drives. Click a state or a transition to jump to its code.*
 
 ![A diagram opened in the lightbox at full size](assets/screenshots/diagram.png)
-*Diagrams sit full width under the commit or reply they explain, and open full size on click.*
+*Your agent draws where a picture helps, and you can ask for one anywhere: pick rows and press Draw (or `d`), or choose Draw this commit. Diagrams sit full width beside the code they explain, never squeezed into the margin, and open full size on click.*
 
 ![The hand-off page: every kept item with its original-branch path and line, an include checkbox, and copy buttons](assets/screenshots/handoff.png)
 *Submit review. Each item carries the original branch's path and line, so your agent can post it to the merge request as is.*
