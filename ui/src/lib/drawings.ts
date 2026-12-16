@@ -2,13 +2,14 @@
 // thread with a diagram sits. A diagram is never squeezed into the margin. Pure.
 
 import type { Placement } from "./carried.ts";
-import { rowsOfAnchor } from "./selection.ts";
+import { anchorFor, rowsOfAnchor, snapshotRows } from "./selection.ts";
 import type {
   NewComment,
   Offer,
   OfferId,
   ProjectedCommit,
   State,
+  TextHunk,
   Unit,
   UnitId,
   WireComment,
@@ -116,5 +117,39 @@ export function acceptance(
         ? { kind: "message", commit: commit.index }
         : { kind: "hunk", unit: offer.unit, commit: commit.index, changes: null },
     context: { commitMessage: commit.message, path: unit?.path ?? null },
+  };
+}
+
+/**
+ * A request for a diagram of picked rows. Its words are empty: the agent reads the place from the
+ * anchor, and the reviewer may add what to draw by editing it.
+ */
+export function drawRows(
+  hunk: TextHunk,
+  commit: ProjectedCommit,
+  owners: readonly (number | undefined)[],
+  lines: readonly number[],
+): NewComment {
+  return {
+    kind: "question",
+    draw: true,
+    body: "",
+    anchor: anchorFor({ id: hunk.id, commit: commit.index, body: hunk.body, owners }, lines),
+    context: {
+      commitMessage: commit.message,
+      path: hunk.path,
+      lines: snapshotRows(hunk.body, lines),
+    },
+  };
+}
+
+/** A request for a diagram of a whole commit, on its message. */
+export function drawCommit(commit: ProjectedCommit): NewComment {
+  return {
+    kind: "question",
+    draw: true,
+    body: "",
+    anchor: { kind: "message", commit: commit.index },
+    context: { commitMessage: commit.message, path: null },
   };
 }

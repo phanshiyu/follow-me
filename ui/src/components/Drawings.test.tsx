@@ -169,7 +169,90 @@ test("an offer the reviewer already answered or dismissed never shows as a chip"
   expect(page.getByRole("button", { name: /^Agent can draw/ }).elements()).toHaveLength(0);
 });
 
+const guards = () => page.getByRole("listbox", { name: "Rows of src/lib.js" }).nth(1);
+const request = () => page.getByRole("article", { name: "Diagram request" });
 const drawn = "flowchart LR\n  add --> assertNumber";
+
+/** Echoes every posted comment back as the server would, with the id it mints. */
+function echo(server: Awaited<ReturnType<typeof renderReview>>["server"], id: string) {
+  server.on("POST", "/api/comments", (call) => {
+    const body = typeof call.body === "object" && call.body !== null ? call.body : {};
+    server.push({
+      type: "comment",
+      // Asked just now, so the page still expects the agent rather than saying it is away.
+      comment: JSON.parse(JSON.stringify({ ...body, id, createdAt: new Date().toISOString() })),
+    });
+    return { id };
+  });
+}
+
+test("d asks for a drawing of the picked rows, which waits in the margin and lands full width under them", async () => {
+  const { server } = await renderReview(aState());
+  echo(server, "c_draw01");
+  const start = guards()
+    .getByRole("option", { name: /^Added 4/ })
+    .element();
+  if (!(start instanceof HTMLElement)) throw new Error("a row is an element");
+  start.focus();
+  await userEvent.keyboard(" ");
+  await userEvent.keyboard("d");
+
+  await expect.element(request().getByText("Waiting for the drawing")).toBeVisible();
+  expect(server.calls.find((c) => c.path === "/api/comments")?.body).toEqual({
+    kind: "question",
+    draw: true,
+    body: "",
+    anchor: { kind: "hunk", unit: HUNK, commit: 1, changes: [2], offsets: [3] },
+    context: {
+      commitMessage: "Guard add\n\nadd now rejects strings.",
+      path: "src/lib.js",
+      lines: ["  assertNumber(a);"],
+    },
+  });
+  await expect
+    .element(guards().getByRole("option", { name: /^Added 4/ }))
+    .toHaveAttribute("aria-selected", "false");
+  expect(request().element().closest("[data-note]")).not.toBeNull();
+  expect(request().element().closest("[data-drawn]")).toBeNull();
+
+  server.push({
+    type: "reply",
+    commentId: JSON.parse('"c_draw01"'),
+    reply: aReply({ body: "", diagram: drawn }),
+  });
+  await expect
+    .element(request().getByRole("button", { name: "Enlarge The agent's diagram" }))
+    .toBeVisible();
+  expect(request().element().closest("[data-drawn]")).not.toBeNull();
+  expect(request().element().closest("[data-note]")).toBeNull();
+  await expect.element(request().getByText("Waiting for the drawing")).not.toBeInTheDocument();
+});
+
+test("the pick bar's Draw and the commit's menu ask too, and the key sheet lists d", async () => {
+  const { server } = await renderReview(aState());
+  echo(server, "c_draw02");
+  await page.getByRole("button", { name: "More on commit 2" }).click();
+  await page.getByRole("menuitem", { name: "Draw this commit" }).click();
+  // A request on a whole commit waits under its message, where its drawing will land.
+  await expect.element(commit2().getByRole("article", { name: "Diagram request" })).toBeVisible();
+  expect(request().element().closest("[data-note]")).toBeNull();
+  expect(server.calls.find((c) => c.path === "/api/comments")?.body).toEqual({
+    kind: "question",
+    draw: true,
+    body: "",
+    anchor: { kind: "message", commit: 1 },
+    context: { commitMessage: "Guard add\n\nadd now rejects strings.", path: null },
+  });
+
+  await guards()
+    .getByRole("option", { name: /^Added 5/ })
+    .click({ position: { x: 4, y: 4 } });
+  await page.getByRole("button", { name: "Draw", exact: true }).click();
+  await expect.poll(() => server.calls.filter((c) => c.path === "/api/comments")).toHaveLength(2);
+
+  await userEvent.keyboard("?");
+  await expect.element(page.getByText("Ask the agent to draw the picked rows")).toBeVisible();
+});
 
 test("a question answered with a diagram leaves the margin for the full width", async () => {
   const asked = aComment({

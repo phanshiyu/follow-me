@@ -6,8 +6,9 @@ import { filesOf, titleOf } from "../lib/commit.ts";
 import { useMedia } from "../lib/media.ts";
 import { continueAt } from "../lib/outline.ts";
 import { saveTheme } from "../lib/prefs.ts";
-import { goToFile, goToThread, scrollToCommit, usePage } from "../page.tsx";
+import { goToFile, goToThread, scrollToCommit, useCurrent, usePage } from "../page.tsx";
 import { useCoverageData, useDerived, useReview } from "../store.tsx";
+import { useDrawCurrent, useDrawPick } from "./Drawings.tsx";
 import { useMarks } from "./Index.tsx";
 import { SUBMIT_KEYS } from "./SubmitDialog.tsx";
 
@@ -43,6 +44,9 @@ function useEntries(actions: { submit: () => void; keys: () => void }): readonly
   const hasCoverage = useCoverageData() !== null;
   const marks = useMarks();
   const phone = useMedia("(max-width: 639px)");
+  const drawPick = useDrawPick();
+  const drawCurrent = useDrawCurrent();
+  const current = useCurrent();
   return useMemo(() => {
     const commits = state.commits.map(
       (c): Entry => ({
@@ -70,7 +74,8 @@ function useEntries(actions: { submit: () => void; keys: () => void }): readonly
       return {
         key: `t${c.id}`,
         kind: "Thread",
-        label: c.body.split("\n")[0] ?? "",
+        // A drawing request may have no words of its own.
+        label: c.body.split("\n")[0] || (c.draw === true ? "Diagram request" : ""),
         hint: commit === null ? "on the branch" : `in commit ${commit + 1}`,
         run: () => goToThread(c.id, commit),
       };
@@ -109,6 +114,10 @@ function useEntries(actions: { submit: () => void; keys: () => void }): readonly
             ),
           ]
         : []),
+      ...(drawPick === null ? [] : [act("draw-pick", "Draw the picked rows", drawPick, "d")]),
+      ...(drawCurrent === null
+        ? []
+        : [act("draw-commit", `Draw commit ${current + 1}`, drawCurrent)]),
       act("keys", "Keyboard shortcuts", actions.keys, "?"),
       act("light", "Theme: Light", () => saveTheme("light")),
       act("dark", "Theme: Dark", () => saveTheme("dark")),
@@ -128,6 +137,9 @@ function useEntries(actions: { submit: () => void; keys: () => void }): readonly
     hasCoverage,
     actions,
     phone,
+    drawPick,
+    drawCurrent,
+    current,
   ]);
 }
 

@@ -1,4 +1,10 @@
-import { ArrowDownIcon, ChevronsUpDownIcon, MessageSquarePlusIcon, PlusIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ChevronsUpDownIcon,
+  MessageSquarePlusIcon,
+  PlusIcon,
+  WorkflowIcon,
+} from "lucide-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -55,6 +61,7 @@ import { ConcernCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { type BoxAction, CommentBox } from "./CommentBox.tsx";
 import { MarkDetails } from "./Coverage.tsx";
+import { useDrawPick } from "./Drawings.tsx";
 import { MarginNote, useInMargin } from "./Margin.tsx";
 import { ThreadCard } from "./Thread.tsx";
 
@@ -182,7 +189,7 @@ function useKept(
  * Ask and Flag for the rows just picked, in a bar under the last of them where the code starts, so
  * they never sit on the code. Pressing one keeps focus on the rows; the box takes it.
  */
-function PickBar({ onBox }: { onBox: (kind: BoxKind) => void }) {
+function PickBar({ onBox, onDraw }: { onBox: (kind: BoxKind) => void; onDraw: () => void }) {
   const hold = (event: MouseEvent) => event.preventDefault();
   // In the margin it is a slip beside the pick; inline, a strip under it where the code starts.
   const margin = useInMargin();
@@ -212,9 +219,20 @@ function PickBar({ onBox }: { onBox: (kind: BoxKind) => void }) {
       >
         Flag
       </Button>
+      <Button
+        size="xs"
+        variant="outline"
+        title="Ask the agent to draw these lines (d)"
+        onMouseDown={hold}
+        onClick={onDraw}
+      >
+        <WorkflowIcon aria-hidden />
+        Draw
+      </Button>
       <span aria-hidden className="caps ml-1 hidden pr-1 text-muted-foreground sm:inline">
         or press <kbd className="font-mono normal-case">a</kbd> ·{" "}
-        <kbd className="font-mono normal-case">f</kbd>
+        <kbd className="font-mono normal-case">f</kbd> ·{" "}
+        <kbd className="font-mono normal-case">d</kbd>
       </span>
     </div>
   );
@@ -485,6 +503,8 @@ export function Hunk({
   const range = drag === null ? null : new Set(selectionRange(visible, drag.from, drag.to));
   const tabStop = focus !== null && shownSet.has(focus) ? focus : visible[0];
 
+  const draw = useDrawPick();
+
   const post = async (draft: Draft) => {
     if (pick === null) return false;
     const anchor = anchorFor(
@@ -715,7 +735,7 @@ export function Hunk({
                     ]}
                     className="max-sm:sticky max-sm:left-0 max-sm:w-[100cqw]"
                   >
-                    {barHere ? <PickBar onBox={setBox} /> : null}
+                    {barHere ? <PickBar onBox={setBox} onDraw={() => draw?.()} /> : null}
                     {under?.get(row.line)}
                     {threads.get(row.line)}
                     {boxHere && pick !== null ? (

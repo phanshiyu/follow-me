@@ -24,6 +24,7 @@ import { CommandPalette } from "./CommandPalette.tsx";
 import { CommitSection } from "./CommitSection.tsx";
 import { CoverageRing, StaleCoverage, useUncoveredSteps } from "./Coverage.tsx";
 import { GoToProvider, useDefinitions } from "./Definition.tsx";
+import { useDrawPick } from "./Drawings.tsx";
 import { Finish } from "./Finish.tsx";
 import { Tip, WriteButton } from "./Gate.tsx";
 import { focusIndex, Index, useMarks } from "./Index.tsx";
@@ -110,6 +111,7 @@ function usePageKeys(
     setCoverageOn,
   } = usePage();
   const stepUncovered = useUncoveredSteps();
+  const drawPick = useDrawPick();
   const hasCoverage = useCoverageData() !== null;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -170,6 +172,11 @@ function usePageKeys(
           if (pick === null) return;
           setBox(event.key === "f" ? "flag" : "ask");
           break;
+        case "d":
+          // One press posts at once, so a held key must not ask again.
+          if (drawPick === null || event.repeat) return;
+          drawPick();
+          break;
         case "u":
         case "U": {
           const where = stepThread(event.key === "u" ? 1 : -1);
@@ -207,6 +214,7 @@ function usePageKeys(
     say,
     singleKeys,
     openPalette,
+    drawPick,
   ]);
 }
 

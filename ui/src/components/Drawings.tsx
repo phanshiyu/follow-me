@@ -1,12 +1,75 @@
 import { WorkflowIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { announce } from "../lib/announce.ts";
 import { api } from "../lib/api.ts";
-import { acceptance, chipText, drawingLabel, openOffers, wideAt } from "../lib/drawings.ts";
-import type { Offer, OfferId, ProjectedCommit, UnitId } from "../lib/wire.ts";
+import {
+  acceptance,
+  chipText,
+  drawCommit,
+  drawingLabel,
+  drawRows,
+  openOffers,
+  wideAt,
+} from "../lib/drawings.ts";
+import { ownersOf } from "../lib/rows.ts";
+import type { NewComment, Offer, OfferId, ProjectedCommit, UnitId } from "../lib/wire.ts";
+import { useCurrent, usePage, useWriteGate } from "../page.tsx";
 import { useDerived, usePlacements, useReview } from "../store.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { Card, Text, ThreadCard, TurnHead, WaitingLine } from "./Thread.tsx";
+
+/**
+ * Posts a request for a diagram, as every Draw control does: refused with the gate's reason while
+ * nothing can be saved, and told to screen readers once asked, since nothing on screen moves focus.
+ */
+export function useAskDrawing(): (request: NewComment) => Promise<boolean> {
+  const { run } = useReview();
+  const { canWrite, reason } = useWriteGate();
+  return useCallback(
+    async (request: NewComment) => {
+      if (!canWrite) {
+        announce(reason ?? "Nothing can be saved right now.");
+        return false;
+      }
+      const ok = await run(() => api.comment(request));
+      if (ok) announce("Asked the agent for a diagram");
+      return ok;
+    },
+    [canWrite, reason, run],
+  );
+}
+
+/** Asks for a diagram of the picked rows and clears the pick; null while nothing is picked. */
+export function useDrawPick(): (() => void) | null {
+  const askDrawing = useAskDrawing();
+  const { pick, setPick } = usePage();
+  const { state } = useReview();
+  const { units, owners } = useDerived();
+  return useMemo(() => {
+    if (pick === null) return null;
+    const hunk = units.get(pick.unit);
+    const commit = state.commits[pick.commit];
+    if (hunk?.kind !== "hunk" || commit === undefined) return null;
+    const request = drawRows(hunk, commit, ownersOf(hunk, owners), pick.lines);
+    return () => {
+      void askDrawing(request).then((ok) => {
+        if (ok) setPick(null);
+      });
+    };
+  }, [pick, setPick, units, owners, state.commits, askDrawing]);
+}
+
+/** Asks for a diagram of the commit at the top of the page. */
+export function useDrawCurrent(): (() => void) | null {
+  const askDrawing = useAskDrawing();
+  const { state } = useReview();
+  const commit = state.commits[useCurrent()];
+  return useMemo(
+    () => (commit === undefined ? null : () => void askDrawing(drawCommit(commit))),
+    [commit, askDrawing],
+  );
+}
 
 /** Full width in the text column: a diagram is never narrower than the code it explains. */
 const WIDE = "ml-0 max-w-none";

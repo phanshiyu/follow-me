@@ -20,7 +20,7 @@ import { api } from "../lib/api.ts";
 import { bodyOf, type FileGroup, filesOf, noteOf, sectionLabel, titleOf } from "../lib/commit.ts";
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { fileKey } from "../lib/coverage.ts";
-import { fullWidth } from "../lib/drawings.ts";
+import { drawCommit, fullWidth } from "../lib/drawings.ts";
 import { commitStats, ownersOf } from "../lib/rows.ts";
 import { badgesOf } from "../lib/stack.ts";
 import { chipOf, conventional } from "../lib/title.ts";
@@ -33,7 +33,7 @@ import { Check } from "./Check.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { CommitCoverage, FileCoverage, FileStale } from "./Coverage.tsx";
 import { Diagram } from "./Diagram.tsx";
-import { Drawings } from "./Drawings.tsx";
+import { Drawings, useAskDrawing } from "./Drawings.tsx";
 import { boxActions, Hunk } from "./Hunk.tsx";
 import { Manuscript, MarginMode, MarginNote, useInMargin } from "./Margin.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -230,6 +230,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
   const { state, run } = useReview();
   const { units, owners } = useDerived();
   const answers = useAnswers();
+  const askDrawing = useAskDrawing();
   const placements = usePlacements();
   const shownUnits = commit.refs.map((r) => r.unit);
   const [box, setBox] = useState<{ anchor: "message" | "position"; kind: BoxKind } | null>(null);
@@ -352,6 +353,9 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuItem onSelect={() => setBox({ anchor: "message", kind: "ask" })}>
               Comment on the commit message
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void askDrawing(drawCommit(commit))}>
+              Draw this commit
             </DropdownMenuItem>
             {state.mode === "split" ? (
               <DropdownMenuItem onSelect={() => setBox({ anchor: "position", kind: "flag" })}>

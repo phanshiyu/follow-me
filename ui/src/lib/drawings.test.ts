@@ -13,7 +13,9 @@ import type { Placement } from "./carried.ts";
 import {
   acceptance,
   chipText,
+  drawCommit,
   drawingLabel,
+  drawRows,
   fullWidth,
   hasDiagram,
   openOffers,
@@ -125,5 +127,27 @@ test("accepting asks for a drawing on the message, or on the whole hunk for a un
     body: "Draw add as a sequence",
     anchor: { kind: "hunk", unit: HUNK, commit: 1, changes: null },
     context: { commitMessage: "Guard add", path: "src/lib.js" },
+  });
+});
+
+test("Draw asks with no words, on the picked rows or on the commit's message", () => {
+  const owners = [1, 1, 1, 1];
+  expect(drawRows(aHunk(), commit, owners, [4, 3])).toEqual({
+    kind: "question",
+    draw: true,
+    body: "",
+    anchor: { kind: "hunk", unit: HUNK, commit: 1, changes: [2, 3], offsets: [3, 4] },
+    context: {
+      commitMessage: "Guard add",
+      path: "src/lib.js",
+      lines: ["  assertNumber(a);", "  assertNumber(b);"],
+    },
+  });
+  expect(drawCommit(commit)).toEqual({
+    kind: "question",
+    draw: true,
+    body: "",
+    anchor: { kind: "message", commit: 1 },
+    context: { commitMessage: "Guard add", path: null },
   });
 });

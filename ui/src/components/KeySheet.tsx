@@ -27,6 +27,7 @@ const GROUPS: readonly Group[] = [
       ["Shift ↑ ↓", "Extend the picked rows"],
       ["a", "Ask about the picked rows"],
       ["f", "Flag the picked rows"],
+      ["d", "Ask the agent to draw the picked rows"],
       [`${MOD} ↵`, "Send the comment"],
       ["Esc", "Clear the pick or close the box"],
     ],
