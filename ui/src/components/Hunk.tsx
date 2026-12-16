@@ -19,7 +19,7 @@ import { hunkHeader } from "../lib/commit.ts";
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { describeMark, missingTestDraft } from "../lib/coverage.ts";
 import { intraline, markChanged, pairChanges, type Range, type Span } from "../lib/highlight.ts";
-import { isOfferThread } from "../lib/offers.ts";
+import { isOfferThread } from "../lib/drawings.ts";
 import { placeRef } from "../lib/refs.ts";
 import {
   describeRows,

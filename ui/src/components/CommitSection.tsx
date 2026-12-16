@@ -20,7 +20,7 @@ import { api } from "../lib/api.ts";
 import { bodyOf, type FileGroup, filesOf, noteOf, sectionLabel, titleOf } from "../lib/commit.ts";
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { fileKey } from "../lib/coverage.ts";
-import { isOfferThread } from "../lib/offers.ts";
+import { isOfferThread } from "../lib/drawings.ts";
 import { commitStats, ownersOf } from "../lib/rows.ts";
 import { badgesOf } from "../lib/stack.ts";
 import { chipOf, conventional } from "../lib/title.ts";
@@ -36,7 +36,7 @@ import { Diagram } from "./Diagram.tsx";
 import { boxActions, Hunk } from "./Hunk.tsx";
 import { Manuscript, MarginMode, MarginNote, useInMargin } from "./Margin.tsx";
 import { Markdown } from "./Markdown.tsx";
-import { Offers } from "./Offers.tsx";
+import { Offers } from "./Drawings.tsx";
 import { Dot, Signature, ThreadCard } from "./Thread.tsx";
 
 function describeUnit(unit: Exclude<Unit, { kind: "hunk" }>): string {

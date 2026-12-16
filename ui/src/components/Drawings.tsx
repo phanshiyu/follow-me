@@ -2,7 +2,7 @@ import { WorkflowIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "../lib/api.ts";
-import { acceptance, chipText, offersAt, waiting } from "../lib/offers.ts";
+import { acceptance, chipText, offersAt, waiting } from "../lib/drawings.ts";
 import type { Offer, OfferId, ProjectedCommit, UnitId } from "../lib/wire.ts";
 import { useDerived, useReview } from "../store.tsx";
 import { Card, Text, ThreadCard, TurnHead, WaitingLine } from "./Thread.tsx";

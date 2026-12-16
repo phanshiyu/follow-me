@@ -9,7 +9,7 @@ import {
   HUNK,
   OFFER,
 } from "../test/factories.ts";
-import { acceptance, chipText, isOfferThread, offersAt, waiting } from "./offers.ts";
+import { acceptance, chipText, isOfferThread, offersAt, waiting } from "./drawings.ts";
 import type { OfferId, Unit, UnitId } from "./wire.ts";
 
 const hunk: UnitId = JSON.parse(`"${HUNK}"`);
