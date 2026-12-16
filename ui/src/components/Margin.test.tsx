@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { aComment, aState, HUNK } from "../test/factories.ts";
+import { aComment, aReply, aState, aWideTable, HUNK } from "../test/factories.ts";
 import { renderReview } from "../test/render.tsx";
 
 afterEach(async () => {
@@ -145,4 +145,48 @@ test("a chapter with nothing beside its code gives the code the full width", asy
   );
   // Commit 1 says nothing beside its code; commit 2 has the thread.
   expect(modes).toEqual(["inline", "margin"]);
+});
+
+function cardOf(thread: string): HTMLElement {
+  const card = document.querySelector<HTMLElement>(`[data-thread-id="${thread}"]`);
+  if (card === null) throw new Error(`no card for ${thread}`);
+  return card;
+}
+
+/** The frame a table scrolls in, after checking its whole width can be reached. */
+async function reachable(thread: string): Promise<HTMLElement> {
+  const frame = cardOf(thread).querySelector<HTMLElement>("[data-scroll]");
+  if (frame === null) throw new Error(`no table frame in ${thread}`);
+  expect(getComputedStyle(frame).overflowX).toBe("auto");
+  // The frame is inside the card and the card inside the commit, so nothing is cut off.
+  const card = box(cardOf(thread));
+  const commit = frame.closest("[data-manuscript]");
+  if (commit === null) throw new Error("no manuscript");
+  expect(box(frame).right).toBeLessThanOrEqual(card.right + 0.5);
+  expect(card.right).toBeLessThanOrEqual(box(commit).right + 0.5);
+  frame.scrollLeft = frame.scrollWidth;
+  const last = [...frame.querySelectorAll("th")].at(-1);
+  if (last === undefined) throw new Error("no header");
+  await expect.poll(() => box(last).right - box(frame).right).toBeLessThanOrEqual(1);
+  return frame;
+}
+
+test("a table in a thread that stays in the margin scrolls in its own frame, never cut off", async () => {
+  // The agent's latest words are plain, so the thread keeps its place in the margin.
+  const replies = [
+    aReply({ id: JSON.parse('"r_table1"'), body: aWideTable() }),
+    aReply({ id: JSON.parse('"r_plain1"'), body: "That covers every setting." }),
+  ];
+  await renderReview(aState({ comments: [aComment({ replies })] }));
+  await expect.poll(() => noteOf("c_aaaaaa").dataset["placed"]).toBe("");
+  const frame = await reachable("c_aaaaaa");
+  expect(frame.tabIndex).toBe(0);
+});
+
+test("below the breakpoint a wide table scrolls inside its thread too", async () => {
+  await page.viewport(1024, 900);
+  const replies = [aReply({ id: JSON.parse('"r_table1"'), body: aWideTable() })];
+  await renderReview(aState({ comments: [aComment({ replies })] }));
+  expect(document.querySelector('[data-manuscript="margin"]')).toBeNull();
+  await reachable("c_aaaaaa");
 });

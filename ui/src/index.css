@@ -1069,9 +1069,15 @@
 /* The agent's markdown, kept close to the page's own text. */
 .prose-fm {
   line-height: 1.5rem;
+  /* A long link or path breaks rather than running out of a narrow note. */
+  overflow-wrap: break-word;
 }
 .prose-fm > * + * {
   margin-top: 0.5rem;
+}
+/* Prose keeps a reading measure; a table or code block may take the whole column. */
+.prose-fm > :where(:not([data-scroll], pre)) {
+  max-width: 72ch;
 }
 .prose-fm a {
   text-decoration: underline;
@@ -1114,13 +1120,82 @@
 .prose-fm h4 {
   font-weight: 600;
 }
+/*
+ * A table or code block wider than its column scrolls sideways in its own frame (Markdown.tsx), so
+ * the commit, which clips what runs past it, never cuts a column off.
+ */
+.prose-fm [data-scroll] {
+  overflow-x: auto;
+}
+/*
+ * A frame that scrolls fades the edge with more beyond it: the scroll-fade-x mask, driven by the
+ * frame's own scroll position, so it needs no listener and no paper colour and fades the words
+ * themselves on paper and night alike. A frame that fits has no scroll timeline, so it does not
+ * fade; nor does any frame in a browser without scroll timelines.
+ */
+@supports (animation-timeline: scroll()) {
+  .prose-fm :is([data-scroll], pre) {
+    @apply scroll-fade-x;
+  }
+}
+/*
+ * The ring sits inside the frame, since the mask clips whatever is drawn outside it, and the mask
+ * adds a 2px band at each edge so the ring stays whole where the words fade.
+ */
+.prose-fm [data-scroll]:focus-visible,
+.prose-fm pre:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  --scroll-fade-mask:
+    var(--scroll-fade-inline),
+    linear-gradient(to right, #000 2px, transparent 2px calc(100% - 2px), #000 calc(100% - 2px)),
+    linear-gradient(#000 2px, transparent 2px calc(100% - 2px), #000 calc(100% - 2px));
+  -webkit-mask-composite: source-over;
+  mask-composite: add;
+}
+/*
+ * Tables set the way the margin sets its notes: hairline rules and no boxes, heads in small caps,
+ * figures that line up down a column. A cell keeps a readable width and the frame scrolls instead.
+ */
 .prose-fm table {
   border-collapse: collapse;
+  font-size: 0.875em;
+  line-height: 1.4;
+  font-variant-numeric: lining-nums tabular-nums;
 }
-.prose-fm th,
+.prose-fm th {
+  font-family: var(--font-sans);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  border-bottom: 1px solid var(--rule);
+  padding: 2px 14px 5px 0;
+  vertical-align: bottom;
+}
+.prose-fm th:not([align]) {
+  text-align: left;
+}
 .prose-fm td {
-  border: 1px solid var(--border);
-  padding: 2px 8px;
+  border-bottom: 1px solid var(--hairline);
+  padding: 6px 14px 6px 0;
+  vertical-align: top;
+}
+.prose-fm :is(th, td):last-child {
+  padding-right: 0;
+}
+.prose-fm td code {
+  white-space: nowrap;
+}
+/*
+ * Prose in a cell keeps a reading width, so the frame scrolls before a column crushes into a
+ * narrow wrap. markdown.ts marks the cells long enough to need it.
+ */
+.prose-fm td[data-cell="prose"] {
+  min-width: 16ch;
 }
 
 @keyframes thread-flash {

@@ -240,7 +240,13 @@ the diff. A commit is a chapter with its number hanging in the left gutter and a
 head; a hunk is captioned code on a tinted paper with a lit rule at the gutter's edge, word marks
 set as a proofreader's (highlighter under added words, a pen stroke through removed ones), and a
 bracket in the gutter over the rows a concern or thread names. The header carries the branch's
-spine, one segment per commit.
+spine, one segment per commit. The agent's tables are set like the notes: hairline rules, small-caps
+heads, tabular figures. A body cell of prose longer than 16 characters keeps 16ch (`markdown.ts`
+marks it), so a column never crushes below a reading width, and code in a cell never breaks. A
+table or code block wider than its column scrolls sideways in its own frame and fades the edge with
+more beyond it: the `scroll-fade-x` mask on the frame's own scroll timeline, so no listener and no
+paper colour, and a frame that fits does not fade. Focused, its ring sits inside the frame and the
+mask keeps a 2px band for it, since a mask clips whatever is drawn outside.
 
 On a wide page (1280px with the index open, 1100px without) each commit is a text column and a
 margin, and every note (threads, concerns, carried threads, answers, narration, the comment box)

@@ -2,7 +2,7 @@
 // the page draws them as diagrams. Images and raw HTML never render; they show as their text.
 
 import DOMPurify from "dompurify";
-import { Marked, type Token, type TokensList } from "marked";
+import { Marked, Renderer, type Token, type Tokens, type TokensList } from "marked";
 
 export type Block =
   | { readonly kind: "html"; readonly html: string }
@@ -13,7 +13,33 @@ const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.char
 const RENDERER = {
   html: ({ text }: { text: string }) => escapeHtml(text),
   image: ({ text }: { text: string }) => escapeHtml(text),
+  /** A table sits in a frame of its own, which scrolls sideways when the table is wider. */
+  table(this: Renderer, token: Tokens.Table): string {
+    return `<div data-scroll="table">${Renderer.prototype.table.call(this, token)}</div>`;
+  },
+  /**
+   * A body cell of prose longer than PROSE_CELL is marked, so it keeps a reading width instead of
+   * crushing into a narrow wrap. Code, such as an identifier, never breaks, so it needs no mark.
+   */
+  tablecell(this: Renderer, token: Tokens.TableCell): string {
+    const html = Renderer.prototype.tablecell.call(this, token);
+    return !token.header && proseLength(token.tokens) > PROSE_CELL
+      ? html.replace(/^<td/, '<td data-cell="prose"')
+      : html;
+  },
 };
+
+/** Characters past which a cell's prose would wrap below its reading width (16ch in index.css). */
+const PROSE_CELL = 16;
+
+/** How many characters of a cell are words to wrap, leaving its code spans out. */
+function proseLength(tokens: readonly Token[]): number {
+  return tokens
+    .filter((t) => t.type !== "codespan")
+    .map((t) => t.raw)
+    .join("")
+    .trim().length;
+}
 
 const marked = new Marked({ gfm: true, renderer: RENDERER });
 
@@ -64,6 +90,7 @@ const ALLOWED_TAGS = [
   "th",
   "td",
   "span",
+  "div",
 ];
 
 function render(parser: Marked, tokens: Token[], links: TokensList["links"]): string {
@@ -71,7 +98,7 @@ function render(parser: Marked, tokens: Token[], links: TokensList["links"]): st
   const html = parser.parser(list);
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS,
-    ALLOWED_ATTR: ["href", "title", "align", "data-ref"],
+    ALLOWED_ATTR: ["href", "title", "align", "data-ref", "data-scroll", "data-cell"],
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#)/i,
   });
 }
