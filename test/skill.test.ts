@@ -45,9 +45,8 @@ const MOVED = [
   "`narration` is optional on a commit and on a unit, and the page shows it as your note.",
   'A unit with a note is written as `{ "unit": "<ref>", "narration": "..." }` instead of the plain ref string.',
   '`diagram` is optional on a commit and on a unit, written the same way: `{ "unit": "<ref>", "diagram": "..." }`.',
-  "It is Mermaid source that the review page draws beside the code: a commit's diagram under its commit, a unit's under its hunk.",
-  "Add one only where a picture says what the code and prose cannot: data flowing between modules, a state machine, a call graph, or the before and after shape of a structure.",
-  "Most commits need none.",
+  "It is Mermaid source that the review page draws full width: a commit's under its message, a unit's above its hunk.",
+  'Add one where "Diagrams" says.',
   '"diagram": "flowchart LR\\n parse --> validate --> apply"',
   "The note stays plain text even when a diagram is present.",
   "`responses` is [] when there are no review comments.",
@@ -81,7 +80,7 @@ const MOVED = [
   "with one entry in `responses`, changing the plan where you agree.",
   "A question is not a request to change the plan. Answer it by explaining, not by moving lines.",
   "Where the asked-about lines now live, add or rewrite the `narration` (the page shows it as your note) of that commit or unit so it answers the question, in plain sentences.",
-  "When the answer is about flow, structure or order across files, add a `diagram` there too.",
+  "When the answer is about flow, structure or order across files, add a `diagram` there too; a diagram request is answered by one.",
   'Then write one response with `"status": "answered"`, a `note` of one to three sentences that answers the question directly, and `"at"` naming the commit (1-based) and unit that carry the explanation.',
   "Move lines only if answering shows the order itself was wrong. Say so in the note, and answer the question as well.",
   'If the diff cannot answer it, use `"deferred"` and say what is missing.',
@@ -151,7 +150,7 @@ test("the skill asks for one coverage run per test and maps states, transitions 
     section("Coverage").includes("Once you reply with a `--map`, also run each test alone"),
   );
   assert.ok(section("Coverage").includes("lcov into the directory `follow-me` names"));
-  const offers = section("Offers");
+  const offers = section("Diagrams");
   assert.ok(
     offers.includes("Map a state to the code that runs in it, else the line that enters it"),
   );
@@ -159,4 +158,17 @@ test("the skill asks for one coverage run per test and maps states, transitions 
   assert.ok(offers.includes("a self-loop to the line only that path runs"));
   // Places in the map are written like refs, and the shape shows one in `at`.
   assert.ok(offers.includes('"at": ["src/upload.tsx:28"]'));
+});
+
+test("the skill has the agent draw where a picture helps, offer only when unsure, and answer requests", () => {
+  const diagrams = section("Diagrams");
+  assert.ok(
+    diagrams.includes("Draw a `diagram` in the draft wherever a picture helps the reviewer"),
+  );
+  assert.ok(diagrams.includes("Skip code that reads plainly."));
+  assert.ok(diagrams.includes("Offer instead only a picture you are unsure they want"));
+  assert.ok(diagrams.includes("at most one per commit and three per plan"));
+  assert.ok(diagrams.includes("accepted an offer or asked for a diagram, reply with `--diagram`"));
+  // A request left for the re-plan is answered in the draft.
+  assert.ok(section("Writing the draft").includes("a diagram request is answered by one"));
 });

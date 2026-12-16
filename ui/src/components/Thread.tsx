@@ -276,7 +276,14 @@ const QUIET_MS = 5 * 60_000;
  * none, it comes the next time the agent runs follow-me. A server that does not say gets five
  * minutes of plain waiting first.
  */
-export function WaitingLine({ since }: { since: string | null }) {
+export function WaitingLine({
+  since,
+  drawing = false,
+}: {
+  since: string | null;
+  /** The reviewer asked for a diagram, so what comes is a drawing. */
+  drawing?: boolean;
+}) {
   const agent = useAgent();
   const now = useNow();
   const sent = since === null ? null : timeOf(since);
@@ -299,7 +306,9 @@ export function WaitingLine({ since }: { since: string | null }) {
       ) : (
         <>
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-violet-ink" />
-          <span className="shimmer">Waiting for the agent</span>
+          <span className="shimmer">
+            {drawing ? "Waiting for the drawing" : "Waiting for the agent"}
+          </span>
           {agent?.listening ? <span>· it's listening</span> : null}
         </>
       )}
@@ -317,7 +326,7 @@ export function waitingSince(comment: WireComment): string | null {
 
 function WaitingFor({ comment }: { comment: WireComment }) {
   const since = waitingSince(comment);
-  return since === null ? null : <WaitingLine since={since} />;
+  return since === null ? null : <WaitingLine since={since} drawing={comment.draw === true} />;
 }
 
 /** "Resolve" the same everywhere: a quiet button with a check. */
@@ -464,6 +473,7 @@ function Body({
 
 function verbOf(comment: WireComment): string | undefined {
   if (comment.author === "agent") return undefined;
+  if (comment.draw === true) return "asked for a diagram";
   return comment.kind === "question" ? "asked" : "flagged";
 }
 
@@ -523,6 +533,7 @@ export function ThreadCard({
     ...(comment.replies ?? []).map((r) => `reply:${r.id}`),
   ]);
   const cardRef = useCardSeen(comment.id, turns);
+  const latest = (comment.replies ?? []).findLast((r) => r.diagram !== undefined)?.id;
   const { fresh: openingFresh, ref: openingRef } = useFresh(opening);
   // Only words said on this version can change: earlier ones are part of a finished review.
   const mine = author === "reviewer" && state.comments.some((c) => c.id === comment.id);
@@ -531,7 +542,7 @@ export function ThreadCard({
       <ResolvedRow
         label="Resolved thread"
         threadId={comment.id}
-        text={comment.body}
+        text={comment.body.trim() || (comment.draw === true ? "Diagram request" : "")}
         replies={comment.replies?.length ?? 0}
         onReopen={() => void resolve(false)}
         className={className}
@@ -601,7 +612,7 @@ export function ThreadCard({
           notice={reply.author === "agent" ? `reply:${reply.id}` : null}
         >
           <Body author={reply.author} text={reply.body} refs={reply.refs} id={reply.id} own={own} />
-          {reply.diagram === undefined ? null : (
+          {reply.diagram === undefined ? null : reply.id === latest ? (
             <div className={cn(reply.body.trim() !== "" && "mt-2")}>
               {reply.map === undefined ? (
                 <Diagram source={reply.diagram} title="The agent's diagram" />
@@ -614,6 +625,16 @@ export function ThreadCard({
                 />
               )}
             </div>
+          ) : (
+            // Only the latest drawing takes the full width; an earlier one waits a click away.
+            <details className="mt-2">
+              <summary className="caps cursor-pointer text-muted-foreground">
+                Earlier drawing
+              </summary>
+              <div className="mt-2">
+                <Diagram source={reply.diagram} title="An earlier diagram" />
+              </div>
+            </details>
           )}
         </Turn>
       ))}

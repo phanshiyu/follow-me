@@ -20,7 +20,7 @@ import { api } from "../lib/api.ts";
 import { bodyOf, type FileGroup, filesOf, noteOf, sectionLabel, titleOf } from "../lib/commit.ts";
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { fileKey } from "../lib/coverage.ts";
-import { isOfferThread } from "../lib/offers.ts";
+import { drawCommit, fullWidth } from "../lib/drawings.ts";
 import { commitStats, ownersOf } from "../lib/rows.ts";
 import { badgesOf } from "../lib/stack.ts";
 import { chipOf, conventional } from "../lib/title.ts";
@@ -33,10 +33,10 @@ import { Check } from "./Check.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { CommitCoverage, FileCoverage, FileStale } from "./Coverage.tsx";
 import { Diagram } from "./Diagram.tsx";
+import { Drawings, useAskDrawing } from "./Drawings.tsx";
 import { boxActions, Hunk } from "./Hunk.tsx";
 import { Manuscript, MarginMode, MarginNote, useInMargin } from "./Margin.tsx";
 import { Markdown } from "./Markdown.tsx";
-import { Offers } from "./Offers.tsx";
 import { Dot, Signature, ThreadCard } from "./Thread.tsx";
 
 function describeUnit(unit: Exclude<Unit, { kind: "hunk" }>): string {
@@ -230,6 +230,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
   const { state, run } = useReview();
   const { units, owners } = useDerived();
   const answers = useAnswers();
+  const askDrawing = useAskDrawing();
   const placements = usePlacements();
   const shownUnits = commit.refs.map((r) => r.unit);
   const [box, setBox] = useState<{ anchor: "message" | "position"; kind: BoxKind } | null>(null);
@@ -239,7 +240,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
     (c) =>
       (c.anchor.kind === "message" || c.anchor.kind === "position") &&
       c.anchor.commit === commit.index &&
-      !isOfferThread(commit, c),
+      !fullWidth(c, false),
   );
   const post = (anchor: "message" | "position") => (draft: Draft) =>
     run(() =>
@@ -285,7 +286,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
       .filter((k) => k.unit === undefined || units.get(k.unit)?.kind !== "hunk")
       .map((concern) => <ConcernCard key={concern.id} concern={concern} className="ml-0" />),
     ...placements
-      .filter((p) => p.commit === commit.index && p.unit === null)
+      .filter((p) => p.commit === commit.index && p.unit === null && !fullWidth(p.comment, false))
       .map((placed) => <CarriedCard key={placed.comment.id} placement={placed} className="ml-0" />),
   ];
   // A chapter with nothing to say beside its code gives the code the margin's width too; a box
@@ -352,6 +353,9 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuItem onSelect={() => setBox({ anchor: "message", kind: "ask" })}>
               Comment on the commit message
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void askDrawing(drawCommit(commit))}>
+              Draw this commit
             </DropdownMenuItem>
             {state.mode === "split" ? (
               <DropdownMenuItem onSelect={() => setBox({ anchor: "position", kind: "flag" })}>
@@ -465,7 +469,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
                 {commit.diagram?.trim() ? (
                   <Diagram source={commit.diagram} title={`Diagram of commit ${n}`} />
                 ) : null}
-                <Offers commit={commit} unit={null} />
+                <Drawings commit={commit} unit={null} />
               </div>
               {files.map((file) => {
                 const fileViewed = isFileViewed(commit, file.path);
@@ -557,7 +561,7 @@ function HunkBlock({
       {unitRef.diagram?.trim() ? (
         <Diagram source={unitRef.diagram} title={`Diagram of ${hunk.path}`} />
       ) : null}
-      <Offers commit={commit} unit={hunk.id} />
+      <Drawings commit={commit} unit={hunk.id} />
       <Hunk hunk={hunk} commit={commit} />
     </div>
   );

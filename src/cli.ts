@@ -38,7 +38,7 @@ import {
   fetchCarried,
   fetchComments,
   fetchReport,
-  fetchWaitingOffers,
+  fetchWaitingDrawings,
   findServer,
   followEvents,
   idleMs,
@@ -488,7 +488,7 @@ function formatIssue(issue: PlanIssue): string {
       return `${commitName(issue.commit)}: offer: ${issue.reason}`;
     case "too-many-offers":
       return issue.commit === null
-        ? `the plan has ${issue.count} offers; at most ${OFFERS_PER_PLAN}, and most plans need none`
+        ? `the plan has ${issue.count} offers; at most ${OFFERS_PER_PLAN}: draw the ones you are sure of as a diagram`
         : `${commitName(issue.commit)} has ${issue.count} offers; at most ${OFFERS_PER_COMMIT} per commit`;
     case "final-mismatch": {
       const tip = issue.expected ? `${issue.expected.mode} ${issue.expected.blob}` : "absent";
@@ -1357,11 +1357,11 @@ function waitOf(args: Args): number {
 const ENTRY_WAIT_SECONDS = 90;
 const MAX_ENTRY_WAIT_SECONDS = 300;
 
-/** The step that names the oldest accepted offer the agent has not answered, or null. */
-async function offerStep(port: number, summary: HostedSummary): Promise<string | null> {
-  const [first] = await fetchWaitingOffers(port, summary);
+/** The step that names the oldest drawing request the agent has not answered, or null. */
+async function drawingStep(port: number, summary: HostedSummary): Promise<string | null> {
+  const [first] = await fetchWaitingDrawings(port, summary);
   if (first === undefined) return null;
-  return `${STILL_WORKING}; offer ${first.offer} waits for your diagram: follow-me reply ${first.comment} --diagram <file> [--map <file>], then run follow-me again`;
+  return `${STILL_WORKING}; ${first} waits for your diagram: follow-me reply ${first} --diagram <file>, then run follow-me again`;
 }
 
 /** The per-test step while a state map waits for it, said as a `next:` of the listening loop. */
@@ -1454,7 +1454,7 @@ async function listen(session: Session, open: Open, args: Args, cwd: string): Pr
         return 0;
       }
       next(
-        (await offerStep(port, summary)) ??
+        (await drawingStep(port, summary)) ??
           (await testsStep(session, open, cwd)) ??
           `${STILL_WORKING}; answer with follow-me reply <id> --body "<markdown>" [--diagram file], then run follow-me again`,
       );
@@ -1462,7 +1462,7 @@ async function listen(session: Session, open: Open, args: Args, cwd: string): Pr
     }
     if (left <= 0) {
       next(
-        (await offerStep(port, summary)) ??
+        (await drawingStep(port, summary)) ??
           (await testsStep(session, open, cwd)) ??
           `${STILL_WORKING}; run follow-me again to keep listening`,
       );

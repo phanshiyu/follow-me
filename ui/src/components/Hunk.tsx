@@ -1,4 +1,10 @@
-import { ArrowDownIcon, ChevronsUpDownIcon, MessageSquarePlusIcon, PlusIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ChevronsUpDownIcon,
+  MessageSquarePlusIcon,
+  PlusIcon,
+  WorkflowIcon,
+} from "lucide-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -18,8 +24,8 @@ import { api } from "../lib/api.ts";
 import { hunkHeader } from "../lib/commit.ts";
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { describeMark, missingTestDraft } from "../lib/coverage.ts";
+import { drawingLabel, fullWidth } from "../lib/drawings.ts";
 import { intraline, markChanged, pairChanges, type Range, type Span } from "../lib/highlight.ts";
-import { isOfferThread } from "../lib/offers.ts";
 import { placeRef } from "../lib/refs.ts";
 import {
   describeRows,
@@ -55,6 +61,7 @@ import { ConcernCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { type BoxAction, CommentBox } from "./CommentBox.tsx";
 import { MarkDetails } from "./Coverage.tsx";
+import { useDrawPick } from "./Drawings.tsx";
 import { MarginNote, useInMargin } from "./Margin.tsx";
 import { ThreadCard } from "./Thread.tsx";
 
@@ -112,6 +119,9 @@ function intralineMarks(body: readonly HunkLine[], rows: readonly Row[]): Map<nu
 function folded(count: number): string {
   return `${count} line${count === 1 ? "" : "s"} arrive${count === 1 ? "s" : ""} in commit`;
 }
+
+/** A drawn thread takes the text column's width, inset from the code's edge. */
+const WIDE = "mx-2 max-w-none";
 
 /** A hunk longer than this many rows renders FIRST_ROWS, then MORE_ROWS per press. */
 const LONG_HUNK = 150;
@@ -179,7 +189,7 @@ function useKept(
  * Ask and Flag for the rows just picked, in a bar under the last of them where the code starts, so
  * they never sit on the code. Pressing one keeps focus on the rows; the box takes it.
  */
-function PickBar({ onBox }: { onBox: (kind: BoxKind) => void }) {
+function PickBar({ onBox, onDraw }: { onBox: (kind: BoxKind) => void; onDraw: () => void }) {
   const hold = (event: MouseEvent) => event.preventDefault();
   // In the margin it is a slip beside the pick; inline, a strip under it where the code starts.
   const margin = useInMargin();
@@ -209,9 +219,20 @@ function PickBar({ onBox }: { onBox: (kind: BoxKind) => void }) {
       >
         Flag
       </Button>
+      <Button
+        size="xs"
+        variant="outline"
+        title="Ask the agent to draw these lines (d)"
+        onMouseDown={hold}
+        onClick={onDraw}
+      >
+        <WorkflowIcon aria-hidden />
+        Draw
+      </Button>
       <span aria-hidden className="caps ml-1 hidden pr-1 text-muted-foreground sm:inline">
         or press <kbd className="font-mono normal-case">a</kbd> ·{" "}
-        <kbd className="font-mono normal-case">f</kbd>
+        <kbd className="font-mono normal-case">f</kbd> ·{" "}
+        <kbd className="font-mono normal-case">d</kbd>
       </span>
     </div>
   );
@@ -333,26 +354,44 @@ export function Hunk({
   const tell = (row: number, rows: readonly number[]) =>
     about.set(row, [...(about.get(row) ?? []), ...rows]);
   const loose: ReactNode[] = [];
+  /** Threads with a diagram, full width under their row: never in the margin. */
+  const drawn = new Map<number, ReactNode[]>();
+  const drawnLoose: ReactNode[] = [];
   for (const comment of state.comments) {
     const { anchor } = comment;
     if (anchor.kind !== "hunk" || anchor.unit !== hunk.id || anchor.commit !== commit.index)
       continue;
-    if (isOfferThread(commit, comment)) continue;
-    const card = <ThreadCard key={comment.id} comment={comment} />;
     const named = rowsOfAnchor(anchor, hunk.body);
+    // A drawing on no rows of its own sits above the hunk (Drawings).
+    if (named.length === 0 && fullWidth(comment, false)) continue;
+    const wide = fullWidth(comment, true);
+    const card = (
+      <ThreadCard
+        key={comment.id}
+        comment={comment}
+        label={drawingLabel(comment, commit)}
+        className={wide ? WIDE : undefined}
+      />
+    );
     const row = lastShown(named, shownSet);
-    if (row === null) loose.push(card);
+    if (row === null) (wide ? drawnLoose : loose).push(card);
     else {
-      threads.set(row, [...(threads.get(row) ?? []), card]);
+      const at = wide ? drawn : threads;
+      at.set(row, [...(at.get(row) ?? []), card]);
       tell(row, named);
     }
   }
   for (const placed of placements) {
     if (placed.commit !== commit.index || placed.unit !== hunk.id) continue;
-    const card = <CarriedCard key={placed.comment.id} placement={placed} />;
+    if (placed.row === null && fullWidth(placed.comment, false)) continue;
+    const wide = fullWidth(placed.comment, true);
+    const card = (
+      <CarriedCard key={placed.comment.id} placement={placed} className={wide ? WIDE : undefined} />
+    );
     if (placed.row === null) loose.push(card);
     else {
-      threads.set(placed.row, [...(threads.get(placed.row) ?? []), card]);
+      const at = wide ? drawn : threads;
+      at.set(placed.row, [...(at.get(placed.row) ?? []), card]);
       tell(placed.row, [placed.row]);
     }
   }
@@ -463,6 +502,8 @@ export function Hunk({
   const last = pick === null ? null : Math.max(...pick.lines);
   const range = drag === null ? null : new Set(selectionRange(visible, drag.from, drag.to));
   const tabStop = focus !== null && shownSet.has(focus) ? focus : visible[0];
+
+  const draw = useDrawPick();
 
   const post = async (draft: Draft) => {
     if (pick === null) return false;
@@ -694,7 +735,7 @@ export function Hunk({
                     ]}
                     className="max-sm:sticky max-sm:left-0 max-sm:w-[100cqw]"
                   >
-                    {barHere ? <PickBar onBox={setBox} /> : null}
+                    {barHere ? <PickBar onBox={setBox} onDraw={() => draw?.()} /> : null}
                     {under?.get(row.line)}
                     {threads.get(row.line)}
                     {boxHere && pick !== null ? (
@@ -710,6 +751,12 @@ export function Hunk({
                       />
                     ) : null}
                   </MarginNote>
+                ) : null}
+                {drawn.has(row.line) ? (
+                  // Full width under the rows it draws, scrolling with the code's frame on a phone.
+                  <div data-drawn className="max-sm:sticky max-sm:left-0 max-sm:w-[100cqw]">
+                    {drawn.get(row.line)}
+                  </div>
                 ) : null}
               </div>
             );
@@ -745,6 +792,7 @@ export function Hunk({
           Comment on {describeRows(hunk.body, at, offer.lines).replaceAll("-", "–")}
         </Button>
       )}
+      {drawnLoose}
       {loose.length > 0 ? (
         <MarginNote anchor="block" className="pt-2">
           {loose}

@@ -51,3 +51,29 @@ test("the palette reaches threads and actions, and the arrows move between resul
   await userEvent.keyboard("{Escape}");
   await expect.element(box()).not.toBeInTheDocument();
 });
+
+test("the palette asks for a diagram of the commit at the top, and finds a request with no words", async () => {
+  const request = aComment({
+    id: JSON.parse('"c_draw03"'),
+    kind: "question",
+    draw: true,
+    body: "",
+    anchor: { kind: "message", commit: 0 },
+  });
+  const { server } = await renderReview(aGuardedState({ comments: [request] }));
+  server.on("POST", "/api/comments", () => ({ id: "c_draw04" }));
+  await userEvent.keyboard("{Control>}k{/Control}");
+  // Which commit is at the top depends on where the page is scrolled; any one will do.
+  await userEvent.keyboard("draw commit");
+  await expect
+    .element(page.getByRole("option", { selected: true }))
+    .toMatchTextContent(/Draw commit \d+/);
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => server.calls.find((c) => c.path === "/api/comments")?.body)
+    .toMatchObject({ draw: true, body: "", anchor: { kind: "message" } });
+
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await userEvent.keyboard("diagram request");
+  await expect.element(page.getByRole("option", { selected: true })).toMatchTextContent(/Thread/);
+});

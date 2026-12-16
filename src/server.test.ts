@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { parseComment } from "./comments.ts";
 import type { Host, Loader, Registration, ReviewState } from "./server.ts";
 import {
   ago,
@@ -1324,6 +1325,7 @@ test("a question accepts an offer once, and a dismissed offer stays dismissed in
   const { id } = await jsonOf(accepted);
   const state = await jsonOf(await fetch(new URL("api/state", run.url)));
   assert.equal(state.comments[0].offer, UNIT_OFFER);
+  assert.equal(state.comments[0].draw, true, "accepting an offer asks for a drawing");
   assert.deepEqual(state.dismissedOffers, []);
 
   const refusals = [
@@ -1412,6 +1414,82 @@ test("after a swap an accepted or dismissed offer is never offered again", async
   assert.deepEqual(await jsonOf(dismissed), { error: `offer ${COMMIT_OFFER} was dismissed` });
   const draft = JSON.parse(await readFile(join(run.reviews, "v4.draft.json"), "utf8"));
   assert.deepEqual(draft.dismissedOffers, [COMMIT_OFFER]);
+});
+
+const drawing = (anchor: object) => ({
+  kind: "question",
+  draw: true,
+  body: "",
+  anchor,
+  context: { commitMessage: "add parser", path: "src/a.ts" },
+});
+
+test("a drawing request is a reviewer's question on a hunk or a commit, asked once while it waits", async (t) => {
+  const run = await start(t, twoCommitState());
+  const rows = { kind: "hunk", unit: HUNK_A, commit: 0, changes: [0], offsets: [1] };
+  const first = await post(run.url, "api/comments", drawing(rows));
+  assert.equal(first.status, 201);
+  const { id } = await jsonOf(first);
+  // A second press on the same rows asks nothing new.
+  const twice = await post(run.url, "api/comments", drawing(rows));
+  assert.deepEqual([twice.status, await jsonOf(twice)], [201, { id }]);
+  const onCommit = await jsonOf(
+    await post(run.url, "api/comments", drawing({ kind: "message", commit: 0 })),
+  );
+  assert.notEqual(onCommit.id, id);
+  assert.deepEqual(
+    (await eventsOf(run.url, 0, 10)).events.map((e: { type: string }) => e.type),
+    ["comment", "comment"],
+  );
+
+  const refusals = [
+    [{ ...drawing(rows), draw: "yes" }, "malformed comment: draw is not true"],
+    [
+      { ...drawing(rows), kind: undefined },
+      "malformed comment: draw is only for a reviewer's question",
+    ],
+    [
+      { ...drawing(rows), author: "agent" },
+      "malformed comment: draw is only for a reviewer's question",
+    ],
+    [drawing({ kind: "plan" }), "malformed comment: draw is only for a hunk or a commit message"],
+  ];
+  for (const [body, error] of refusals) {
+    const res = await post(run.url, "api/comments", body);
+    assert.deepEqual([res.status, await jsonOf(res)], [400, { error }]);
+  }
+
+  // The page's edit may give it words, never take the request away or make a question one.
+  const [saved] = (await jsonOf(await fetch(new URL("api/state", run.url)))).comments;
+  const put = (body: object) =>
+    fetch(new URL(`api/comments/${id}`, run.url), {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const { draw: _draw, ...plain } = saved;
+  assert.equal((await put(plain)).status, 400);
+  assert.equal((await put({ ...saved, body: "as a sequence" })).status, 200);
+
+  // Once the agent answers, the same rows can be asked again.
+  await post(run.url, `api/comments/${id}/replies`, { author: "agent", body: "Too small." });
+  const later = await jsonOf(await post(run.url, "api/comments", drawing(rows)));
+  assert.notEqual(later.id, id);
+});
+
+test("a review file written before draw existed reads an accepted offer as a drawing request", () => {
+  const old = {
+    id: "c_abc234",
+    anchor: { kind: "message", commit: 1 },
+    context: { commitMessage: "use parser", path: null },
+    body: "Draw how use reaches the parser",
+    createdAt: "2026-10-22T10:00:00Z",
+    kind: "question",
+    offer: COMMIT_OFFER,
+  };
+  const parsed = parseComment(old);
+  assert.ok(typeof parsed !== "string");
+  assert.equal(parsed.draw, true);
 });
 
 test("a reply's state map is stored with it and carried across a swap", async (t) => {

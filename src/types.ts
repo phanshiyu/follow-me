@@ -394,6 +394,11 @@ export type Comment = {
   readonly refs?: readonly CodeRef[];
   /** The offer of the plan this reviewer's question accepts; only one comment accepts an offer. */
   readonly offer?: OfferId;
+  /**
+   * A reviewer's question that asks the agent for a diagram of its place, a drawing request. Set on
+   * every comment that accepts an offer, so a reader asks this one field.
+   */
+  readonly draw?: true;
   /** When the reviewer last changed the words; the server sets it on a PUT that changes the body. */
   readonly editedAt?: string;
 };

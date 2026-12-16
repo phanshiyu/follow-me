@@ -65,7 +65,7 @@ export function isOfferId(s: unknown): s is OfferId {
   return typeof s === "string" && /^o_[0-9a-f]{8}$/.test(s);
 }
 
-/** At most this many offers in one commit and in the whole plan; most plans need none. */
+/** At most this many offers in one commit and in the whole plan; a sure picture is a diagram. */
 export const OFFERS_PER_COMMIT = 1;
 export const OFFERS_PER_PLAN = 3;
 
