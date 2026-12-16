@@ -9,7 +9,16 @@ import {
   HUNK,
   OFFER,
 } from "../test/factories.ts";
-import { acceptance, chipText, isOfferThread, offersAt, waiting } from "./drawings.ts";
+import type { Placement } from "./carried.ts";
+import {
+  acceptance,
+  chipText,
+  drawingLabel,
+  fullWidth,
+  hasDiagram,
+  openOffers,
+  wideAt,
+} from "./drawings.ts";
 import type { OfferId, Unit, UnitId } from "./wire.ts";
 
 const hunk: UnitId = JSON.parse(`"${HUNK}"`);
@@ -22,7 +31,14 @@ const onHunk = anOffer({
 });
 const commit = aCommit(1, { message: "Guard add", offers: [onCommit, onHunk] });
 const none = new Set<OfferId>();
-const accepted = aComment({ id: JSON.parse('"c_offer1"'), offer: offerId });
+const accepted = aComment({
+  id: JSON.parse('"c_offer1"'),
+  offer: offerId,
+  draw: true,
+  anchor: { kind: "message", commit: 1 },
+});
+const units = new Map<UnitId, Unit>([[hunk, aHunk()]]);
+const drawing = "flowchart LR\n  a --> b";
 
 test("the chip names the thing to draw after the words the page adds", () => {
   expect(chipText("Draw UploadButton as a state machine")).toBe(
@@ -31,38 +47,72 @@ test("the chip names the thing to draw after the words the page adds", () => {
   expect(chipText("The upload flow")).toBe("Agent can draw: The upload flow");
 });
 
-test("a commit offer sits under the message and a unit offer above its hunk", () => {
+test("a commit offer is a chip under the message and a unit offer one above its hunk", () => {
   const state = aState();
-  expect(offersAt(commit, null, state, none)).toEqual([{ offer: onCommit, kind: "chip" }]);
-  expect(offersAt(commit, hunk, state, none)).toEqual([{ offer: onHunk, kind: "chip" }]);
-  expect(offersAt(commit, JSON.parse('"h_other"'), state, none)).toEqual([]);
+  expect(openOffers(commit, null, state, none)).toEqual([onCommit]);
+  expect(openOffers(commit, hunk, state, none)).toEqual([onHunk]);
+  expect(openOffers(commit, JSON.parse('"h_other"'), state, none)).toEqual([]);
 });
 
-test("an accepted offer shows as its thread, and a dismissed one shows nothing", () => {
-  expect(offersAt(commit, null, aState({ comments: [accepted] }), none)).toEqual([
-    { offer: onCommit, kind: "accepted", comment: accepted },
-  ]);
-  expect(offersAt(commit, null, aState({ dismissedOffers: [offerId] }), none)).toEqual([]);
-  expect(offersAt(commit, null, aState(), new Set([offerId]))).toEqual([]);
-});
-
-test("an offer accepted in an earlier version does not come back as a chip", () => {
+test("an offer accepted, on this version or an earlier one, or dismissed, is no chip", () => {
+  expect(openOffers(commit, null, aState({ comments: [accepted] }), none)).toEqual([]);
+  expect(openOffers(commit, null, aState({ dismissedOffers: [offerId] }), none)).toEqual([]);
+  expect(openOffers(commit, null, aState(), new Set([offerId]))).toEqual([]);
   const carried = JSON.parse(
     JSON.stringify({ comment: accepted, version: 1, place: null, changed: false }),
   );
-  expect(offersAt(commit, null, aState({ carried: [carried] }), none)).toEqual([]);
+  expect(openOffers(commit, null, aState({ carried: [carried] }), none)).toEqual([]);
 });
 
-test("a thread is an offer's only while the commit still carries that offer", () => {
-  expect(isOfferThread(commit, accepted)).toBe(true);
-  expect(isOfferThread(aCommit(1), accepted)).toBe(false);
-  expect(isOfferThread(commit, aComment())).toBe(false);
+test("a thread with a diagram is full width, and so is a request with no rows while it waits", () => {
+  const question = aComment();
+  expect(hasDiagram(question)).toBe(false);
+  expect(fullWidth(question, true)).toBe(false);
+  const answered = { ...question, replies: [aReply({ diagram: drawing })] };
+  expect(hasDiagram(answered)).toBe(true);
+  expect(fullWidth(answered, true)).toBe(true);
+  expect(hasDiagram(aComment({ author: "agent", diagram: drawing }))).toBe(true);
+  const request = aComment({ draw: true, kind: "question", body: "" });
+  expect(fullWidth(request, true)).toBe(false);
+  expect(fullWidth(request, false)).toBe(true);
 });
 
-test("accepting asks a question on the message, or on the whole hunk for a unit offer", () => {
-  const units = new Map<UnitId, Unit>([[hunk, aHunk()]]);
+test("the full-width threads of a place are those no row holds", () => {
+  const whole = aComment({
+    id: JSON.parse('"c_whole1"'),
+    draw: true,
+    anchor: { kind: "hunk", unit: hunk, commit: 1, changes: null },
+  });
+  const onRows = aComment({ id: JSON.parse('"c_rows11"'), draw: true });
+  const plain = aComment({ id: JSON.parse('"c_plain1"'), anchor: { kind: "message", commit: 1 } });
+  const state = aState({ comments: [accepted, whole, onRows, plain] });
+  expect(wideAt(commit, null, state, [], units).comments).toEqual([accepted]);
+  expect(wideAt(commit, hunk, state, [], units).comments).toEqual([whole]);
+  expect(wideAt(aCommit(0), null, state, [], units).comments).toEqual([]);
+  const placed: Placement = JSON.parse(
+    JSON.stringify({
+      comment: { ...plain, replies: [aReply({ diagram: drawing })] },
+      carried: { comment: plain, version: 1, unit: null, offsets: null, changed: false },
+      kind: "same",
+      commit: 1,
+      unit: null,
+      row: null,
+    }),
+  );
+  expect(wideAt(commit, null, aState(), [placed], units).placed).toEqual([placed]);
+  expect(wideAt(commit, hunk, aState(), [placed], units).placed).toEqual([]);
+});
+
+test("a request is named for its offer, or as a request", () => {
+  expect(drawingLabel(accepted, commit)).toBe("Offer: Draw UploadButton as a state machine");
+  expect(drawingLabel(aComment({ draw: true }), commit)).toBe("Diagram request");
+  expect(drawingLabel(aComment(), commit)).toBeUndefined();
+});
+
+test("accepting asks for a drawing on the message, or on the whole hunk for a unit offer", () => {
   expect(acceptance(onCommit, commit, units)).toEqual({
     kind: "question",
+    draw: true,
     offer: OFFER,
     body: "Draw UploadButton as a state machine",
     anchor: { kind: "message", commit: 1 },
@@ -70,15 +120,10 @@ test("accepting asks a question on the message, or on the whole hunk for a unit 
   });
   expect(acceptance(onHunk, commit, units)).toEqual({
     kind: "question",
+    draw: true,
     offer: "o_00000002",
     body: "Draw add as a sequence",
     anchor: { kind: "hunk", unit: HUNK, commit: 1, changes: null },
     context: { commitMessage: "Guard add", path: "src/lib.js" },
   });
-});
-
-test("the card waits until the agent replies", () => {
-  expect(waiting(accepted)).toBe(true);
-  expect(waiting({ ...accepted, replies: [aReply({ author: "reviewer" })] })).toBe(true);
-  expect(waiting({ ...accepted, replies: [aReply()] })).toBe(false);
 });

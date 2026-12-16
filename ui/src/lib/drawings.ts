@@ -1,6 +1,8 @@
-// Offers: where each of the agent's "I can draw this" chips sits, whether it is still open, and the
-// comment that accepts one. Pure.
+// Drawings: the agent's "I can draw this" chips, the reviewer's requests for a diagram, and where a
+// thread with a diagram sits. A diagram is never squeezed into the margin. Pure.
 
+import type { Placement } from "./carried.ts";
+import { rowsOfAnchor } from "./selection.ts";
 import type {
   NewComment,
   Offer,
@@ -18,43 +20,85 @@ export function chipText(label: string): string {
   return `Agent can draw: ${thing}`;
 }
 
-/** An offer at its place: open as a chip, or accepted and shown as the thread that accepted it. */
-export type Placed =
-  | { readonly offer: Offer; readonly kind: "chip" }
-  | { readonly offer: Offer; readonly kind: "accepted"; readonly comment: WireComment };
-
 /**
- * The offers of a commit that sit at one place: `unit` for those above a hunk, null for those
- * under the message. One accepted in this version shows as its thread; one dismissed, or accepted
- * in an earlier version, shows nothing.
+ * The offers of a commit still open as chips at one place: `unit` for those above a hunk, null for
+ * those under the message. One accepted, on this version or an earlier one, or dismissed, or in
+ * `gone` (the page is accepting or dismissing it), shows no chip.
  */
-export function offersAt(
+export function openOffers(
   commit: ProjectedCommit,
   unit: UnitId | null,
   state: Pick<State, "comments" | "carried" | "dismissedOffers">,
-  dismissed: ReadonlySet<OfferId>,
-): Placed[] {
-  const done = new Set<string>([...(state.dismissedOffers ?? []), ...dismissed]);
-  for (const carried of state.carried ?? []) {
-    const offer = carried.comment.offer;
-    if (offer !== undefined) done.add(offer);
+  gone: ReadonlySet<OfferId>,
+): Offer[] {
+  const done = new Set<string>([...(state.dismissedOffers ?? []), ...gone]);
+  for (const c of [...state.comments, ...(state.carried ?? []).map((x) => x.comment)]) {
+    if (c.offer !== undefined) done.add(c.offer);
   }
-  return (commit.offers ?? []).flatMap((offer): Placed[] => {
-    if ((offer.unit ?? null) !== unit) return [];
-    const comment = state.comments.find((c) => c.offer === offer.id);
-    if (comment !== undefined) return [{ offer, kind: "accepted", comment }];
-    return done.has(offer.id) ? [] : [{ offer, kind: "chip" }];
-  });
+  return (commit.offers ?? []).filter(
+    (offer) => (offer.unit ?? null) === unit && !done.has(offer.id),
+  );
 }
 
-/** Whether a comment shows as an accepted offer of this commit rather than as a plain thread. */
-export function isOfferThread(commit: ProjectedCommit, comment: WireComment): boolean {
-  return comment.offer !== undefined && (commit.offers ?? []).some((o) => o.id === comment.offer);
+/** The thread opens with a diagram or one of its replies carries one. */
+export function hasDiagram(comment: WireComment): boolean {
+  return (
+    comment.diagram !== undefined || (comment.replies ?? []).some((r) => r.diagram !== undefined)
+  );
+}
+
+/**
+ * Whether a thread sits full width in the text column rather than in the margin: once it has a
+ * diagram, and while it is a drawing request with no rows of its own, which waits where its
+ * drawing will land.
+ */
+export function fullWidth(comment: WireComment, onRows: boolean): boolean {
+  return hasDiagram(comment) || (comment.draw === true && !onRows);
+}
+
+/** What sits full width at a place with no row of its own: threads of this version and carried ones. */
+export type Wide = {
+  readonly comments: readonly WireComment[];
+  readonly placed: readonly Placement[];
+};
+
+/**
+ * The full-width threads at one place that no row holds: on the whole hunk `unit`, or for `unit`
+ * null on the commit's message or position.
+ */
+export function wideAt(
+  commit: ProjectedCommit,
+  unit: UnitId | null,
+  state: Pick<State, "comments">,
+  placements: readonly Placement[],
+  units: ReadonlyMap<UnitId, Unit>,
+): Wide {
+  const comments = state.comments.filter((c) => {
+    const { anchor } = c;
+    if (anchor.kind === "plan" || anchor.commit !== commit.index) return false;
+    if (unit === null) return anchor.kind !== "hunk" && fullWidth(c, false);
+    if (anchor.kind !== "hunk" || anchor.unit !== unit) return false;
+    const hunk = units.get(unit);
+    const rows = hunk?.kind === "hunk" ? rowsOfAnchor(anchor, hunk.body) : [];
+    return rows.length === 0 && fullWidth(c, false);
+  });
+  const placed = placements.filter(
+    (p) =>
+      p.commit === commit.index && p.unit === unit && p.row === null && fullWidth(p.comment, false),
+  );
+  return { comments, placed };
+}
+
+/** The card's name: an offer by its label, a request as one, else the thread's own default. */
+export function drawingLabel(comment: WireComment, commit: ProjectedCommit): string | undefined {
+  const offer = (commit.offers ?? []).find((o) => o.id === comment.offer);
+  if (offer !== undefined) return `Offer: ${offer.label}`;
+  return comment.draw === true ? "Diagram request" : undefined;
 }
 
 /**
  * The question that accepts an offer: on the hunk for a unit offer, on the message for a commit
- * offer, with the label as its words so `watch` and the report read it like any question.
+ * offer, with the label as its words, so `watch` and the report read it like any request.
  */
 export function acceptance(
   offer: Offer,
@@ -64,6 +108,7 @@ export function acceptance(
   const unit = offer.unit === undefined ? undefined : units.get(offer.unit);
   return {
     kind: "question",
+    draw: true,
     offer: offer.id,
     body: offer.label,
     anchor:
@@ -72,9 +117,4 @@ export function acceptance(
         : { kind: "hunk", unit: offer.unit, commit: commit.index, changes: null },
     context: { commitMessage: commit.message, path: unit?.path ?? null },
   };
-}
-
-/** The agent has not answered yet: no agent reply on the thread. */
-export function waiting(comment: WireComment): boolean {
-  return !(comment.replies ?? []).some((r) => r.author === "agent");
 }
