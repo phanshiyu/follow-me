@@ -52,6 +52,33 @@ Without `--harness` or `--all` it only visits detected harnesses, the same ones 
 For a manual install, copy the folder yourself. The folder is `skills/follow-me` in a checkout and
 `node_modules/@shiyuphan/follow-me/skills/follow-me` in an npm install. A symlink works too.
 
+## How each harness listens
+
+In Claude Code the agent runs `follow-me wait` as a background Bash command. It exits as soon as
+you post, and Claude Code delivers that to the session whether it is idle or in the middle of other
+work. A quiet listener runs for just under two hours, the most a background command gets, then
+wakes the agent once to start it again.
+
+The skill's frontmatter also carries a Stop hook, `follow-me hook`. It holds a turn once when that
+session has an open review with no listener of its own, names the command for each, and does
+nothing in every other session. It needs no
+settings change. Claude Code registers it when the skill is invoked and drops it on `/clear`,
+`/resume` or exit; after that the `next:` line of the next `follow-me` call still names the
+listener. `follow-me wait --off` stops listening. Three quiet rounds in a row, about six hours,
+also stop it until the next `follow-me` call, and the page says so.
+
+Elsewhere the agent runs `follow-me` again and again. Each call waits up to 90 seconds, or `--wait`
+up to 300. What each harness allows one command:
+
+| Harness | One command | A background command wakes the agent |
+| - | - | - |
+| Codex CLI | returns after at most 30 s and is polled for up to 300 s more ([source](https://github.com/openai/codex/blob/main/codex-rs/core/src/unified_exec/mod.rs)) | not documented |
+| OpenCode | 2 minutes unless the model sets `timeout` ([tools](https://opencode.ai/docs/tools/)) | yes, so it can run `follow-me wait` |
+| Gemini CLI | killed after 300 s without output by default ([configuration](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md)), so keep `--wait` below that | no |
+| Cursor, Copilot CLI | not documented | not documented |
+
+The limits were read in December 2026.
+
 ## Where each harness looks
 
 | Id | Harness | Project directory | User directory |

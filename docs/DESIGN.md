@@ -110,6 +110,12 @@ files that do not parse and why the split was not written. So:
 - A review submitted or ended in the middle changes nothing for the run, which belongs to the CLI,
   not the server. The split is written as usual and the call ends with the report. If files do not
   parse, the report says the split was not written.
+- An agent woken by a background listener cannot start it while its own call is still running. So
+  in Claude Code the checks and the split run in a process of their own (`follow-me checks`, its
+  output in `checks/vN.log`). The call waits 3 s for them, prints what they said when they are done,
+  and otherwise returns saying they are still running. The listener wakes the agent if they do not
+  pass, and `follow-me` names them while they run. Other harnesses run them in the call, as before.
+  The cursor's lock is never held while a report waits for the split.
 
 ## Review loop
 
@@ -616,7 +622,9 @@ files stay the durable record written as it goes (`reviews/vN.draft.json`) and a
   that reads state and then polls from it misses nothing.
 - **Agent presence.** Each long poll of `api/events` that actually waits, and each stream opened
   with `agent=1` (the CLI's), counts as a listening agent, and stays counted for 3 s after it ends so
-  the next poll bridges the gap. A read that returns at once is not listening, and a stream that
+  the next poll bridges the gap. A listener that ends with news calls `POST api/handoff`, which keeps
+  the agent counted for 30 s while it wakes and starts the next one; so does a foreground call in a
+  harness with no listener. A read that returns at once is not listening, and a stream that
   names neither `agent=1` nor `presence=1` (an older page, curl) is not an agent. `api/state.agent` is `{ listening, since }`. Presence is not an event of the log, so an agent
   reading the log never sees it: only a stream opened with `presence=1`, the page's, gets it, as
   `event: agent` frames without an id, once on connect and on every change.
@@ -689,16 +697,71 @@ otherwise it freezes the plan, starts or attaches the server, opens the browser 
 only, checks syntax, writes the split (author mode), and listens. Mode is a split already applied, else whether the
 configured `user.email` wrote every commit of the branch (`--author` and `--reviewer` override).
 
-After it launches the page the entry prints `follow-me is interactive: keep running it until it prints
-the report`, and every `next:` line while the page is up says the reviewer is still working and to run
-`follow-me` again; only `submitted` and `ended` say otherwise.
+A harness is either woken by a background command or it is not. `wakingAgent` (`src/listen.ts`)
+says which: Claude Code with background tasks on, known by `CLAUDECODE` and
+`CLAUDE_CODE_SESSION_ID`. There a call returns at once and its `next:` line says to start
+`follow-me wait`, or that the listener is running. Elsewhere the entry prints `follow-me is
+interactive: keep running it until it prints the report`, listens for up to `--wait` seconds
+(default 90, at most 300), and says to run `follow-me` again.
 
-Listening long-polls `api/events` for up to `--wait` seconds (default 90, at most 300) from a cursor
-kept in `cursor.json` beside the session. The cursor holds `seq`, which counts only while the log is
-the same one (the hosted session's id and `openedAt`), and `seen`, every comment and reply id already
-read. A repeated call prints only what is new; after a restart it reads the new log from 0 and drops
-what `seen` holds, so renumbered events are neither replayed nor skipped. The agent's own replies and
-version swaps are not news. A `submitted` or `ended` event ends the loop with the report.
+The cursor lives in `cursor.json` beside the session. It holds `seq`, which counts only while the log
+is the same one (the hosted session's id and `openedAt`), and `seen`, every comment and reply id
+already read. After a restart it reads the new log from 0 and drops what `seen` holds, so renumbered
+events are neither replayed nor skipped. The agent's own replies and version swaps are not news.
+A `submitted` or `ended` event ends with the report. Every call that prints news or finds none also
+names the threads whose last word is the reviewer's, so a replaced agent sees what the last one read
+and never answered.
+
+## Listening
+
+Two commands, and only one of them reads.
+
+- `follow-me wait` holds the event stream as the agent (`agent=1`, never `presence=1`) and exits at
+  the first unread news, printing what to run. So the page shows it listening for as long as it runs.
+  It never writes the cursor, so killing it, losing its output or running two of them loses nothing.
+  When the server dies it starts it again, from a short-lived child so the server is nobody's child;
+  a server stopped with `server stop` stays stopped. It exits
+  after 7100 s, under the 2 h a background Bash command gets, when the harness process named by
+  `CLAUDE_PID` is gone, or when `--off` removed the agent's record. News that was already unread when
+  it started gets 10 s to be read first, so the agent may start it in the same turn as the call that
+  reads. After three listeners in a row that heard nothing, it stops asking to be started again and
+  posts `api/rest`, so the page says the agent stopped listening; the next `follow-me` call resumes.
+- `follow-me` (`takeNews`) reads under `cursor.lock`, writes the news to stdout, waits for it to
+  leave the process, then moves the cursor. Two callers never print the same comment. A kill between
+  the write and the cursor repeats that news on the next call; nothing is ever skipped. The holder
+  touches the lock every second. A lock whose pid is dead is cleared at once, and one untouched for
+  10 s is cleared whoever has that pid now; a caller that waits says so on stderr.
+
+Every command the agent is told to run names the review's repository and branch, shell-quoted
+(`cd <repo> && follow-me wait --branch <branch>`), so it works whatever is checked out, and no
+listening instruction can start another review. A bare `wait` on a branch with no review listens to
+the agent's only one in that repository, and `gone` or `ended` point at `follow-me` or `report` only
+when there is a review to resume or read.
+
+A thread answered with `reply --interim` stays on the "no reply yet" line, kept in the session's
+`interim.json`, until a reply without it.
+
+Which session listens to which review is one file for each pair, `agents/<session id>.<review>.json`
+in the state directory, so two listeners starting together never overwrite each other, with a `.pid`
+file per running listener. The skill's frontmatter carries a Stop hook, `follow-me hook`. Claude
+Code passes it the session id and `background_tasks`. For each of the session's reviews on the
+server it looks for that review's own listener, and answers `decision: block` naming the ones that
+have none. It holds once per lapse: not a turn it already held (`stop_hook_active`), and not again
+until a listener has run. It is silent for every other session and for subagents.
+
+**Picked up.** The command that hands threads to the agent says so before any model turn: the
+listener the moment it sees them, and `follow-me` when it prints them, with `POST api/pickup
+{ ids }`. The server keeps the ids in memory, leaves out threads the agent spoke last on, drops an
+id when the agent replies or the comment is deleted, and tells pages only, as `event: pickup` frames
+of the whole set, once on connect and on every change. `api/state.pickedUp` carries the same. The
+thread then reads "Picked up" at the end of its Reply and Resolve row, "agent away" added when
+nothing is listening, so its arrival moves nothing. The mark selects its own slice of the store, so
+a pickup renders that mark alone. An older server answers 404, which the caller ignores.
+
+Why a background command and not a hook or Monitor: an `asyncRewake` hook does wake an idle session,
+but it is not a background task, and T3 Code ends a Claude process two minutes after its turn unless
+it has one. Monitor ends every 30 minutes against 2 hours, so a quiet review would cost four times
+the wakes. Channels are a research preview that the Agent SDK ignores. See `docs/decisions.tsv`.
 
 ## What the agent reads
 
@@ -723,7 +786,8 @@ A server can die under an open page and a listening agent. The page autosaves ev
 decision to `reviews/vN.draft.json`, so the draft is the source of truth. When `follow-me` or `watch`
 finds the session's lock naming the pid in `server.json` and that pid dead, it starts a detached server
 on the recorded port, registers the latest plan again (the loader takes over the stale lock and reads
-the draft) and prints `review server restarted, nothing lost`. A new session's log begins with a replay:
+the draft) and prints that the server restarted: comments and replies are kept, while a Submit,
+resolve or edit not yet read is not announced again. A new session's log begins with a replay:
 one `comment` event per saved comment (without its replies) and one `reply` event per reply, ordered by
 `createdAt`, so `api/events?since=0` and the stream rebuild the conversation. The same port keeps the
 page's origin, so it reconnects on its own; when another program holds the port the server takes a free

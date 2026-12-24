@@ -31,7 +31,9 @@ follow-me never calls a model and holds no API key; your agent writes the plan. 
 
 ## What the agent runs
 
-An agent runs `follow-me` with no command, again and again. Each call does the next thing that is missing and ends with a `next:` line: it writes `.follow-me/<branch>/prompt.md` for the agent to answer, prints the problems with the agent's draft, opens the page for a valid draft, checks that every file parses and writes `<branch>-split`, then listens to the reviewer for up to 60 seconds (`--wait <seconds>`) and prints what they flagged or asked. When the reviewer submits it prints the report. `follow-me help` lists the other commands an agent uses (`reply`, `explain`, `report`); `follow-me help --all` lists the steps by hand:
+An agent runs `follow-me` with no command, again and again. Each call does the next thing that is missing and ends with a `next:` line: it writes `.follow-me/<branch>/prompt.md` for the agent to answer, prints the problems with the agent's draft, opens the page for a valid draft, checks that every file parses and writes `<branch>-split`, and prints what the reviewer flagged or asked. When the reviewer submits it prints the report. `follow-me help` lists the other commands an agent uses (`reply`, `explain`, `report`); `follow-me help --all` lists the steps by hand:
+
+Once a review is open, you never have to tell the agent to listen again. In Claude Code the agent runs `follow-me wait` as a background command: it exits within a second of your comment, which wakes the agent, idle or working, and your thread says "Picked up". The skill carries a Stop hook that holds the agent's turn once if a review is open with no listener. In Claude Code the checks run beside the agent, so it hears you while they do, and it is woken if they fail. Other harnesses run `follow-me` in a loop, each call waiting up to `--wait` seconds (default 90).
 
 ### Splitting your own branch
 
