@@ -10,7 +10,7 @@ import {
   HUNK,
 } from "../test/factories.ts";
 import { indexEntry } from "../test/pages.ts";
-import { renderReview } from "../test/render.tsx";
+import { renderReview, settle } from "../test/render.tsx";
 
 afterEach(async () => {
   await page.viewport(1280, 900);
@@ -286,10 +286,15 @@ test("single-key shortcuts can be turned off in ⋯, and the theme chosen there 
   await renderReview(aState());
   await page.getByRole("button", { name: "Page options" }).click();
   await page.getByRole("menuitemcheckbox", { name: "Single-key shortcuts" }).click();
+  // Keys typed while the menu is still closing go to the menu, not to the page.
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
   await userEvent.keyboard("?");
-  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   await userEvent.keyboard("j");
-  await expect.poll(() => document.activeElement).not.toBe(heading(2));
+  // A key's jump lands at once, so this is time enough for one to show.
+  await settle();
+  expect(page.getByRole("dialog").elements()).toHaveLength(0);
+  expect(document.activeElement).not.toBe(heading(2));
+  expect(window.scrollY).toBe(0);
 
   await page.getByRole("button", { name: "Page options" }).click();
   await page.getByRole("menuitemradio", { name: "Dark" }).click();

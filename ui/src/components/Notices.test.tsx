@@ -62,7 +62,10 @@ test("the badge lists each unseen reply and clicking one jumps and marks it seen
 test("the reviewer's own reply makes no toast", async () => {
   const { server } = await awayFromThread();
   server.push({ ...agentReply, reply: aReply({ author: "reviewer" }) });
-  await expect.element(page.getByRole("article", { name: "Notification" })).not.toBeInTheDocument();
+  // Once the words are in the thread the event has been handled, so a toast would be up.
+  await expect.element(thread().getByText("is read first", { exact: false })).toBeInTheDocument();
+  expect(page.getByRole("article", { name: "Notification" }).elements()).toHaveLength(0);
+  expect(page.getByRole("button", { name: /new from the agent/ }).elements()).toHaveLength(0);
 });
 
 test("a thread scrolled into view counts as seen", async () => {
