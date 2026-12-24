@@ -76,7 +76,7 @@ test("accepting asks for a drawing where it will land, and the card waits until 
       JSON.stringify({
         ...(typeof posted === "object" && posted !== null ? posted : {}),
         id: "c_offer1",
-        createdAt: "2026-10-22T10:00:00Z",
+        createdAt: new Date().toISOString(),
       }),
     ),
   });

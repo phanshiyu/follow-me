@@ -440,12 +440,18 @@ export function Hunk({
   // A gutter drag ends wherever the mouse is let go, even outside the hunk.
   useEffect(() => {
     if (drag === null) return;
-    const up = () => {
+    const up = (event: globalThis.MouseEvent) => {
       setDrag(null);
-      if (drag.from === drag.to) {
+      // The row under the release, which a quick drag reaches before the last move has rendered.
+      const under =
+        event.target instanceof Node && container.current !== null
+          ? rowOf(event.target, container.current)
+          : null;
+      const to = under ?? drag.to;
+      if (drag.from === to) {
         const next = pickRow(visible, pick, drag.from, false);
         choose(next?.lines ?? [], drag.from);
-      } else choose(selectionRange(visible, drag.from, drag.to), drag.from);
+      } else choose(selectionRange(visible, drag.from, to), drag.from);
     };
     window.addEventListener("mouseup", up);
     return () => window.removeEventListener("mouseup", up);
