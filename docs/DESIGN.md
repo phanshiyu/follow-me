@@ -263,23 +263,7 @@ reviews to `reviews/walk/vN.json`; those are still read (`feedback --walk`, `sta
 
 ## The review page
 
-The page is a thin DOM shell (`ui/app.js`) over pure functions in `ui/playback.js`, which tsc
-checks and `test/playback.test.ts` covers. Anything a test can state as data lives there.
-
-Playback is a chunk stepper. `buildScript` turns the projected commits into beats: per commit an
-intro, one chunk per run of its own change lines inside one unit (at most three other lines between
-two change lines, cut to twelve lines, preferably right after a blank or closing line), one chunk
-per whole-file or mode unit, and an outro. A unit's narration goes on its first chunk. `schedule`
-turns beats into timed steps at a speed: a say step shows the narration card and speaks it, a show
-step reveals the chunk, a rest follows each chunk and a hold ends each commit. Reading time is
-`max(2000, 1000 + 300 per word)`, code time `clamp(1500 + 400 per non-blank added line + 200 per
-removed line, 2000, 9000)`, the rest 600ms and the hold 2500ms, all divided by the speed. A say step
-lasts its reading time or until speech ends, whichever is later. A commit without narration speaks
-its title and stays up long enough to read its whole message; a chunk without narration shows a
-generated label such as `src/lib.js · adds 2 lines in mul` and says nothing. Only one utterance
-exists at a time: every speak cancels the last, and every move retires the running loop by
-generation. The position is a step index, and every line's look is a pure function of it, so
-seeking, pausing and re-rendering never disagree.
+The page is a React app in `ui/src`, built with Vite. Its logic lives in `ui/src/lib`, with tests beside it.
 
 A hunk reads as it stands in its commit (`rowsOf`). The commit's own lines are the change, removals
 struck through. Lines earlier commits added are context, lines they removed are gone. Lines later
@@ -292,16 +276,8 @@ A commit and any unit may carry `diagram`, Mermaid source, beside `narration`. I
 narration, and `parsePlanFile` rejects one whose first line does not name a Mermaid diagram type.
 The page draws a commit's diagram full width under its message and a unit's full width above its
 hunk; a click opens it in a lightbox that zooms and pans. There is no side panel: a diagram is never
-narrower than the code it explains. See "Drawings" for when the agent draws. The server serves Mermaid's ESM entry from `node_modules` at
-`/vendor/mermaid.mjs` and its chunks beside it, because the ESM build imports them by relative
-path. The page imports it only when the plan has a diagram, and shows Mermaid's error text in
-place of a diagram that does not render.
-Playback is a script of steps built from the projected commits: a commit begins (its narration,
-else its title, is spoken), each unit begins (its narration is spoken and waited for), then each of
-the commit's own change lines appears or fades out. The UI holds a position into that script, and
-every line's look is a pure function of the position (`ui/playback.js`), so seeking, pausing and
-re-rendering never disagree. Speech uses the browser's `speechSynthesis`; muting keeps the timing
-without audio, and a timeout bounds engines that never report the end of an utterance.
+narrower than the code it explains. See "Drawings" for when the agent draws.
+Mermaid is bundled with the page and loaded only when there is a diagram to draw; one that does not render shows Mermaid's error text in its place.
 
 ### Staying quick on a large branch
 

@@ -1,7 +1,7 @@
 {
   "name": "@shiyuphan/follow-me",
   "version": "0.13.0",
-  "description": "Split a branch's final changes into fine, ordered commits that read like the author's thought process, review them hunk by hunk, and hand the review back to a coding agent.",
+  "description": "Your agent wrote it; you get the last word. Read a branch in order, question it and have it changed before it goes into your repo.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -13,13 +13,16 @@
     "url": "https://github.com/phanshiyu/follow-me/issues"
   },
   "keywords": [
-    "git",
-    "commits",
     "code-review",
-    "split",
-    "narration",
-    "claude",
-    "agent-skill"
+    "ai-code-review",
+    "coding-agent",
+    "claude-code",
+    "agent-skills",
+    "git",
+    "diff",
+    "commits",
+    "developer-tools",
+    "cli"
   ],
   "bin": {
     "follow-me": "./dist/bin/follow-me.js"
