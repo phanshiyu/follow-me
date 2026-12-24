@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { layoutMargin, unpadded } from "./margin.ts";
+import { layoutMargin, type MarginBlock, unpadded } from "./margin.ts";
+
+const block = (top: number, bottom: number): MarginBlock => ({ top, bottom, grows: true });
+/** A commit's opening: its message and what is drawn under it. */
+const opening = (top: number, bottom: number): MarginBlock => ({ top, bottom, grows: false });
 
 describe("layoutMargin", () => {
   it("sets each note level with its row when there is room", () => {
-    const { tops, pads } = layoutMargin(
-      [{ top: 0, bottom: 400 }],
+    const { tops, pads, tail } = layoutMargin(
+      [block(0, 400)],
       [
         { want: 40, height: 60, block: 0 },
         { want: 200, height: 60, block: 0 },
@@ -12,11 +16,12 @@ describe("layoutMargin", () => {
     );
     expect(tops).toEqual([40, 200]);
     expect(pads).toEqual([0]);
+    expect(tail).toBe(0);
   });
 
   it("moves a note that would overlap the one above to just under it", () => {
     const { tops } = layoutMargin(
-      [{ top: 0, bottom: 1000 }],
+      [block(0, 1000)],
       [
         { want: 40, height: 120, block: 0 },
         { want: 60, height: 50, block: 0 },
@@ -28,7 +33,7 @@ describe("layoutMargin", () => {
 
   it("keeps reading order even when a later row sits higher", () => {
     const { tops } = layoutMargin(
-      [{ top: 0, bottom: 1000 }],
+      [block(0, 1000)],
       [
         { want: 300, height: 40, block: 0 },
         { want: 100, height: 40, block: 0 },
@@ -39,11 +44,7 @@ describe("layoutMargin", () => {
 
   it("lets notes run on past their block while nothing below needs the room", () => {
     const { tops, pads } = layoutMargin(
-      [
-        { top: 0, bottom: 100 },
-        { top: 120, bottom: 300 },
-        { top: 320, bottom: 600 },
-      ],
+      [block(0, 100), block(120, 300), block(320, 600)],
       [
         { want: 20, height: 150, block: 0 },
         { want: 400, height: 40, block: 2 },
@@ -55,10 +56,7 @@ describe("layoutMargin", () => {
 
   it("grows the block before a note just enough for the note to stay level with its row", () => {
     const { tops, pads } = layoutMargin(
-      [
-        { top: 0, bottom: 100 },
-        { top: 120, bottom: 300 },
-      ],
+      [block(0, 100), block(120, 300)],
       [
         { want: 20, height: 150, block: 0 },
         { want: 140, height: 40, block: 1 },
@@ -69,49 +67,48 @@ describe("layoutMargin", () => {
     expect(tops).toEqual([20, 178]);
   });
 
-  it("grows the last block so no note runs out of the commit", () => {
-    const { pads } = layoutMargin(
+  it("never grows the commit's opening: the next note goes under the one above instead", () => {
+    const { tops, pads } = layoutMargin(
+      [opening(0, 30), block(50, 300)],
       [
-        { top: 0, bottom: 100 },
-        { top: 120, bottom: 300 },
+        { want: 0, height: 150, block: 0 },
+        { want: 60, height: 40, block: 1 },
       ],
-      [{ want: 200, height: 160, block: 1 }],
-    );
-    expect(pads).toEqual([0, 60]);
-  });
-
-  it("adds no room under a block without notes", () => {
-    const { pads } = layoutMargin(
-      [
-        { top: 0, bottom: 50 },
-        { top: 60, bottom: 100 },
-      ],
-      [{ want: 70, height: 10, block: 1 }],
     );
     expect(pads).toEqual([0, 0]);
+    expect(tops).toEqual([0, 158]);
+  });
+
+  it("lets the last note run on beside the chapter's end, and adds room only past it", () => {
+    const beside = layoutMargin([block(0, 100)], [{ want: 60, height: 90, block: 0 }], [], 160);
+    expect(beside.tail).toBe(0);
+    expect(beside.pads).toEqual([0]);
+    const past = layoutMargin([block(0, 100)], [{ want: 60, height: 150, block: 0 }], [], 160);
+    expect(past.tail).toBe(50);
+    expect(past.pads).toEqual([0]);
   });
 
   it("places a note no block holds by where its row is", () => {
-    const { tops, pads } = layoutMargin(
-      [{ top: 0, bottom: 100 }],
+    const { tops, tail } = layoutMargin(
+      [block(0, 100)],
       [
         { want: 500, height: 20, block: null },
         { want: 10, height: 200, block: 0 },
       ],
     );
-    expect(pads).toEqual([110]);
-    expect(tops).toEqual([610, 10]);
+    expect(tops).toEqual([500, 10]);
+    expect(tail).toBe(420);
   });
 
   it("returns nothing for nothing", () => {
-    expect(layoutMargin([], [])).toEqual({ tops: [], pads: [], lifts: [] });
+    expect(layoutMargin([], [])).toEqual({ tops: [], inline: [], pads: [], tail: 0 });
   });
 });
 
-describe("layoutMargin with a thread that spans the margin", () => {
+describe("layoutMargin with something that spans the margin", () => {
   it("starts a note whose row comes after it below its bottom edge", () => {
-    const { tops, lifts } = layoutMargin(
-      [{ top: 0, bottom: 1000 }],
+    const { tops, inline } = layoutMargin(
+      [block(0, 1000)],
       [
         { want: 20, height: 40, block: 0 },
         { want: 300, height: 40, block: 0 },
@@ -119,67 +116,61 @@ describe("layoutMargin with a thread that spans the margin", () => {
       [{ top: 100, bottom: 300, block: 0 }],
     );
     expect(tops).toEqual([20, 300]);
-    expect(lifts).toEqual([0]);
+    expect(inline).toEqual([false, false]);
   });
 
-  it("moves down a spanning thread that a note above would run into, and all after it", () => {
-    const { tops, lifts, pads } = layoutMargin(
-      [{ top: 0, bottom: 1000 }],
+  it("sets a note that would run into it in line, and moves nothing for it", () => {
+    const { tops, inline, pads } = layoutMargin(
+      [block(0, 1000)],
       [
         { want: 40, height: 120, block: 0 },
         { want: 300, height: 40, block: 0 },
       ],
       [{ top: 100, bottom: 300, block: 0 }],
     );
-    // The first note ends at 160, so the thread moves 60px and the row after it with it.
-    expect(lifts).toEqual([60]);
-    expect(tops).toEqual([40, 360]);
+    expect(inline).toEqual([true, false]);
+    expect(tops[1]).toBe(300);
     expect(pads).toEqual([0]);
   });
 
-  it("keeps a note anchored below it out of it even when that note comes first in reading order", () => {
-    // A hunk's narration is about the hunk's caption, under a drawing set above the hunk.
-    const { tops, lifts } = layoutMargin(
-      [{ top: 0, bottom: 1000 }],
-      [
-        { want: 320, height: 40, block: 0 },
-        { want: 400, height: 40, block: 0 },
-      ],
-      [{ top: 100, bottom: 300, block: 0 }],
-    );
-    expect(lifts).toEqual([0]);
-    expect(tops).toEqual([320, 400]);
-  });
-
-  it("moves a spanning thread out of the way of a note from an earlier block", () => {
-    const { tops, lifts, pads } = layoutMargin(
-      [
-        { top: 0, bottom: 100 },
-        { top: 120, bottom: 400 },
-      ],
-      [
-        { want: 20, height: 150, block: 0 },
-        { want: 250, height: 40, block: 1 },
-      ],
-      [{ top: 130, bottom: 200, block: 1 }],
-    );
-    expect(lifts).toEqual([40]);
-    expect(tops).toEqual([20, 290]);
-    expect(pads).toEqual([0, 0]);
-  });
-
-  it("moves it down past a note that runs on after its own rows", () => {
-    // A note no row holds stacks after the others, and the thread below makes room for it.
-    const { tops, lifts } = layoutMargin(
-      [{ top: 0, bottom: 1000 }],
+  it("keeps in the margin the notes that fit before it, and sets in line only those that don't", () => {
+    const { tops, inline } = layoutMargin(
+      [block(0, 1000)],
       [
         { want: 10, height: 60, block: 0 },
         { want: 10, height: 60, block: 0 },
       ],
       [{ top: 100, bottom: 200, block: 0 }],
     );
-    expect(tops).toEqual([10, 78]);
-    expect(lifts).toEqual([38]);
+    expect(inline).toEqual([false, true]);
+    expect(tops[0]).toBe(10);
+  });
+
+  it("keeps a note anchored below it out of it even when that note comes first in reading order", () => {
+    // A hunk's narration is about the hunk's caption, under a drawing set above the hunk.
+    const { tops, inline } = layoutMargin(
+      [block(0, 1000)],
+      [
+        { want: 320, height: 40, block: 0 },
+        { want: 400, height: 40, block: 0 },
+      ],
+      [{ top: 100, bottom: 300, block: 0 }],
+    );
+    expect(inline).toEqual([false, false]);
+    expect(tops).toEqual([320, 400]);
+  });
+
+  it("sets a note from an earlier block in line when it would reach into the next one's drawing", () => {
+    const { tops, inline } = layoutMargin(
+      [block(0, 100), block(120, 400)],
+      [
+        { want: 20, height: 150, block: 0 },
+        { want: 250, height: 40, block: 1 },
+      ],
+      [{ top: 130, bottom: 200, block: 1 }],
+    );
+    expect(inline).toEqual([true, false]);
+    expect(tops[1]).toBe(250);
   });
 });
 

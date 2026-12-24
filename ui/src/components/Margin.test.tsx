@@ -1,6 +1,14 @@
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { aComment, aLongTalk, aReply, aState, aWideTable, HUNK } from "../test/factories.ts";
+import {
+  aComment,
+  aCoverage,
+  aLongTalk,
+  aReply,
+  aState,
+  aWideTable,
+  HUNK,
+} from "../test/factories.ts";
 import { renderReview } from "../test/render.tsx";
 
 afterEach(async () => {
@@ -60,16 +68,16 @@ test("a thread sits in the margin, level with its row and right of the code", as
   expect(document.querySelectorAll("[data-leaders] path").length).toBeGreaterThan(0);
 });
 
-test("notes that would overlap stack in reading order, and the hunk grows to hold them", async () => {
+test("notes that would overlap stack in reading order, and the commit grows to hold them", async () => {
   await renderReview(aState({ comments: [aComment(), second] }));
   await expect.poll(() => noteOf("c_bbbbbb").dataset["placed"]).toBe("");
   await settled();
   const first = box(noteOf("c_aaaaaa"));
   const next = box(noteOf("c_bbbbbb"));
   expect(next.top).toBeGreaterThanOrEqual(first.bottom + 7);
-  const block = rows().element().closest("[data-margin-block]");
-  if (block === null) throw new Error("no block");
-  expect(box(block).bottom).toBeGreaterThanOrEqual(next.bottom - 1);
+  const commit = rows().element().closest("[data-manuscript]");
+  if (commit === null) throw new Error("no manuscript");
+  expect(box(commit).bottom).toBeGreaterThanOrEqual(next.bottom - 1);
 });
 
 test("hovering a note lights its rows, and hovering a row lights its note", async () => {
@@ -194,9 +202,9 @@ test("a capped thread keeps the notes after it clear, also once a reply arrives"
   await settled();
   expect(box(noteOf("c_aaaaaa")).height).toBeLessThan(cap);
   expect(box(noteOf("c_bbbbbb")).top).toBeGreaterThanOrEqual(box(noteOf("c_aaaaaa")).bottom + 7);
-  const block = rows().element().closest("[data-margin-block]");
-  if (block === null) throw new Error("no block");
-  expect(box(block).bottom).toBeGreaterThanOrEqual(box(noteOf("c_bbbbbb")).bottom - 1);
+  const commit = rows().element().closest("[data-manuscript]");
+  if (commit === null) throw new Error("no manuscript");
+  expect(box(commit).bottom).toBeGreaterThanOrEqual(box(noteOf("c_bbbbbb")).bottom - 1);
 });
 
 test("an answer holding a table takes its thread out of the margin, full width under its rows", async () => {
@@ -336,4 +344,120 @@ test("below the breakpoint a wide table scrolls inside its thread too", async ()
   await renderReview(aState({ comments: [aComment({ replies })] }));
   expect(document.querySelector('[data-manuscript="margin"]')).toBeNull();
   await reachable("c_aaaaaa");
+});
+
+/** Everything set beside or across the page is clear of everything else. */
+function noneOverlap(): void {
+  const notes = [...document.querySelectorAll<HTMLElement>('[data-note="margin"]')].filter(
+    (note) => note.dataset["setInline"] === undefined,
+  );
+  const spans = [...document.querySelectorAll<HTMLElement>('[data-span="margin"]')];
+  notes.forEach((note, i) => {
+    for (const span of spans) clear(span, note);
+    const before = notes[i - 1];
+    if (
+      before !== undefined &&
+      before.closest("[data-manuscript]") === note.closest("[data-manuscript]")
+    )
+      expect(box(note).top).toBeGreaterThanOrEqual(box(before).bottom - 0.5);
+  });
+}
+
+/** No room was ever made above something spanning: it starts right under what comes before it. */
+function noGapAbove(): void {
+  for (const span of document.querySelectorAll<HTMLElement>('[data-span="margin"]')) {
+    let before = span.previousElementSibling;
+    while (before instanceof HTMLElement && getComputedStyle(before).position === "absolute")
+      before = before.previousElementSibling;
+    expect(span.style.paddingTop).toBe("");
+    if (before !== null) expect(box(span).top - box(before).bottom).toBeLessThanOrEqual(9);
+  }
+}
+
+/** A tall margin note on row 3, and under row 4 a reply that spans the page. */
+const tallThenWide = () => [
+  aComment({
+    replies: [
+      aReply({ id: JSON.parse('"r_long01"'), body: "A long answer in the margin. ".repeat(14) }),
+    ],
+  }),
+  aComment({ ...second, replies: [aReply({ id: JSON.parse('"r_table1"'), body: aWideTable() })] }),
+];
+
+test("a note that would run into a full-width reply is set in line, with no blank code above it", async () => {
+  await renderReview(aState({ comments: tallThenWide() }));
+  await expect.poll(() => noteOf("c_aaaaaa").dataset["setInline"]).toBe("");
+  await settled();
+  await settled();
+  const note = noteOf("c_aaaaaa");
+  expect(getComputedStyle(note).position).toBe("static");
+  // Under its own row, and the next row right under it.
+  expect(box(note).top).toBeGreaterThanOrEqual(box(rowAt(3)).bottom - 1);
+  expect(box(note).top - box(rowAt(3)).bottom).toBeLessThan(1);
+  expect(box(rowAt(4)).top - box(note).bottom).toBeLessThan(1);
+  noneOverlap();
+  noGapAbove();
+  // No leader reaches across what spans.
+  for (const leader of document.querySelectorAll<SVGPathElement>("[data-leaders] path")) {
+    if (leader.getAttribute("d") === "") continue;
+    for (const span of document.querySelectorAll('[data-span="margin"]')) {
+      const line = leader.getBoundingClientRect();
+      expect(line.bottom <= box(span).top + 8 || line.top >= box(span).bottom - 8).toBe(true);
+    }
+  }
+});
+
+test("the page stays clear as replies arrive, coverage toggles and the window resizes", async () => {
+  const [, wide] = tallThenWide();
+  if (wide === undefined) throw new Error("two comments");
+  // Nothing spans under row 4 yet: the reply that will is on its way.
+  const { server } = await renderReview(
+    aState({ comments: [aComment(), { ...wide, replies: [] }] }),
+    (s) => {
+      s.on("GET", "/api/coverage", () => aCoverage({}));
+    },
+  );
+  await expect.poll(() => noteOf("c_bbbbbb").dataset["placed"]).toBe("");
+  const check = async () => {
+    await settled();
+    await settled();
+    await settled();
+    noneOverlap();
+    noGapAbove();
+  };
+  await check();
+  expect(noteOf("c_aaaaaa").dataset["setInline"]).toBeUndefined();
+  server.push(replyTo("c_bbbbbb", "r_table1", aWideTable()));
+  // Now something spans just below, and the note above it no longer fits beside the code.
+  await expect.poll(() => noteOf("c_aaaaaa").dataset["setInline"]).toBe("");
+  await check();
+  server.push(replyTo("c_aaaaaa", "r_long01", "A longer answer than before. ".repeat(14)));
+  await expect.poll(() => cardOf("c_aaaaaa").textContent).toContain("A longer answer");
+  await check();
+  await page.getByRole("button", { name: "Hide coverage" }).click();
+  await check();
+  await page.viewport(1600, 900);
+  await check();
+  await page.viewport(1280, 900);
+  await check();
+});
+
+test("placing notes again never moves the reader's page", async () => {
+  await renderReview(aState({ comments: tallThenWide() }));
+  await expect.poll(() => noteOf("c_aaaaaa").dataset["setInline"]).toBe("");
+  await settled();
+  // The end of the page is where a commit that shrank for a moment, while its notes are placed
+  // again, would leave the reader somewhere else.
+  for (const where of [document.documentElement.scrollHeight, rowAt(4).offsetTop + 200]) {
+    window.scrollTo(0, where);
+    await settled();
+    const at = window.scrollY;
+    const stays = box(rowAt(5)).top;
+    for (let again = 0; again < 3; again += 1) {
+      document.fonts.dispatchEvent(new Event("loadingdone"));
+      await settled();
+    }
+    expect(window.scrollY).toBe(at);
+    expect(Math.abs(box(rowAt(5)).top - stays)).toBeLessThan(1);
+  }
 });

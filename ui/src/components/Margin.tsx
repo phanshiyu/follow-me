@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { cn } from "@/lib/utils";
-import { layoutMargin, type MarginBarrier, type MarginBlock, unpadded } from "../lib/margin.ts";
+import { layoutMargin, unpadded } from "../lib/margin.ts";
 import { useMedia } from "../lib/media.ts";
 import { usePageSelect } from "../page.tsx";
 
@@ -59,6 +59,9 @@ const MAX_PAD_PASSES = 4;
 /** How far below a row's top its first line sits, where a leader meets it. */
 const ROW_MID = 10;
 
+/** Passes that may set more notes in line before the layout takes what it has. */
+const INLINE_PASSES = 3;
+
 /**
  * Lays out one commit's margin. It reads every position in one pass and writes in another, so a
  * layout never interleaves with measuring; it runs again when anything it measured changes size,
@@ -67,8 +70,10 @@ const ROW_MID = 10;
 export class MarginEngine {
   private readonly notes = new Map<HTMLElement, Entry>();
   private readonly pads = new Map<HTMLElement, number>();
-  /** Threads that span the text column and the margin, each with the room added above it. */
-  private readonly spans = new Map<HTMLElement, number>();
+  /** Threads and drawings that span the text column and the margin. */
+  private readonly spans = new Set<HTMLElement>();
+  /** Room added after the commit's content for a note that runs past it. */
+  private tail = 0;
   private readonly observer: ResizeObserver;
   private frame = 0;
   private timer: ReturnType<typeof setTimeout> | undefined = undefined;
@@ -108,7 +113,7 @@ export class MarginEngine {
 
   /** A thread that spans the margin: no note shares a line with it. */
   addSpan(span: HTMLElement): void {
-    this.spans.set(span, 0);
+    this.spans.add(span);
     this.observer.observe(span);
     const block = span.closest<HTMLElement>("[data-margin-block]");
     if (block !== null) this.observer.observe(block);
@@ -118,7 +123,6 @@ export class MarginEngine {
   removeSpan(span: HTMLElement): void {
     this.spans.delete(span);
     this.observer.unobserve(span);
-    span.style.removeProperty("padding-top");
     this.soon();
   }
 
@@ -173,15 +177,77 @@ export class MarginEngine {
       note.style.removeProperty("top");
       note.style.removeProperty("left");
       delete note.dataset["placed"];
+      delete note.dataset["setInline"];
     }
     for (const block of this.pads.keys()) block.style.removeProperty("padding-bottom");
     this.pads.clear();
-    for (const span of this.spans.keys()) span.style.removeProperty("padding-top");
+    this.container.style.removeProperty("padding-bottom");
+    this.tail = 0;
     this.spans.clear();
   }
 
   private blocks(): HTMLElement[] {
     return [...this.container.querySelectorAll<HTMLElement>("[data-margin-block]")];
+  }
+
+  /** The commit's blocks, its spanning threads and these notes as they stand on the page. */
+  private measure(notes: readonly (readonly [HTMLElement, Entry])[]) {
+    const box = this.container.getBoundingClientRect();
+    // A block with nothing in it is not shown, and takes no part.
+    const blockEls = this.blocks().filter((el) => el.getClientRects().length > 0);
+    const indexOf = (el: Element): number | null => {
+      const block = el.closest<HTMLElement>("[data-margin-block]");
+      const index = block === null ? -1 : blockEls.indexOf(block);
+      return index < 0 ? null : index;
+    };
+    const blocks = blockEls.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { el, top: r.top - box.top, bottom: r.bottom - box.top, pad: this.pads.get(el) ?? 0 };
+    });
+    // Each block's pad ends at its bottom.
+    const rooms = blocks.map((b) => ({ bottom: b.bottom, pad: b.pad }));
+    const spans = [...this.spans].flatMap((el) => {
+      if (!el.isConnected) return [];
+      const r = el.getBoundingClientRect();
+      return [{ top: r.top - box.top, bottom: r.bottom - box.top, block: indexOf(el) }];
+    });
+    const items = notes.flatMap(([note, entry]) => {
+      const anchor = this.anchorOf(note, entry.anchor);
+      if (anchor === null || !note.isConnected) return [];
+      const at = anchor.getBoundingClientRect();
+      const parent = (note.offsetParent ?? this.container).getBoundingClientRect();
+      return [
+        {
+          note,
+          entry,
+          want: unpadded(at.top - box.top, rooms),
+          row: at.top - box.top,
+          height: note.offsetHeight,
+          block: indexOf(note),
+          parentTop: parent.top - box.top,
+          parentLeft: parent.left - box.left,
+        },
+      ];
+    });
+    const { tops, inline, pads, tail } = layoutMargin(
+      blocks.map((b) => ({
+        top: unpadded(b.top, rooms),
+        bottom: unpadded(b.bottom - b.pad, rooms),
+        grows: b.el.dataset["marginBlock"] !== "opening",
+      })),
+      items,
+      spans.map((b) => ({
+        top: unpadded(b.top, rooms),
+        bottom: unpadded(b.bottom, rooms),
+        block: b.block,
+      })),
+      // The content's own end: the commit may be held taller while it is measured.
+      unpadded(
+        (this.container.lastElementChild?.getBoundingClientRect().bottom ?? box.bottom) - box.top,
+        rooms,
+      ),
+    );
+    return { box, blocks, items, tops, inline, pads, tail };
   }
 
   /**
@@ -198,81 +264,47 @@ export class MarginEngine {
   layout(): void {
     if (!this.container.isConnected) return;
     // A commit skipped off screen is not measured, which would draw it; it is laid out when the
-    // browser says it is coming near.
-    const first = this.container.querySelector("[data-margin-block]");
-    if (first?.checkVisibility({ contentVisibilityAuto: true }) === false) return;
-    // Read: everything measured, nothing written.
-    const box = this.container.getBoundingClientRect();
+    // browser says it is coming near. The last child is asked, since an empty block is not shown.
+    const last = this.container.lastElementChild;
+    if (last?.checkVisibility({ contentVisibilityAuto: true }) === false) return;
     const style = getComputedStyle(this.container);
     const gap = Number.parseFloat(style.getPropertyValue("--margin-gap")) || 40;
-    const text = box.width - (Number.parseFloat(style.paddingRight) || 0);
-    const blockEls = this.blocks();
-    const measured = blockEls.map((el) => {
-      const r = el.getBoundingClientRect();
-      return { el, top: r.top - box.top, bottom: r.bottom - box.top, pad: this.pads.get(el) ?? 0 };
-    });
-    const spans = [...this.spans].flatMap(([el, lift]) => {
-      if (!el.isConnected) return [];
-      const r = el.getBoundingClientRect();
-      const block = el.closest<HTMLElement>("[data-margin-block]");
-      const index = block === null ? -1 : blockEls.indexOf(block);
-      return [
-        {
-          el,
-          top: r.top - box.top,
-          bottom: r.bottom - box.top,
-          lift,
-          block: index < 0 ? null : index,
-        },
-      ];
-    });
-    // Each block's pad ends at its bottom; each span's lift where its card starts.
-    const rooms = [
-      ...measured.map((b) => ({ bottom: b.bottom, pad: b.pad })),
-      ...spans.map((b) => ({ bottom: b.top + b.lift, pad: b.lift })),
-    ];
-    const blocks: MarginBlock[] = measured.map((b) => ({
-      top: unpadded(b.top, rooms),
-      bottom: unpadded(b.bottom - b.pad, rooms),
-    }));
-    const barriers: MarginBarrier[] = spans.map((b) => ({
-      top: unpadded(b.top, rooms),
-      bottom: unpadded(b.bottom, rooms),
-      block: b.block,
-    }));
-    const notes = [...this.notes].flatMap(([note, entry]) => {
-      const anchor = this.anchorOf(note, entry.anchor);
-      if (anchor === null || !note.isConnected) return [];
-      const at = anchor.getBoundingClientRect();
-      const parent = (note.offsetParent ?? this.container).getBoundingClientRect();
-      const block = note.closest<HTMLElement>("[data-margin-block]");
-      const index = block === null ? -1 : blockEls.indexOf(block);
-      return [
-        {
-          note,
-          entry,
-          want: unpadded(at.top - box.top, rooms),
-          row: at.top - box.top,
-          height: note.offsetHeight,
-          block: index < 0 ? null : index,
-          parentTop: parent.top - box.top,
-          parentLeft: parent.left - box.left,
-        },
-      ];
-    });
+    const right = Number.parseFloat(style.paddingRight) || 0;
+    // Which notes are set in line is worked out again from a page with none of them there. The
+    // commit keeps its height meanwhile, so the page cannot shrink under the reader's scroll.
+    const set = [...this.notes.keys()].filter((note) => note.dataset["setInline"] !== undefined);
+    if (set.length > 0) {
+      this.container.style.minHeight = `${this.container.offsetHeight}px`;
+      for (const note of set) delete note.dataset["setInline"];
+    }
     // Notes in reading order, as the DOM has them.
-    notes.sort((a, b) =>
-      a.note.compareDocumentPosition(b.note) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+    let notes = [...this.notes].sort(([a], [b]) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
     );
-    const { tops, pads, lifts } = layoutMargin(blocks, notes, barriers);
-    // Write: pads and lifts first, then each note, then the leaders. A pass that changes them
-    // makes the next one; should they ever keep changing, they freeze until something else moves.
+    // A note set in line moves the rows after it, so the rest are measured again.
+    let measured = this.measure(notes);
+    for (let pass = 1; measured.inline.includes(true); pass += 1) {
+      const out = new Set(measured.items.filter((_, i) => measured.inline[i]).map((n) => n.note));
+      for (const note of out) {
+        note.dataset["setInline"] = "";
+        note.style.removeProperty("top");
+        note.style.removeProperty("left");
+        this.notes.get(note)?.leader?.setAttribute("d", "");
+      }
+      notes = notes.filter(([note]) => !out.has(note));
+      measured = this.measure(notes);
+      if (pass === INLINE_PASSES) break;
+    }
+    const { box, blocks, items, tops, pads, tail } = measured;
+    const text = box.width - right;
+    // Write: pads first, then each note, then the leaders. A pass that changes a pad makes the
+    // next one; should they ever keep changing, they freeze until something else moves.
     const padding =
-      measured.some((b, i) => Math.round(pads[i] ?? 0) !== Math.round(b.pad)) ||
-      spans.some((b, i) => Math.round(lifts[i] ?? 0) !== Math.round(b.lift));
+      blocks.some((b, i) => Math.round(pads[i] ?? 0) !== Math.round(b.pad)) ||
+      Math.round(tail) !== this.tail;
     this.padPasses = padding ? this.padPasses + 1 : 0;
     const frozen = this.padPasses > MAX_PAD_PASSES;
-    measured.forEach((b, i) => {
+    blocks.forEach((b, i) => {
       const pad = Math.round(pads[i] ?? 0);
       if (frozen || pad === Math.round(b.pad)) return;
       if (pad === 0) {
@@ -283,38 +315,42 @@ export class MarginEngine {
         this.pads.set(b.el, pad);
       }
     });
-    spans.forEach((b, i) => {
-      const lift = Math.round(lifts[i] ?? 0);
-      if (frozen || lift === Math.round(b.lift)) return;
-      if (lift === 0) b.el.style.removeProperty("padding-top");
-      else b.el.style.paddingTop = `${lift}px`;
-      this.spans.set(b.el, lift);
-    });
-    // A pad or lift moves what follows it; the rows a note points at move with them.
+    if (!frozen && Math.round(tail) !== this.tail) {
+      this.tail = Math.round(tail);
+      if (this.tail === 0) this.container.style.removeProperty("padding-bottom");
+      else this.container.style.paddingBottom = `${this.tail}px`;
+    }
+    // A pad moves what follows it; the rows a note points at move with them.
     const shiftAt = (y: number) => {
       if (frozen) return 0;
       let moved = 0;
-      measured.forEach((b, i) => {
+      blocks.forEach((b, i) => {
         if (b.bottom - b.pad <= y + 0.5) moved += (pads[i] ?? 0) - b.pad;
-      });
-      spans.forEach((b, i) => {
-        if (b.top + b.lift <= y + 0.5) moved += (lifts[i] ?? 0) - b.lift;
       });
       return moved;
     };
     const left = text + gap;
-    notes.forEach((n, i) => {
+    items.forEach((n, i) => {
+      if (measured.inline[i]) return;
       const top = Math.round(tops[i] ?? n.want);
       const css = `${top - Math.round(n.parentTop + shiftAt(n.parentTop))}px`;
       const x = `${Math.round(left - n.parentLeft)}px`;
       if (n.note.style.top !== css) n.note.style.top = css;
       if (n.note.style.left !== x) n.note.style.left = x;
       if (n.note.dataset["placed"] === undefined) n.note.dataset["placed"] = "";
-      this.drawLeader(n.entry, text, left, n.row + shiftAt(n.row) + ROW_MID, top + ROW_MID);
+      this.drawLeader(n.note, n.entry, text, left, n.row + shiftAt(n.row) + ROW_MID, top + ROW_MID);
     });
+    this.container.style.removeProperty("min-height");
   }
 
-  private drawLeader(entry: Entry, from: number, to: number, y1: number, y2: number): void {
+  private drawLeader(
+    note: HTMLElement,
+    entry: Entry,
+    from: number,
+    to: number,
+    y1: number,
+    y2: number,
+  ): void {
     const svg = this.svg;
     if (svg === null) return;
     if (entry.leader === null) {
@@ -322,11 +358,17 @@ export class MarginEngine {
       entry.leader.setAttribute("data-leader", "");
       svg.append(entry.leader);
     }
-    const mid = (from + to) / 2;
-    const d =
-      Math.abs(y2 - y1) < 1
-        ? `M${from + 4} ${y1}H${to - 2}`
-        : `M${from + 4} ${y1}H${from + 10}C${mid} ${y1} ${mid} ${y2} ${to - 10} ${y2}H${to - 2}`;
+    // A leader to a thread folded to one line would land on nothing. One to a card ends at its
+    // edge; one to bare words stops short of them.
+    const folded = [...note.children].every((c) => c.matches("article.border-transparent"));
+    const card = note.firstElementChild?.matches("article") === true;
+    const end = to - (card ? 2 : 6);
+    const mid = (from + end) / 2;
+    const d = folded
+      ? ""
+      : Math.abs(y2 - y1) < 1
+        ? `M${from + 4} ${y1}H${end}`
+        : `M${from + 4} ${y1}H${from + 10}C${mid} ${y1} ${mid} ${y2} ${end - 8} ${y2}H${end}`;
     if (entry.leader.getAttribute("d") !== d) entry.leader.setAttribute("d", d);
   }
 

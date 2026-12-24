@@ -467,7 +467,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
                 estimatedHeight(commit, files, owners, width, margin)
               }
             >
-              <div data-margin-block className="flex flex-col gap-4">
+              <div data-margin-block="opening" className="flex flex-col gap-4">
                 {body === "" ? null : (
                   <div
                     data-margin-anchor
