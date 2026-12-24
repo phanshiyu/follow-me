@@ -33,7 +33,8 @@ test("an agent reply toasts where it landed and counts as new; View jumps to the
   server.push(agentReply);
 
   const toast = page.getByRole("article", { name: "Notification" });
-  await expect.element(toast.getByText("Agent replied on src/lib.js:4")).toBeVisible();
+  await expect.element(toast.getByText("Agent replied", { exact: true })).toBeVisible();
+  await expect.element(toast.getByText("src/lib.js:4", { exact: true })).toBeVisible();
   await expect.element(toast.getByText("Because a is read first, always.")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "1 new from the agent" })).toBeVisible();
 
@@ -132,7 +133,7 @@ test("permission is asked only when the reviewer turns the switch on", async () 
   await awayFromThread();
   expect(asked).not.toHaveBeenCalled();
   await page.getByRole("button", { name: "Page options" }).click();
-  await page.getByRole("menuitemcheckbox", { name: "Notify me when the agent replies" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Notify me of replies" }).click();
   await expect.poll(() => asked.mock.calls.length).toBe(1);
 });
 
@@ -232,7 +233,7 @@ test("a write no one claimed fails into an error toast whose Retry runs it again
   await page.getByRole("button", { name: "Resolve" }).click();
   const error = page.getByRole("alert");
   await expect.element(error.getByText("Couldn't save that")).toBeVisible();
-  await expect.element(error.getByText("boom. Nothing changed on the page.")).toBeVisible();
+  await expect.element(error.getByText("Boom. Nothing changed on the page.")).toBeVisible();
   await error.getByRole("button", { name: "Retry" }).click();
   await expect.poll(() => attempts).toBe(2);
   await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
@@ -271,4 +272,29 @@ test("after the agent answered in a background tab, the page offers notification
   hide(false);
   await new Promise((r) => setTimeout(r, 200));
   expect(offer().elements()).toHaveLength(0);
+});
+
+test("a phone shows one toast at a time, folding a second answer into it", async () => {
+  await page.viewport(390, 844);
+  try {
+    const { server } = await renderReview(aState({ comments: [aComment()] }));
+    const toasts = () => page.getByRole("article", { name: "Notification" });
+    server.push(agentReply);
+    await expect.poll(() => toasts().elements().length).toBe(1);
+    server.push({ ...agentReply, reply: aReply({ id: JSON.parse('"r_dddddd"'), body: "Too." }) });
+    await expect.element(page.getByText("2 new from the agent", { exact: true })).toBeVisible();
+    expect(toasts().elements()).toHaveLength(1);
+  } finally {
+    await page.viewport(1280, 900);
+  }
+});
+
+test("opening the list of new answers puts their toasts away", async () => {
+  const { server } = await awayFromThread();
+  server.push(agentReply);
+  const toast = page.getByRole("article", { name: "Notification" });
+  await expect.element(toast).toBeVisible();
+  await page.getByRole("button", { name: "1 new from the agent" }).click();
+  await expect.element(page.getByRole("menuitem", { name: /Agent replied on/ })).toBeVisible();
+  await expect.element(toast).not.toBeInTheDocument();
 });

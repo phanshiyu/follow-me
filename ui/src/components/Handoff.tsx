@@ -48,7 +48,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 /** The quoted rows as the diff showed them: green for added, red for removed. */
 function Quote({ rows }: { rows: readonly QuoteRow[] }) {
   return (
-    <div className="mb-2.5 overflow-x-auto rounded-[4px] bg-code-paper py-1 font-mono text-[12.5px] leading-5">
+    <div className="mb-2.5 overflow-x-auto rounded-[4px] bg-code-paper py-1 font-mono text-ui">
       {rows.map((row) => (
         <div
           key={row.at}
@@ -110,7 +110,7 @@ function ItemCard({
       >
         {n}
       </span>
-      <div className="caps mb-2 flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1 text-muted-foreground">
+      <div className="meta mb-2 flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1 text-muted-foreground">
         {toggleable ? (
           <Check
             checked={included}
@@ -124,9 +124,7 @@ function ItemCard({
         {item.kind === "question" && !item.resolved ? (
           <span className="font-semibold text-amber-ink">still open</span>
         ) : null}
-        <span className="font-mono text-foreground normal-case tracking-normal">
-          {location ?? "General"}
-        </span>
+        <span className="font-mono text-foreground">{location ?? "General"}</span>
         {item.severity === null ? null : <SeverityChip severity={item.severity} />}
         <span>{KIND[item.kind]}</span>
         {item.resolved ? (
@@ -136,7 +134,7 @@ function ItemCard({
           </span>
         ) : null}
         {changed === null ? null : <span className="text-amber-ink">{changed}</span>}
-        <span className="ml-auto flex gap-3 normal-case tracking-normal">
+        <span className="ml-auto flex gap-3">
           <CopyButton text={item.body} label="Copy comment" />
           {location === null ? null : (
             <CopyButton text={location.replace(/ \((new|old)\)$/, "")} label="Copy path:line" />
@@ -158,7 +156,7 @@ function ItemCard({
       )}
       {rest.length === 0 ? null : (
         <details className="mt-3 text-muted-foreground">
-          <summary className="caps cursor-pointer hover:text-foreground">
+          <summary className="meta cursor-pointer hover:text-foreground">
             {rest.length} more in the thread
           </summary>
           <div className="mt-2 space-y-2">
@@ -237,7 +235,7 @@ export function Handoff() {
           >
             follow-me
           </a>
-          <span className="smallcaps min-w-0 truncate font-serif text-[15px] text-muted-foreground">
+          <span className="meta min-w-0 truncate text-muted-foreground">
             {state.anchor.branch} → {state.anchor.baseRef} · plan v{state.version} · hand-off
           </span>
           {ended || handedBack ? null : (
@@ -256,7 +254,7 @@ export function Handoff() {
       <main className="mx-auto max-w-[920px] space-y-8 px-6 pt-14 pb-8 max-sm:px-4 max-sm:pt-10">
         <section className="space-y-4">
           <p className="smallcaps font-serif text-entry text-muted-foreground">Hand-off</p>
-          <h1 className="-mt-2 font-medium font-serif text-[28px] text-foreground leading-[34px] tracking-[-0.015em] sm:text-title">
+          <h1 className="-mt-2 font-medium font-serif text-chapter text-foreground tracking-[-0.015em] sm:text-title">
             Carry the review to the merge request
           </h1>
           <p className="max-w-[66ch] font-serif text-body text-foreground/85">
@@ -265,7 +263,7 @@ export function Handoff() {
           </p>
           {items === null ? null : (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-border border-y py-2.5 text-sm">
-              <span className="smallcaps font-serif text-entry oldstyle-nums">
+              <span className="meta tabular-nums">
                 {included.length} included · {items.length - included.length} excluded
               </span>
               <span className="ml-auto" />

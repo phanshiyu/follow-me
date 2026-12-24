@@ -83,7 +83,7 @@ export function ConcernCard({
   return (
     <Card label="Agent concern" open={!kept} threadId={concern.id} className={className}>
       <span ref={hover} hidden />
-      <div className="caps mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
+      <div className="meta mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
         <Signature author="agent" />
         <Dot />
         <DropdownMenu>
@@ -107,9 +107,9 @@ export function ConcernCard({
           </DropdownMenuContent>
         </DropdownMenu>
         <Dot />
-        <span className="text-vermilion">{concern.kind}</span>
+        <span>{concern.kind}</span>
         {lines === null ? null : (
-          <span className="text-vermilion tabular-nums">
+          <span className="tabular-nums">
             <span aria-hidden className="text-muted-foreground/70">
               ·{" "}
             </span>
@@ -117,12 +117,12 @@ export function ConcernCard({
           </span>
         )}
       </div>
-      <div className="border-vermilion border-l-2 pl-3">
+      <div className="border-violet-ink border-l-2 pl-3">
         <AgentText>{concern.text}</AgentText>
       </div>
       <div className="mt-2.5 flex items-center gap-4">
         {kept ? (
-          <span className="caps flex items-center gap-1 font-semibold text-add">
+          <span className="meta flex items-center gap-1 font-semibold text-add">
             <CheckIcon aria-hidden className="size-3.5" />
             Kept · in your review
           </span>
@@ -230,7 +230,7 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
         </pre>
       ) : null}
       {response === null ? (
-        <p className="mt-2 font-serif text-[14px] text-muted-foreground italic">
+        <p className="mt-2 font-serif text-entry text-muted-foreground italic">
           Not answered in v{state.version}.
         </p>
       ) : (
@@ -241,7 +241,7 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
         </Turn>
       )}
       {place === null && comment.anchor.kind === "hunk" ? (
-        <p className="mt-2 font-serif text-[14px] text-muted-foreground italic">
+        <p className="mt-2 font-serif text-entry text-muted-foreground italic">
           The code you asked about has changed since.
         </p>
       ) : null}

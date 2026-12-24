@@ -9,13 +9,20 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { jumpToThread } from "../lib/jump.ts";
+import { useMedia } from "../lib/media.ts";
 import { loadSet, saveSet } from "../lib/storage.ts";
-import { type Notice, noticeOf, titleOfNotice } from "../lib/unread.ts";
+import { headlineOf, type Notice, noticeOf, placeOfNotice, titleOfNotice } from "../lib/unread.ts";
 import { usePage } from "../page.tsx";
 import { useReview } from "../store.tsx";
 import { Toast } from "./Toast.tsx";
 
-type Shown = { readonly key: string; readonly notice: Notice; readonly title: string };
+type Shown = {
+  readonly key: string;
+  readonly notice: Notice;
+  readonly title: string;
+  readonly headline: string;
+  readonly place: string | null;
+};
 
 /** Marks the notice seen and takes the reviewer to its thread. */
 function useOpen() {
@@ -40,6 +47,7 @@ function useHidden(): boolean {
 }
 
 const OPEN_BELL = "follow-me:open-bell";
+const BELL_OPENED = "follow-me:bell-opened";
 
 /** Whether the browser could still ask for notifications: supported, and not yet answered. */
 function mayAsk(): boolean {
@@ -67,7 +75,7 @@ function useNotifyOffer(missed: boolean) {
     decline: answer,
   };
 }
-/** At most this many of the agent's toasts show at once; more fold into one. */
+/** At most this many of the agent's toasts show at once, one on a phone; more fold into one. */
 const MAX_TOASTS = 2;
 
 /** The failed writes no one claimed, each with Retry, until retried or dismissed. */
@@ -78,7 +86,7 @@ function FailureToasts() {
       key={`failure-${failure.id}`}
       tone="error"
       title="Couldn't save that"
-      preview={`${failure.message}. Nothing changed on the page.`}
+      preview={`${failure.message.charAt(0).toUpperCase()}${failure.message.slice(1)}. Nothing changed on the page.`}
       action="Retry"
       ms={null}
       onAction={() => void failure.retry()}
@@ -113,8 +121,8 @@ export function FailureNotices() {
 }
 
 /**
- * The agent's answers as they arrive: a toast for each, at most two at once and a third folding
- * them into one "N new from the agent" that opens the bell; a native notification when the tab is
+ * The agent's answers as they arrive: a toast for each, at most two at once (one on a phone) and
+ * more folding into one "N new from the agent" that opens the bell; a native notification when the tab is
  * in the background and the reviewer asked for them (the tab title is ReviewPage's). A new
  * plan version has its own banner, so it makes no toast.
  */
@@ -123,6 +131,7 @@ export function Notices() {
   const { notify } = usePage();
   const open = useOpen();
   const hidden = useHidden();
+  const max = useMedia("(max-width: 639px)") ? 1 : MAX_TOASTS;
   const [toasts, setToasts] = useState<readonly Shown[]>([]);
   const [missed, setMissed] = useState(false);
   const offer = useNotifyOffer(missed);
@@ -137,7 +146,15 @@ export function Notices() {
       const notice = noticeOf(event);
       return notice === null
         ? []
-        : [{ key: notice.key, notice, title: titleOfNotice(notice, latest.current) }];
+        : [
+            {
+              key: notice.key,
+              notice,
+              title: titleOfNotice(notice, latest.current),
+              headline: headlineOf(notice),
+              place: placeOfNotice(notice, latest.current),
+            },
+          ];
     });
     if (shown.length === 0) return;
     if (document.hidden) setMissed(true);
@@ -167,6 +184,11 @@ export function Notices() {
     [],
   );
   const dismissAll = useCallback(() => setToasts([]), []);
+  // The bell's menu lists the same answers, so their toasts step aside when it opens.
+  useEffect(() => {
+    window.addEventListener(BELL_OPENED, dismissAll);
+    return () => window.removeEventListener(BELL_OPENED, dismissAll);
+  }, [dismissAll]);
   return (
     <ToastStack>
       <FailureToasts />
@@ -181,7 +203,7 @@ export function Notices() {
           onDismiss={offer.decline}
         />
       ) : null}
-      {live.length > MAX_TOASTS ? (
+      {live.length > max ? (
         <Toast
           key="folded"
           title={`${live.length} new from the agent`}
@@ -194,10 +216,11 @@ export function Notices() {
           onDismiss={dismissAll}
         />
       ) : (
-        live.map(({ key, notice, title }) => (
+        live.map(({ key, notice, headline, place }) => (
           <Toast
             key={key}
-            title={title}
+            title={headline}
+            {...(place === null ? {} : { place })}
             preview={notice.preview}
             action="View"
             onAction={() => {
@@ -222,6 +245,9 @@ export function UnreadMenu() {
     window.addEventListener(OPEN_BELL, show);
     return () => window.removeEventListener(OPEN_BELL, show);
   }, []);
+  useEffect(() => {
+    if (menuOpen) window.dispatchEvent(new Event(BELL_OPENED));
+  }, [menuOpen]);
   if (unread.length === 0) return null;
   return (
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -229,7 +255,7 @@ export function UnreadMenu() {
         <Button
           variant="ghost"
           size="sm"
-          className="caps h-7 gap-1 px-1.5 font-semibold text-violet-ink"
+          className="meta h-7 gap-1 px-1.5 font-semibold text-violet-ink"
           aria-label={`${unread.length} new from the agent`}
         >
           <BellIcon />

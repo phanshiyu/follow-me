@@ -273,11 +273,16 @@ without audio, and a timeout bounds engines that never report the end of an utte
 The page reads as a manuscript (`ui/src/index.css` holds every token). Warm paper and ink in a
 light and a night palette, Newsreader for titles, commit messages and the agent's words, Geist for
 the controls and the reviewer's words, Geist Mono for code. Ochre marks structure (numerals, where
-the reader is), violet ink the agent, vermilion and amber what needs a decision, emerald and rose
-the diff. A commit is a chapter with its number hanging in the left gutter and a sticky running
+the reader is), violet ink the agent, amber what waits on a decision, vermilion only blockers and
+errors, emerald and rose the diff. Coverage is drawn in muted ink, and a concern colours nothing
+but its severity, since the rest of it is the agent speaking. A commit is a chapter with its number hanging in the left gutter and a sticky running
 head; a hunk is captioned code on a tinted paper with a lit rule at the gutter's edge, word marks
 set as a proofreader's (highlighter under added words, a pen stroke through removed ones), and a
-bracket in the gutter over the rows a concern or thread names. The header carries the branch's
+bracket in the gutter over the rows a concern (violet) or thread (ochre) names. A blocker nobody
+has decided is marked in vermilion, on its bracket, its index dot and its spine tick, and the
+marks' names say blocker. A file deleted whole
+is set in muted ink with no token colours. The coverage bar lies over the gutter's first pixels, so
+showing or hiding coverage moves no code. The header carries the branch's
 spine, one segment per commit. The agent's tables are set like the notes: hairline rules, small-caps
 heads, tabular figures. A body cell of prose longer than 16 characters keeps 16ch (`markdown.ts`
 marks it), so a column never crushes below a reading width, and code in a cell never breaks. A
@@ -300,8 +305,26 @@ and Resolve stay outside the cap. It rests on the newest words, the bottom or th
 first line when that turn is taller than the frame, and follows each reply unless the reader has
 scrolled up; a fade marks an edge with more beyond it, the wheel goes on to the page at either end,
 and only a frame that scrolls is a named region the keyboard stops on. A hairline leader joins each
-note to its row, and hovering or focusing either lights both. Below the breakpoint notes fall back
+note to its row, and hovering or focusing either lights both; on a row only the gutter takes the
+tint, so an added row and a removed one still read apart. Below the breakpoint notes fall back
 inline under their rows.
+
+Type, labels and corners each come from a short list. Text is set at 11, 13, 15, 17, 20, 26, 34 or
+48px; Tailwind's `xs`, `sm` and `base` are mapped onto that scale, and code in a sentence is 0.875em
+rounded to a whole pixel. There are two label styles: headings in Newsreader small capitals, and
+everything that says who, when or how much in 13px Geist, in sentence case (`meta`). Old-style
+figures are for folios, the commit numbers, and lining figures everywhere else. Chips have 2px
+corners, cards, fields and buttons 4px, popovers and dialogs 6px. Inline code is a tint of the ink
+with no border, so a line with code is as tall as one without, and a numbered list keeps the
+browser's numbering, so one resumed after a code block carries on (the sanitiser keeps a numeric
+`start` on lists).
+
+A toast holds what the agent said: at most two at once, one on a phone, and more fold into one.
+Opening the header's list of new answers puts them away. With notes in the margin the toasts sit at
+the left, over the index, so they never cover a note. Dialogs keep their title and buttons in place
+while the body scrolls; the key sheet takes focus itself. The ⌘K list is grouped by kind, sets each
+entry in the voice it has on the page, and leads with the next unread commit, so Enter on an empty
+box never starts a submit.
 
 ## Definitions
 

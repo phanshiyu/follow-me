@@ -48,14 +48,14 @@ function Figure({
 }) {
   const body = (
     <>
-      <span className="font-serif text-chapter text-foreground leading-8 oldstyle-nums">
+      <span className="font-serif text-chapter text-foreground leading-8 tabular-nums">
         {value}
       </span>
-      <span className="caps text-muted-foreground">{label}</span>
+      <span className="meta text-muted-foreground">{label}</span>
     </>
   );
   const box =
-    "flex min-w-0 flex-col items-start gap-0.5 border-border border-t px-1 pt-2 pb-1 text-left";
+    "flex min-w-0 flex-col items-start gap-0.5 border-border border-t pt-2 pb-1 text-left";
   if (onGo === null) return <div className={box}>{body}</div>;
   return (
     <button
@@ -143,7 +143,7 @@ export function SubmitDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-xl"
         onKeyDown={onKeys}
         onOpenAutoFocus={(event) => {
           // The summary is where a reviewer starts; on a touch screen that would raise the keyboard.
@@ -165,94 +165,110 @@ export function SubmitDialog({
             opens the hand-off.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-          <Figure label="Flags" value={`${flags.length}`} onGo={toFirst(flags)} />
-          <Figure label="Questions" value={`${questions.length}`} onGo={toFirst(questions)} />
-          <Figure
-            label="Open threads"
-            value={`${openThreads}`}
-            onGo={openThreads === 0 ? null : () => go(firstOpenThread)}
+        {/* The body scrolls between the title and the buttons, so Submit is never below the fold. */}
+        <div className="-mx-5 min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-0.5">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+            {flags.length === 0 ? null : (
+              <Figure label="Flags" value={`${flags.length}`} onGo={toFirst(flags)} />
+            )}
+            {questions.length === 0 ? null : (
+              <Figure label="Questions" value={`${questions.length}`} onGo={toFirst(questions)} />
+            )}
+            {openThreads === 0 ? null : (
+              <Figure
+                label="Open threads"
+                value={`${openThreads}`}
+                onGo={() => go(firstOpenThread)}
+              />
+            )}
+            <Figure
+              label="Read"
+              value={`${marks.length - unviewed} of ${marks.length}`}
+              onGo={firstUnviewed === null ? null : () => go(() => scrollToCommit(firstUnviewed))}
+            />
+          </div>
+          {nothing ? (
+            <p className="font-serif text-[15px] text-muted-foreground italic">
+              Nothing flagged. Submitting tells your agent the branch looks good.
+            </p>
+          ) : null}
+          <Textarea
+            ref={summaryBox}
+            aria-label="Summary"
+            placeholder="Summary for the agent (optional)"
+            value={summary}
+            onChange={(event) => setSummary(event.target.value)}
           />
-          <Figure
-            label="Unread"
-            value={`${unviewed} of ${marks.length}`}
-            onGo={firstUnviewed === null ? null : () => go(() => scrollToCommit(firstUnviewed))}
-          />
-        </div>
-        {nothing ? (
-          <p className="font-serif text-[15px] text-muted-foreground italic">
-            Nothing flagged. Submitting tells your agent the branch looks good.
-          </p>
-        ) : null}
-        <Textarea
-          ref={summaryBox}
-          aria-label="Summary"
-          placeholder="Summary for the agent (optional)"
-          value={summary}
-          onChange={(event) => setSummary(event.target.value)}
-        />
-        {undecided.length === 0 ? null : (
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="smallcaps font-serif text-entry text-vermilion">
-                {undecided.length} agent concern{undecided.length === 1 ? "" : "s"} undecided
-              </span>
-              <span className="flex gap-4">
-                <WriteButton size="xs" variant="ink" onClick={() => void decideAll("kept")}>
-                  Keep all
-                </WriteButton>
-                <WriteButton size="xs" variant="text" onClick={() => void decideAll("dismissed")}>
-                  Dismiss all
-                </WriteButton>
-              </span>
-            </div>
-            <ul
-              aria-label="Undecided concerns"
-              className="scroll-fade-y max-h-[40vh] divide-y divide-border overflow-y-auto border-border border-y text-sm"
-            >
-              {undecided.map(({ concern, commit }) => (
-                <li
-                  key={concern.id}
-                  className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
-                >
-                  <SeverityChip severity={concern.severity} />
-                  <button
-                    type="button"
-                    className="voice-agent rounded-sm text-left text-[15px] leading-[22px] outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))]"
-                    onClick={() => go(() => goToThread(concern.id, commit.index))}
-                  >
-                    <Ticked text={concern.text} />
-                    <span className="text-muted-foreground">
-                      {" "}
-                      · {commit.index + 1}. {titleOf(commit.message)}
-                    </span>
-                  </button>
-                  <span className="col-span-2 flex justify-end gap-3 sm:col-span-1">
-                    <WriteButton
-                      size="xs"
-                      variant="ink"
-                      aria-label={`Keep: ${concern.text}`}
-                      onClick={() => void decide(concern.id, "kept")}
-                    >
-                      Keep
+          {undecided.length === 0 ? null : (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="smallcaps font-serif text-amber-ink text-entry">
+                  {undecided.length} agent concern{undecided.length === 1 ? "" : "s"} undecided
+                </span>
+                {/* A pair for all of them earns its place once there are too many to press. */}
+                {undecided.length <= 3 ? null : (
+                  <span className="flex gap-4">
+                    <WriteButton size="xs" variant="ink" onClick={() => void decideAll("kept")}>
+                      Keep all
                     </WriteButton>
                     <WriteButton
                       size="xs"
                       variant="text"
-                      aria-label={`Dismiss: ${concern.text}`}
-                      onClick={() => void decide(concern.id, "dismissed")}
+                      onClick={() => void decideAll("dismissed")}
                     >
-                      Dismiss
+                      Dismiss all
                     </WriteButton>
                   </span>
-                </li>
-              ))}
-            </ul>
-            <p className="font-serif text-[14px] text-muted-foreground italic">
-              Undecided concerns are left out of the report.
-            </p>
-          </div>
-        )}
+                )}
+              </div>
+              <ul
+                aria-label="Undecided concerns"
+                className="divide-y divide-border border-border border-y text-sm"
+              >
+                {undecided.map(({ concern, commit }) => (
+                  <li
+                    key={concern.id}
+                    className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 py-2.5 sm:grid-cols-[4.5rem_minmax(0,1fr)_auto]"
+                  >
+                    <SeverityChip severity={concern.severity} />
+                    <button
+                      type="button"
+                      className="voice-agent rounded-sm text-left outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))]"
+                      onClick={() => go(() => goToThread(concern.id, commit.index))}
+                    >
+                      <Ticked text={concern.text} />
+                      <span className="text-muted-foreground">
+                        {" "}
+                        · {commit.index + 1}. {titleOf(commit.message)}
+                      </span>
+                    </button>
+                    <span className="col-span-2 flex justify-end gap-3 sm:col-span-1">
+                      <WriteButton
+                        size="xs"
+                        variant="ink"
+                        aria-label={`Keep: ${concern.text}`}
+                        onClick={() => void decide(concern.id, "kept")}
+                      >
+                        Keep
+                      </WriteButton>
+                      <WriteButton
+                        size="xs"
+                        variant="text"
+                        aria-label={`Dismiss: ${concern.text}`}
+                        onClick={() => void decide(concern.id, "dismissed")}
+                      >
+                        Dismiss
+                      </WriteButton>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="font-serif text-entry text-muted-foreground italic">
+                Undecided concerns are left out of the report.
+              </p>
+            </div>
+          )}
+        </div>
         <DialogFooter>
           <Button variant="text" className="text-[13px]" onClick={() => onOpenChange(false)}>
             Go back

@@ -31,6 +31,7 @@ export function useMarks(): readonly Marks[] {
         waiting: badges.waiting,
         unread: unreadAt.get(commit.index) ?? 0,
         undecided: badges.undecided,
+        blockers: badges.blockers,
       };
     });
   }, [
@@ -88,7 +89,7 @@ function OpenCount({ open, waiting }: { open: number; waiting: boolean }) {
     <sup
       aria-hidden
       className={cn(
-        "ml-0.5 font-sans font-semibold text-[10px] text-violet-ink tabular-nums",
+        "ml-0.5 font-sans font-semibold text-caption text-violet-ink tabular-nums",
         waiting && "underline decoration-violet-ink underline-offset-2",
       )}
     >
@@ -97,7 +98,12 @@ function OpenCount({ open, waiting }: { open: number; waiting: boolean }) {
   );
 }
 
-const ConcernDot = () => <span className="inline-block size-1.5 rounded-full bg-vermilion" />;
+const ConcernDot = ({ blocker = false }: { blocker?: boolean }) => (
+  <span
+    data-concern-mark={blocker ? "blocker" : "concern"}
+    className={cn("inline-block size-1.5 rounded-full", blocker ? "bg-vermilion" : "bg-amber-ink")}
+  />
+);
 const UnreadDot = ({ className }: { className?: string }) => (
   <span className={cn("size-1.5 rounded-full bg-violet-ink", className)} />
 );
@@ -137,6 +143,10 @@ function Legend() {
             <ConcernDot />
           </dt>
           <dd>Agent concerns to decide</dd>
+          <dt className="flex justify-center">
+            <ConcernDot blocker />
+          </dt>
+          <dd>A blocker among them</dd>
         </dl>
       </PopoverContent>
     </Popover>
@@ -145,9 +155,7 @@ function Legend() {
 
 function Kbd({ children }: { children: string }) {
   return (
-    <kbd className="rounded border bg-background px-1 font-mono text-[10px] leading-4">
-      {children}
-    </kbd>
+    <kbd className="rounded-sm border bg-background px-1 font-mono text-caption">{children}</kbd>
   );
 }
 
@@ -172,7 +180,7 @@ function IndexPanel() {
           type="button"
           aria-label="Hide index"
           title="Hide index ([)"
-          className="flex items-center gap-1 rounded px-1 py-0.5 text-muted-foreground text-xs hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex items-center gap-1 rounded-sm px-1 py-0.5 text-muted-foreground text-xs hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           onClick={() => setIndexOpen(false)}
         >
           <Kbd>[</Kbd> hide
@@ -187,7 +195,7 @@ function IndexPanel() {
         {groups.map((group) => (
           <div key={`${group.section}-${group.commits[0]?.index}`}>
             {group.section === null ? null : (
-              <h3 className="flex items-center gap-2.5 pt-4 pr-4 pb-1 pl-5 font-normal font-serif text-entry text-muted-foreground italic after:h-px after:flex-1 after:bg-border">
+              <h3 className="smallcaps flex items-center gap-2.5 pt-4 pr-4 pb-1 pl-5 font-normal font-serif text-entry text-muted-foreground after:h-px after:flex-1 after:bg-border">
                 {sectionLabel(group.section)}
               </h3>
             )}
@@ -199,6 +207,7 @@ function IndexPanel() {
                   waiting: 0,
                   unread: 0,
                   undecided: 0,
+                  blockers: 0,
                 };
                 const here = commit.index === current;
                 return (
@@ -237,7 +246,7 @@ function IndexPanel() {
                             aria-hidden
                             className="ml-1.5 inline-flex -translate-y-px align-middle"
                           >
-                            <ConcernDot />
+                            <ConcernDot blocker={mine.blockers > 0} />
                           </span>
                         ) : null}
                       </span>
@@ -248,7 +257,7 @@ function IndexPanel() {
                     {here ? (
                       <ul
                         aria-label={`Files in commit ${commit.index + 1}`}
-                        className="space-y-0.5 pt-0.5 pr-4 pb-2 pl-[46px] font-mono text-caption text-muted-foreground"
+                        className="space-y-0.5 pt-0.5 pr-4 pb-2 pl-[46px] font-mono text-ui text-muted-foreground"
                       >
                         {filesOf(commit, units).map((file) => (
                           <li key={file.path} className="[overflow-wrap:anywhere]">
@@ -279,9 +288,7 @@ function IndexPanel() {
           />
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="smallcaps font-serif text-[14px] leading-5 oldstyle-nums">
-            {progressOf(marks)}
-          </span>
+          <span className="meta tabular-nums">{progressOf(marks)}</span>
           <Legend />
         </div>
       </div>
@@ -303,7 +310,7 @@ function IndexRail() {
         type="button"
         aria-label="Show index"
         title="Show index ([)"
-        className="mx-auto mt-2 mb-1 flex shrink-0 rounded px-1 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        className="mx-auto mt-2 mb-1 flex shrink-0 rounded-sm px-1 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         onClick={() => setIndexOpen(true)}
       >
         <Kbd>[</Kbd>
@@ -355,7 +362,7 @@ function IndexRail() {
                               <span className="size-1.5 rounded-full bg-violet-ink" />
                             ) : null}
                             {mine !== undefined && mine.undecided > 0 ? (
-                              <span className="size-1.5 rounded-full bg-vermilion" />
+                              <ConcernDot blocker={mine.blockers > 0} />
                             ) : null}
                           </span>
                         </button>

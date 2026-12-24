@@ -99,15 +99,6 @@ export function percentOf(tally: Tally): number {
   return tally.total === 0 ? 100 : Math.floor((100 * tally.run) / tally.total);
 }
 
-/**
- * A figure's colour by how much ran: green from 90%, amber from 70%, red below. One missed line no
- * longer turns 84% as red as 10%; the line marks still show every miss.
- */
-export function toneOf(tally: Tally): MarkKind {
-  const percent = percentOf(tally);
-  return percent >= 90 ? "covered" : percent >= 70 ? "partly" : "uncovered";
-}
-
 /** An added row the suite did not run, in document order. */
 export type Target = {
   readonly commit: number;

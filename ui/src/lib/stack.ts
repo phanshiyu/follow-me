@@ -9,6 +9,8 @@ export type Badges = {
   /** Of those, the ones where the agent spoke last, so the reviewer owes the next word. */
   readonly waiting: number;
   readonly undecided: number;
+  /** Of the undecided, the blockers: the one kind of concern that may be marked in red. */
+  readonly blockers: number;
 };
 
 /** The agent spoke last: it started the thread and nobody answered, or its reply is the latest. */
@@ -34,9 +36,11 @@ export function badgesOf(
   ];
   const open = here.filter((c) => !resolved.has(c.id));
   const decided = new Set(decisions.map((d) => d.concern));
+  const undecided = (commit.concerns ?? []).filter((k) => !decided.has(k.id));
   return {
     open: open.length,
     waiting: open.filter(waitingOnReviewer).length,
-    undecided: (commit.concerns ?? []).filter((k) => !decided.has(k.id)).length,
+    undecided: undecided.length,
+    blockers: undecided.filter((k) => k.severity === "blocker").length,
   };
 }

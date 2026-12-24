@@ -36,10 +36,10 @@ const GROUPS: readonly Group[] = [
     title: "Agent",
     keys: [
       ["u  U", "Next or previous open thread"],
-      ["↵ on a reply", "Walk through the places it points at"],
+      ["↵", "On a reply, walk through the places it points at"],
       [".  ,", "Next or previous step of the walk"],
       ["Esc", "End the walk"],
-      [`${MOD} click`, "Go to the definition of a name"],
+      [MOD, "Hold and click a name to go to its definition"],
     ],
   },
   {
@@ -65,7 +65,7 @@ function Keys({ keys }: { keys: string }) {
       {keys.split("  ").map((key) => (
         <kbd
           key={key}
-          className="min-w-6 rounded-[3px] border border-border border-b-2 bg-background px-1.5 py-px text-center font-mono text-xs"
+          className="min-w-6 whitespace-nowrap rounded-sm border border-border border-b-2 bg-background px-1.5 py-px text-center font-mono text-xs"
         >
           {key}
         </kbd>
@@ -84,7 +84,14 @@ export function KeySheet({
   const singleKeys = useSingleKeys();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl"
+        // Focus the sheet itself: a ring on the close button reads as though it were chosen.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           {singleKeys ? null : (

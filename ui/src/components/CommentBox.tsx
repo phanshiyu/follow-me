@@ -130,7 +130,7 @@ export function CommentBox({
         className,
       )}
     >
-      <div className="caps flex min-h-6 items-center gap-2 text-muted-foreground">
+      <div className="meta flex min-h-6 items-center gap-2 text-muted-foreground">
         <span className="font-semibold text-foreground">You</span>
         <span aria-hidden>·</span>
         <span className="min-w-0 truncate">{label}</span>
@@ -148,7 +148,7 @@ export function CommentBox({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => setKind(k)}
                 className={cn(
-                  "caps h-6 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-[var(--focus,var(--ring))]",
+                  "meta h-6 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-[var(--focus,var(--ring))]",
                   kind === k
                     ? "font-semibold text-foreground underline decoration-[1.5px] decoration-ochre underline-offset-[5px]"
                     : "text-muted-foreground hover:text-foreground",
@@ -226,7 +226,7 @@ export function CommentBox({
         <span
           aria-live="polite"
           className={cn(
-            "ml-auto text-caption",
+            "ml-auto text-ui",
             armed ? "font-medium text-vermilion" : "hidden text-muted-foreground sm:inline",
           )}
         >

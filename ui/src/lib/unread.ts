@@ -106,16 +106,30 @@ export function placeOf(comment: Comment, state: State): string {
   return line === null || line === undefined ? path : `${path}:${line}`;
 }
 
-/** The toast and the notification: "Agent replied on src/lib.js:16". */
-export function titleOfNotice(notice: Notice, state: State): string {
+const commentOf = (notice: Notice, state: State): Comment | undefined =>
+  [...state.comments, ...(state.carried ?? []).map((c) => c.comment)].find(
+    (c) => c.id === notice.thread,
+  );
+
+/** What happened, without where: "Agent replied". A toast sets the place under it. */
+export function headlineOf(notice: Notice): string {
   if (notice.kind === "version") {
     const n = notice.moved ?? 0;
     return `Plan v${notice.version} arrived, ${n} thread${n === 1 ? "" : "s"} moved`;
   }
-  const comment = [...state.comments, ...(state.carried ?? []).map((c) => c.comment)].find(
-    (c) => c.id === notice.thread,
-  );
-  const verb = notice.kind === "reply" ? "replied on" : "explained";
-  if (comment === undefined) return `Agent ${notice.kind === "reply" ? "replied" : "explained"}`;
-  return `Agent ${verb} ${placeOf(comment, state)}`;
+  return notice.kind === "reply" ? "Agent replied" : "Agent explained";
+}
+
+/** Where the notice's thread sits, or null when there is no thread to name. */
+export function placeOfNotice(notice: Notice, state: State): string | null {
+  if (notice.kind === "version") return null;
+  const comment = commentOf(notice, state);
+  return comment === undefined ? null : placeOf(comment, state);
+}
+
+/** The bell and the notification: "Agent replied on src/lib.js:16". */
+export function titleOfNotice(notice: Notice, state: State): string {
+  const place = placeOfNotice(notice, state);
+  if (place === null) return headlineOf(notice);
+  return `${headlineOf(notice)}${notice.kind === "reply" ? " on" : ""} ${place}`;
 }

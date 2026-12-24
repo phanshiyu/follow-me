@@ -50,7 +50,9 @@ test("the dialog sums up the review and decides each concern on its own", async 
   await page.getByRole("button", { name: "Submit review" }).click();
   await expect.element(dialog().getByRole("button", { name: /^1 Flags/ })).toBeVisible();
   await expect.element(dialog().getByRole("button", { name: /^1 Questions/ })).toBeVisible();
-  await expect.element(dialog().getByRole("button", { name: /^8 of 8 Unread/ })).toBeVisible();
+  await expect.element(dialog().getByRole("button", { name: /^0 of 8 Read/ })).toBeVisible();
+  // Two concerns are quick to decide one at a time.
+  await expect.element(dialog().getByRole("button", { name: "Keep all" })).not.toBeInTheDocument();
   await expect.element(dialog().getByText("2 agent concerns undecided")).toBeVisible();
 
   await dialog().getByRole("button", { name: "Dismiss: mul is left unguarded." }).click();
@@ -91,8 +93,25 @@ test("with nothing flagged the dialog says the branch looks good, and the shortc
       dialog().getByText("Nothing flagged. Submitting tells your agent the branch looks good."),
     )
     .toBeVisible();
+  // A count of nothing is left out.
+  await expect.element(dialog().getByText("Flags", { exact: true })).not.toBeInTheDocument();
   await userEvent.keyboard("{Meta>}{Shift>}{Enter}{/Shift}{/Meta}");
   await expect.poll(() => location.pathname.endsWith("/report")).toBe(true);
   expect(server.calls.some((c) => c.method === "POST" && c.path === "/api/submit")).toBe(true);
   history.replaceState(null, "", "/");
+});
+
+test("on a short window the buttons stay in view and the body scrolls", async () => {
+  await page.viewport(390, 420);
+  try {
+    await renderReview(reviewed());
+    await userEvent.keyboard("{Meta>}{Shift>}{Enter}{/Shift}{/Meta}");
+    const submit = dialog().getByRole("button", { name: /^Submit and hand off/ });
+    await expect.element(submit).toBeVisible();
+    await expect
+      .poll(() => submit.element().getBoundingClientRect().bottom)
+      .toBeLessThanOrEqual(window.innerHeight);
+  } finally {
+    await page.viewport(1280, 900);
+  }
 });

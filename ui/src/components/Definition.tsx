@@ -513,7 +513,7 @@ export function Peek({
       {candidate.preview.length === 0 ? (
         <p className="px-3 py-2 text-muted-foreground text-xs">{empty}</p>
       ) : null}
-      <pre className="max-h-72 overflow-auto py-1.5 font-mono text-[12.5px] leading-5 empty:hidden">
+      <pre className="max-h-72 overflow-auto py-1.5 font-mono text-ui empty:hidden">
         {candidate.preview.map((text, i) => (
           // Preview lines have no identity beyond their position.
           // biome-ignore lint/suspicious/noArrayIndexKey: see above

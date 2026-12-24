@@ -31,8 +31,8 @@ function useCascade(marks: readonly Marks[]): boolean {
 
 /**
  * One segment per commit: ink once read, ochre and taller where the reader is, a violet dot above
- * it while threads are open and a vermilion tick while the agent's concerns wait. Reading a commit
- * sweeps ink across its segment.
+ * it while threads are open and an amber tick while the agent's concerns wait, vermilion when one
+ * of them is a blocker. Reading a commit sweeps ink across its segment.
  */
 function Segment({
   marks,
@@ -70,7 +70,12 @@ function Segment({
       </span>
       <span aria-hidden className="absolute -top-1 left-1/2 flex -translate-x-1/2 items-end gap-1">
         {marks.open > 0 ? <span className="size-1 rounded-full bg-violet-ink" /> : null}
-        {marks.undecided > 0 ? <span className="h-1.5 w-[1.5px] bg-vermilion" /> : null}
+        {marks.undecided > 0 ? (
+          <span
+            data-concern-mark={marks.blockers > 0 ? "blocker" : "concern"}
+            className={cn("h-1.5 w-[1.5px]", marks.blockers > 0 ? "bg-vermilion" : "bg-amber-ink")}
+          />
+        ) : null}
       </span>
     </span>
   );
@@ -91,7 +96,10 @@ export function HeadSpine({ className }: { className?: string }) {
         const mine = marks[commit.index];
         if (mine === undefined) return null;
         return (
-          <Tip key={commit.index} tip={`${commit.index + 1} · ${titleOf(commit.message)}`}>
+          <Tip
+            key={commit.index}
+            tip={`${commit.index + 1} · ${titleOf(commit.message)}${mine.blockers > 0 ? " · blocker" : ""}`}
+          >
             <button
               type="button"
               tabIndex={-1}

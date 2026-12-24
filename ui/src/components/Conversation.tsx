@@ -93,7 +93,7 @@ export function Conversation({ children }: { children: ReactNode }) {
         className={cn(
           "-mx-1 max-h-[60vh] overflow-y-auto px-1 [overflow-anchor:none] [scrollbar-width:thin]",
           scrolls &&
-            "rounded-[3px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
+            "rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
         )}
       >
         <div ref={content}>{children}</div>

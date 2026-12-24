@@ -130,7 +130,7 @@ export function Diagram({
     svg === null ? (
       <div
         aria-hidden
-        className="rounded bg-muted motion-safe:animate-pulse"
+        className="rounded-sm bg-muted motion-safe:animate-pulse"
         style={{ height: placeholderHeight(source) }}
       />
     ) : (
@@ -151,7 +151,7 @@ export function Diagram({
           aria-label={`Enlarge ${title}`}
           disabled={svg === null}
           onClick={() => setOpen(true)}
-          className={`block w-full cursor-zoom-in rounded-lg border bg-card p-3 transition-colors hover:border-ring ${FOCUS}`}
+          className={`block w-full cursor-zoom-in rounded-lg border bg-card p-3 transition-[border-color] hover:border-ring ${FOCUS}`}
         >
           {drawn}
         </button>

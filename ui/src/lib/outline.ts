@@ -37,6 +37,8 @@ export type Marks = {
   readonly unread: number;
   /** Agent concerns not yet kept or dismissed. */
   readonly undecided: number;
+  /** Of those, the blockers. */
+  readonly blockers: number;
   /** The commit's executable added lines and how many the last test run ran. */
   readonly coverage?: Tally;
 };
@@ -54,6 +56,7 @@ export function describeEntry(commit: ProjectedCommit, marks: Marks): string {
   if (marks.unread > 0)
     parts.push(count(marks.unread, "unread agent reply", "unread agent replies"));
   if (marks.undecided > 0) parts.push(count(marks.undecided, "agent concern", "agent concerns"));
+  if (marks.blockers > 0) parts.push(count(marks.blockers, "blocker", "blockers"));
   if (marks.coverage !== undefined && marks.coverage.total > 0)
     parts.push(`${percentOf(marks.coverage)}% of new lines covered`);
   return parts.join(" · ");

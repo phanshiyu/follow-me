@@ -224,3 +224,22 @@ test("a frame that scrolls keeps its whole focus ring while it fades", async () 
     -Number.parseFloat(style.outlineWidth),
   );
 });
+
+test("a numbered list that resumes after a block carries on where it left off", async () => {
+  const text = [
+    "1. read",
+    "2. ask",
+    "",
+    "```",
+    "code",
+    "```",
+    "",
+    "3. skip",
+    "",
+    '<ol start="9"><li>raw</li></ol>',
+  ].join("\n");
+  const screen = await render(<Markdown text={text} />);
+  await expect.element(screen.getByText("skip")).toBeVisible();
+  const lists = [...screen.container.querySelectorAll("ol")];
+  expect(lists.map((list) => list.getAttribute("start"))).toEqual([null, "3"]);
+});

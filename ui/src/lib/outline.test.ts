@@ -15,7 +15,7 @@ import {
 } from "./outline.ts";
 import type { Notice } from "./unread.ts";
 
-const none: Marks = { viewed: false, open: 0, waiting: 0, unread: 0, undecided: 0 };
+const none: Marks = { viewed: false, open: 0, waiting: 0, unread: 0, undecided: 0, blockers: 0 };
 
 test("commits group by section in document order, and a plan without sections is one list", () => {
   const sectioned = [
@@ -38,8 +38,18 @@ test("an entry names its number, title and every mark, counted in words", () => 
   const commit = aCommit(3, { message: "Guard add\n\nbody" });
   expect(describeEntry(commit, none)).toBe("4 · Guard add");
   expect(describeEntry(commit, { ...none, undecided: 1 })).toBe("4 · Guard add · 1 agent concern");
+  expect(describeEntry(commit, { ...none, undecided: 2, blockers: 1 })).toBe(
+    "4 · Guard add · 2 agent concerns · 1 blocker",
+  );
   expect(
-    describeEntry(commit, { viewed: true, open: 2, waiting: 1, unread: 1, undecided: 2 }),
+    describeEntry(commit, {
+      viewed: true,
+      open: 2,
+      waiting: 1,
+      unread: 1,
+      undecided: 2,
+      blockers: 0,
+    }),
   ).toBe("4 · Guard add · viewed · 2 open threads · 1 unread agent reply · 2 agent concerns");
 });
 

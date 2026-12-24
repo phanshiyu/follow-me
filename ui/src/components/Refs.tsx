@@ -303,12 +303,12 @@ export function WalkthroughBar() {
           aria-label="Agent's walkthrough"
           className="ref-bar sticky bottom-4 z-30 mx-auto mt-6 flex max-w-[1000px] items-center gap-2.5 rounded-[6px] border border-border bg-popover px-3 py-2 font-sans text-[13px] shadow-sheet"
         >
-          <span className="caps shrink-0 font-semibold text-violet-ink">Agent's walkthrough</span>
-          <span className="ref-badge">{ref.n}</span>
+          <span className="meta shrink-0 font-semibold text-violet-ink">Agent's walkthrough</span>
           <span className="shrink-0 tabular-nums">
             {walk.step + 1} of {walk.placed.length}
           </span>
           <span className="shrink-0 font-mono text-xs" title={refPlace(ref)}>
+            <span className="ref-badge mr-1 align-top">{ref.n}</span>
             {refLabel(ref)} {where === null ? null : <span className="ref-where">{where}</span>}
           </span>
           <span className="min-w-0 flex-1 truncate text-muted-foreground" title={caption ?? ""}>
@@ -558,7 +558,7 @@ export function RefBody({
         <Button
           variant="text"
           size="xs"
-          className="caps mb-1.5 gap-1.5 font-sans font-semibold text-violet-ink hover:text-violet-ink"
+          className="meta mb-1.5 gap-1.5 font-sans font-semibold text-violet-ink hover:text-violet-ink"
           aria-keyshortcuts="Enter"
           onClick={() => startAt(0)}
         >

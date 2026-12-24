@@ -104,7 +104,7 @@ export function Card({
 }
 
 export function Text({ children }: { children: string }) {
-  return <p className="max-w-[72ch] whitespace-pre-wrap text-[14px] leading-[22px]">{children}</p>;
+  return <p className="max-w-[72ch] whitespace-pre-wrap text-sm">{children}</p>;
 }
 
 /** The agent's words, in the serif: its own voice beside the reviewer's sans. */
@@ -188,7 +188,7 @@ export function TurnHead({
 }) {
   const editedMs = edited === undefined ? null : timeOf(edited);
   return (
-    <div className="caps mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
+    <div className="meta mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
       <Signature author={author} />
       {verb === undefined ? null : (
         <>
@@ -294,7 +294,7 @@ export function WaitingLine({
     <p
       role="status"
       data-waiting={away ? "away" : "listening"}
-      className="mt-3 flex items-center gap-1.5 font-serif text-[14px] text-muted-foreground italic leading-5"
+      className="mt-3 flex items-center gap-1.5 font-serif text-entry text-muted-foreground italic leading-5"
     >
       {away ? (
         <>
@@ -645,7 +645,7 @@ export function ThreadCard({
             ) : (
               // Only the latest drawing takes the full width; an earlier one waits a click away.
               <details className="mt-2">
-                <summary className="caps cursor-pointer text-muted-foreground">
+                <summary className="meta cursor-pointer text-muted-foreground">
                   Earlier drawing
                 </summary>
                 <div className="mt-2">

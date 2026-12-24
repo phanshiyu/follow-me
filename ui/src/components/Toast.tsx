@@ -17,6 +17,7 @@ function reducedMotion(): boolean {
  */
 export function Toast({
   title,
+  place,
   preview,
   action,
   onAction,
@@ -25,6 +26,8 @@ export function Toast({
   tone = "agent",
 }: {
   title: string;
+  /** A path or place, set in mono as written. */
+  place?: string;
   preview?: string;
   /** The one thing to do with it: "View", "Retry", "Show all". */
   action: string;
@@ -71,24 +74,31 @@ export function Toast({
       <div className="min-w-0 flex-1">
         <div
           className={cn(
-            "caps flex items-center gap-1.5 font-semibold",
+            "meta flex items-center gap-1.5 font-semibold",
             tone === "error" ? "text-vermilion" : "text-violet-ink",
           )}
         >
           <Mark tone={tone} />
           {title}
         </div>
+        {place === undefined ? null : (
+          <div className="mt-0.5 truncate font-mono text-muted-foreground text-ui" title={place}>
+            {place}
+          </div>
+        )}
+        {/* The agent's words are serif; the page's own error is the page's sans. */}
         {preview === undefined ? null : (
-          <div className="mt-1 line-clamp-2 font-serif text-[15px] text-foreground leading-[22px]">
+          <div
+            className={cn(
+              "mt-1 text-foreground text-sm",
+              // An error has to say what did not happen, so it gets the third line it may need.
+              tone === "agent" ? "line-clamp-2 font-serif" : "line-clamp-3",
+            )}
+          >
             {preview}
           </div>
         )}
-        <Button
-          variant="ink"
-          size="xs"
-          className="mt-2 text-[13px]"
-          onClick={() => leave(onAction)}
-        >
+        <Button variant="ink" size="xs" className="mt-2" onClick={() => leave(onAction)}>
           {action}
         </Button>
       </div>

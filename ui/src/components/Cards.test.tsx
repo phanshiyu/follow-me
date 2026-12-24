@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { aState } from "../test/factories.ts";
+import { indexEntry } from "../test/pages.ts";
 import { renderReview } from "../test/render.tsx";
 
 const concern = {
@@ -58,4 +59,37 @@ test("a concern brackets its lines in the gutter, names them, and tints them whi
   // Unhover parks the pointer at the page's middle, which a long page can put on the card itself.
   await userEvent.hover(page.getByRole("banner"));
   await expect.poll(() => line.element().hasAttribute("data-concern-tint")).toBe(false);
+});
+
+test("an undecided blocker is marked in red and named, and deciding it takes the red away", async () => {
+  const state = withConcern();
+  const blocked = {
+    ...state,
+    commits: state.commits.map((c) =>
+      c.index === 1
+        ? JSON.parse(JSON.stringify({ ...c, concerns: [{ ...concern, severity: "blocker" }] }))
+        : c,
+    ),
+  };
+  const { server } = await renderReview(blocked);
+  server.on("POST", /^\/api\/concerns\//, (call) => {
+    const body = JSON.parse(JSON.stringify(call.body));
+    server.push({ type: "concern", concernId: JSON.parse('"k_00000001"'), ...body });
+    return {};
+  });
+  const line = page
+    .getByRole("listbox", { name: "Rows of src/lib.js" })
+    .nth(1)
+    .getByRole("option", { name: /^Added 4.* · blocker$/ });
+  await expect.element(line).toBeVisible();
+  expect(line.element().querySelector('[data-bracket="blocker"]')).not.toBeNull();
+  await expect.element(indexEntry("2 · Guard add · 1 agent concern · 1 blocker")).toBeVisible();
+  const red = () => document.querySelectorAll('[data-concern-mark="blocker"]').length;
+  expect(red()).toBeGreaterThan(0);
+
+  const card = page.getByRole("article", { name: "Agent concern" });
+  await card.getByRole("button", { name: "Keep it", exact: true }).click();
+  await expect.element(indexEntry("2 · Guard add")).toBeVisible();
+  expect(red()).toBe(0);
+  expect(document.querySelector('[data-bracket="blocker"]')).toBeNull();
 });

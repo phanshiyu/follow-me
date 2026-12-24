@@ -5,6 +5,8 @@ import { renderReview } from "../test/render.tsx";
 import { matches } from "./CommandPalette.tsx";
 
 const box = () => page.getByRole("combobox", { name: "Go to a commit, file, thread or action" });
+const thread = () =>
+  page.getByRole("group", { name: "Threads" }).getByRole("option", { selected: true });
 const heading = (n: number) =>
   document.getElementById(`commit-${n}-heading`) ?? document.getElementById(`commit-${n}-title`);
 
@@ -31,7 +33,7 @@ test("the palette reaches threads and actions, and the arrows move between resul
   await renderReview(aGuardedState({ comments: [aComment({ body: "Why check a first?" })] }));
   await userEvent.keyboard("{Control>}k{/Control}");
   await userEvent.keyboard("why check");
-  await expect.element(page.getByRole("option", { selected: true })).toMatchTextContent(/Thread/);
+  await expect.element(thread()).toBeVisible();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => document.activeElement?.getAttribute("data-thread-id")).toBe("c_aaaaaa");
 
@@ -75,5 +77,17 @@ test("the palette asks for a diagram of the commit at the top, and finds a reque
 
   await userEvent.keyboard("{Control>}k{/Control}");
   await userEvent.keyboard("diagram request");
-  await expect.element(page.getByRole("option", { selected: true })).toMatchTextContent(/Thread/);
+  await expect.element(thread()).toBeVisible();
+});
+
+test("the next unread commit leads the list, so Enter on an empty box does not submit", async () => {
+  await renderReview(aGuardedState());
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await expect
+    .element(page.getByRole("option", { selected: true }))
+    .toMatchTextContent(/^Next unviewed commit/);
+  const actions = page.getByRole("group", { name: "Actions" });
+  await expect.element(actions.getByRole("option").nth(1)).toMatchTextContent(/^Submit review/);
+  await expect.element(page.getByRole("group", { name: "Commits" })).toBeVisible();
+  await expect.element(page.getByRole("group", { name: "Threads" })).not.toBeInTheDocument();
 });
