@@ -23,9 +23,11 @@ import {
   currentBranch,
   defaultBaseRef,
   GitError,
+  isPlainDescendant,
   loadDiff,
   objectsDir,
   QUARANTINE_PREFIX,
+  recoverFinish,
   repoRoot,
   resolveCommit,
   trackedUnder,
@@ -308,6 +310,8 @@ export type StoredPlan = {
 export type StoredReview = { readonly version: PlanVersion; readonly review: Review };
 
 export type Session = {
+  /** The branch has commits past the tip, made while the page was showing the working tree. */
+  readonly ahead: boolean;
   /** Repository top level. */
   readonly root: string;
   /** <root>/.follow-me/<slug> */
@@ -357,7 +361,12 @@ export type Session = {
   lockState(): LockState;
   recordApplied(
     plan: { readonly version: PlanVersion; readonly hash: string },
-    result: { readonly branch: string; readonly head: Sha; readonly signed: boolean },
+    result: {
+      readonly branch: string;
+      readonly head: Sha;
+      readonly signed: boolean;
+      readonly before?: Sha;
+    },
   ): void;
 };
 
@@ -417,13 +426,23 @@ function parseAnchor(v: unknown): SessionAnchor | null {
 }
 
 function parseApplied(v: unknown): Applied | null {
-  if (!isFields<"schema" | "version" | "branch" | "head" | "hash" | "signed">(v)) return null;
-  const { schema, version, branch, head, hash = null, signed = null } = v;
+  if (!isFields<"schema" | "version" | "branch" | "head" | "hash" | "signed" | "before">(v))
+    return null;
+  const { schema, version, branch, head, hash = null, signed = null, before } = v;
   if (schema !== "follow-me/applied@1" || !isPlanVersion(version)) return null;
   if (typeof branch !== "string" || typeof head !== "string" || !isSha(head)) return null;
   if (hash !== null && typeof hash !== "string") return null;
   if (signed !== null && typeof signed !== "boolean") return null;
-  return { schema, version, branch, head, hash, signed };
+  if (before !== undefined && (typeof before !== "string" || !isSha(before))) return null;
+  return {
+    schema,
+    version,
+    branch,
+    head,
+    hash,
+    signed,
+    ...(before === undefined ? {} : { before }),
+  };
 }
 
 function checksPath(dir: string, version: PlanVersion): string {
@@ -473,7 +492,13 @@ export async function coverageAt(
   return coverage === null ? null : freshFiles(coverage, await staleFiles(repo, coverage, tip));
 }
 
-function makeSession(root: string, dir: string, anchor: SessionAnchor, diff: Diff): Session {
+function makeSession(
+  root: string,
+  dir: string,
+  anchor: SessionAnchor,
+  diff: Diff,
+  ahead = false,
+): Session {
   const plansDir = join(dir, "plans");
   const splitReviews = join(dir, "reviews");
   // Older builds wrote reviewer reviews to reviews/walk/; they stay readable, nothing new goes there.
@@ -552,6 +577,7 @@ function makeSession(root: string, dir: string, anchor: SessionAnchor, diff: Dif
   };
 
   return {
+    ahead,
     root,
     dir,
     anchor,
@@ -611,6 +637,7 @@ function makeSession(root: string, dir: string, anchor: SessionAnchor, diff: Dif
         head: result.head,
         hash: plan.hash,
         signed: result.signed,
+        ...(result.before === undefined ? {} : { before: result.before }),
       } satisfies Applied),
   };
 }
@@ -753,7 +780,28 @@ export async function extractSession(
   return makeSession(where.root, where.dir, anchor, await sessionDiff(where.root, where.dir, diff));
 }
 
-/** Opens the session for a branch, creating it on first use. Throws if the branch moved since. */
+/**
+ * Whether the open review has a working draft: a page has shown the tree over the latest plan,
+ * made for this anchor, and that review has not ended. Commits on top then change nothing on the
+ * page, and the reader is the one who commits it.
+ */
+function drafting(dir: string, anchor: SessionAnchor): boolean {
+  const latest = versions(join(dir, "plans")).at(-1);
+  if (latest === undefined || readablePlan(latest.path)?.tip !== anchor.tip) return false;
+  const ended = versions(join(dir, "reviews")).some((r) => r.version === latest.version);
+  return !ended && existsSync(draftViewPath(dir, latest.version));
+}
+
+/** Whether the newest plan is for this commit, as when a finish was cut off before the anchor. */
+function plannedFor(dir: string, tip: Sha): boolean {
+  const latest = versions(join(dir, "plans")).at(-1);
+  return latest !== undefined && readablePlan(latest.path)?.tip === tip;
+}
+
+/**
+ * Opens the session for a branch, creating it on first use. Throws if the branch moved since,
+ * other than by commits on top of a working draft.
+ */
 /** The branch a session directory is for, or null when nothing was extracted there. */
 export function branchOfSession(dir: string): string | null {
   return readAnchorIn(dir)?.branch ?? null;
@@ -777,16 +825,25 @@ export async function openSession(
   opts: { readonly branch?: string; readonly base?: string } = {},
 ): Promise<Session> {
   const where = await locate(repo, opts.branch);
+  // Whichever branch this is: a finish that died holds up the whole repository's index.
+  await recoverFinish(where.root);
   const anchor = readAnchor(where);
   if (anchor === null) return extractSession(where.root, { ...opts, branch: where.branch });
   const tip = await resolveCommit(where.root, where.branch);
-  if (tip !== anchor.tip) {
+  const ahead = tip !== anchor.tip;
+  if (ahead && plannedFor(where.dir, tip)) {
+    return extractSession(where.root, { branch: where.branch, base: anchor.baseRef });
+  }
+  const kept =
+    ahead && drafting(where.dir, anchor) && (await isPlainDescendant(where.root, anchor.tip, tip));
+  if (ahead && !kept) {
     throw new BranchMovedError(
       `${where.branch} moved from ${anchor.tip.slice(0, 12)} to ${tip.slice(0, 12)} since extract; run "follow-me extract" again`,
     );
   }
   const diff = await loadDiff(where.root, anchor.base, anchor.tip);
-  return makeSession(where.root, where.dir, anchor, await sessionDiff(where.root, where.dir, diff));
+  const read = await sessionDiff(where.root, where.dir, diff);
+  return makeSession(where.root, where.dir, anchor, read, ahead);
 }
 
 /**

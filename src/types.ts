@@ -671,6 +671,8 @@ export type Applied = {
   readonly hash: string | null;
   /** Whether the commits were signed; null in records written before it was stored. */
   readonly signed: boolean | null;
+  /** What the branch held when this was recorded, which it may still hold if the write was cut off. */
+  readonly before?: Sha;
 };
 
 /** Comment status is derived: the response in a later plan, else open. */

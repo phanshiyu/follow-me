@@ -16,7 +16,7 @@ import {
 import type { ValidPlan } from "./plan.ts";
 import { ownStart, type Session, stillRunning } from "./session.ts";
 import { checkSyntax, type SyntaxReport } from "./syntax.ts";
-import type { CheckResult, Checks, PlanVersion, ReviewMode } from "./types.ts";
+import type { CheckResult, Checks, PlanVersion, ReviewMode, Sha } from "./types.ts";
 
 export type SplitTarget = {
   readonly name: string;
@@ -74,6 +74,14 @@ export async function writeSplit(
   }
 }
 
+/** What follow-me left the split at, or null when it never wrote a branch of that name. */
+async function expected(session: Session, name: string): Promise<Sha | null> {
+  const last = session.applied();
+  if (last?.branch !== name) return null;
+  const at = await branchHead(session.root, name);
+  return at !== null && at === last.before ? last.before : last.head;
+}
+
 /** The write itself. False when the branch's tree differs from the tip's, as the proof line says. */
 async function writeLatest(
   session: Session,
@@ -98,9 +106,15 @@ async function writeLatest(
     : await writeBranch(session.root, session.diff, plan, {
         name,
         source: session.anchor.branch,
-        expectedOld: last?.branch === name ? last.head : null,
+        expectedOld: await expected(session, name),
         force: target.force,
         sign: signed.on,
+        // Recorded first, so a write cut off here is still known for follow-me's own.
+        moving: (head, before) =>
+          session.recordApplied(
+            { version, hash: plan.hash },
+            { branch: name, head, signed: signed.on, ...(before === null ? {} : { before }) },
+          ),
       });
   session.recordApplied({ version, hash: plan.hash }, { ...result, signed: signed.on });
   const count = plan.commits.length;

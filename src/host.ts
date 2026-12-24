@@ -695,6 +695,15 @@ export async function fetchReport(
   return res.text();
 }
 
+/** Whether the page shows work of the tree that no commit of the review holds. */
+export async function draftShown(port: number, summary: HostedSummary): Promise<boolean> {
+  const state = await call(port, "GET", `${summary.url}api/state`);
+  const draft = isFields(state) ? state["draft"] : undefined;
+  if (!isFields(draft)) return false;
+  const { files, names } = draft;
+  return [files, names].some((some) => Array.isArray(some) && some.length > 0);
+}
+
 export async function listSessions(port: number): Promise<readonly HostedSummary[]> {
   const raw = await call(port, "GET", "/api/sessions");
   if (!Array.isArray(raw)) throw new RegistrationError("the server listed malformed sessions");
