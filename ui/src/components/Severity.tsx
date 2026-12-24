@@ -4,7 +4,7 @@ import type { Severity } from "../lib/wire.ts";
 
 export const SEVERITIES: readonly Severity[] = ["blocker", "major", "minor"];
 
-/** Vermilion for a blocker, amber for major, ink for minor: words, never pills. */
+/** Vermilion for a blocker, amber for major, muted ink for minor: words, never pills. */
 const TONE: Record<Severity, string> = {
   blocker: "text-vermilion",
   major: "text-amber-ink",
@@ -31,12 +31,12 @@ export function SeverityChip({
   return (
     <span
       className={cn(
-        "caps inline-flex items-center gap-0.5 font-semibold",
+        "meta inline-flex items-center gap-0.5 font-semibold",
         TONE[severity],
         className,
       )}
     >
-      {severity}
+      <span className="capitalize">{severity}</span>
       {children}
     </span>
   );
@@ -64,14 +64,14 @@ export function SeverityPicker({
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onChange(value === level ? null : level)}
           className={cn(
-            "caps h-6 rounded-sm px-2 font-medium ring-1 ring-border transition-colors",
+            "meta h-6 rounded-sm px-2 font-medium ring-1 ring-border transition-colors",
             "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus,var(--ring))]",
             value === level
               ? PRESSED[level]
               : "text-muted-foreground hover:bg-muted hover:text-foreground",
           )}
         >
-          {level}
+          <span className="capitalize">{level}</span>
         </button>
       ))}
     </fieldset>

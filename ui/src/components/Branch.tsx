@@ -109,7 +109,7 @@ export function BranchSummary() {
             into {state.anchor.baseRef}
           </span>
         </h1>
-        <p className="mt-5 font-serif text-body text-foreground/85 oldstyle-nums">
+        <p className="mt-5 font-serif text-body text-foreground/85">
           {plural(state.commits.length, "commit")} · {plural(files, "file")} ·{" "}
           <span className="font-sans text-[15px] text-add tabular-nums">+{lines.added}</span>{" "}
           <span className="font-sans text-[15px] text-del tabular-nums">−{lines.removed}</span>
@@ -123,7 +123,7 @@ export function BranchSummary() {
               </span>
             </>
           )}
-          <span className="smallcaps ml-2 text-muted-foreground">plan v{state.version}</span>
+          <span className="meta ml-2 font-sans text-muted-foreground">plan v{state.version}</span>
         </p>
         <div className="mt-9 max-w-[560px]">
           <TitleSpine />
@@ -133,7 +133,7 @@ export function BranchSummary() {
             <span className="flex items-center gap-2 font-serif text-lede text-foreground italic">
               Read through
               <CheckIcon aria-hidden className="size-4 text-add" />
-              <span className="smallcaps text-[15px] text-muted-foreground not-italic">
+              <span className="meta font-sans text-muted-foreground not-italic">
                 {viewedOf(marks)}
               </span>
             </span>
@@ -148,9 +148,7 @@ export function BranchSummary() {
                 {next === 0 ? "Begin reading" : `Continue: commit ${next + 1}`}
                 <ArrowDownIcon aria-hidden />
               </Button>
-              <span className="smallcaps font-serif text-[15px] text-muted-foreground oldstyle-nums">
-                {viewedOf(marks)}
-              </span>
+              <span className="meta text-muted-foreground tabular-nums">{viewedOf(marks)}</span>
             </>
           )}
           {said === null ? null : (

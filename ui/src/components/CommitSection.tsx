@@ -68,7 +68,7 @@ export function TitleText({
       <span
         aria-hidden
         className={cn(
-          "caps mr-2 inline-block align-[1px] font-mono text-muted-foreground",
+          "meta mr-2 inline-block align-[1px] font-sans text-muted-foreground",
           !roomy && "max-sm:hidden",
         )}
       >
@@ -84,7 +84,7 @@ export function TitleText({
 function AgentNote({ children, small = false }: { children: string; small?: boolean }) {
   return (
     <aside aria-label="Agent's note" className={cn("max-w-[66ch]", small && "max-w-[72ch]")}>
-      <p className="caps mb-1 flex items-center gap-1.5 text-muted-foreground">
+      <p className="meta mb-1 flex items-center gap-1.5 text-muted-foreground">
         <Signature author="agent" />
         <Dot />
         <span>{small ? "on this hunk" : "on this commit"}</span>
@@ -375,9 +375,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
           {n}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="caps flex h-5 items-center gap-2 font-mono text-muted-foreground">
-            {kicker}
-          </p>
+          <p className="meta flex h-5 items-center gap-2 text-muted-foreground">{kicker}</p>
           {/* Focus lands here when the page moves to this commit, so Tab carries on from it. */}
           <h2
             ref={heading}
@@ -402,7 +400,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
           aria-expanded={!collapsed}
           aria-controls={collapsed ? undefined : `${label}-body`}
           onClick={collapsed ? showAll : hideAll}
-          className="group mt-3 flex items-center gap-2 rounded-sm py-1 text-left font-serif text-entry text-muted-foreground italic outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+          className="meta group mt-3 flex items-center gap-2 rounded-sm py-1 text-left text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
         >
           <CheckIcon aria-hidden className="size-3.5 text-add" />
           <span>
@@ -507,7 +505,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
                           ) : (
                             <div
                               key={ref.unit}
-                              className="caps border-border border-t py-2.5 text-muted-foreground"
+                              className="meta border-border border-t py-2.5 text-muted-foreground"
                             >
                               {describeUnit(unit)}
                             </div>

@@ -264,7 +264,7 @@ function Reconnecting() {
     <Tip tip="Your drafts are kept. The page carries on once follow-me answers.">
       <span
         role="status"
-        className="caps flex shrink-0 items-center gap-1.5 px-1 font-semibold text-amber-ink"
+        className="meta flex shrink-0 items-center gap-1.5 px-1 font-semibold text-amber-ink"
       >
         <LoaderCircleIcon aria-hidden className="size-3.5 motion-safe:animate-spin" />
         <span className="max-sm:sr-only">Reconnecting…</span>
@@ -291,7 +291,7 @@ function AgentPill() {
     >
       <span
         role="status"
-        className="caps flex shrink-0 items-center gap-1.5 px-1 text-muted-foreground"
+        className="meta flex shrink-0 items-center gap-1.5 px-1 text-muted-foreground"
       >
         <span
           aria-hidden
@@ -422,7 +422,7 @@ function Readout({ text }: { text: string | null }) {
   return (
     <div
       aria-hidden
-      className="smallcaps pointer-events-none fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-[4px] border border-border bg-popover px-3.5 py-1.5 font-serif text-[15px] text-foreground shadow-sheet oldstyle-nums motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1.5"
+      className="meta pointer-events-none fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-[4px] border border-border bg-popover px-3.5 py-2 text-foreground shadow-sheet tabular-nums motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1.5"
     >
       {text}
     </div>
@@ -563,7 +563,7 @@ function Page() {
                       >
                         follow-me
                       </a>
-                      <span className="smallcaps flex min-w-0 items-baseline gap-1 font-serif text-[15px] text-muted-foreground max-lg:hidden">
+                      <span className="meta flex min-w-0 items-baseline gap-1 text-muted-foreground max-lg:hidden">
                         <span className="min-w-0 truncate" title={state.anchor.branch}>
                           {state.anchor.branch}
                         </span>

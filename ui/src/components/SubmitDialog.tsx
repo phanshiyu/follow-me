@@ -48,10 +48,10 @@ function Figure({
 }) {
   const body = (
     <>
-      <span className="font-serif text-chapter text-foreground leading-8 oldstyle-nums">
+      <span className="font-serif text-chapter text-foreground leading-8 tabular-nums">
         {value}
       </span>
-      <span className="caps text-muted-foreground">{label}</span>
+      <span className="meta text-muted-foreground">{label}</span>
     </>
   );
   const box =

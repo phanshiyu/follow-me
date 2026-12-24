@@ -72,7 +72,7 @@ export function Finish({ onSubmit }: { onSubmit: () => void }) {
       <h2 className="mt-1 font-medium font-serif text-chapter text-foreground">
         {done ? `All ${marks.length} read` : "That's the whole branch"}
       </h2>
-      <p className="mt-2 font-serif text-[15px] text-muted-foreground italic oldstyle-nums">
+      <p className="mt-2 font-serif text-[15px] text-muted-foreground italic">
         {done ? leftOf(marks) : standingOf(marks)}
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">

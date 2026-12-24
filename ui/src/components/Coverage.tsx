@@ -163,7 +163,7 @@ export function CoverageRing() {
           <button
             type="button"
             onClick={() => step(1)}
-            className="caps hidden rounded-sm text-muted-foreground tabular-nums underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] xl:inline"
+            className="meta hidden rounded-sm text-muted-foreground tabular-nums underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] xl:inline"
           >
             {missed} not run
           </button>

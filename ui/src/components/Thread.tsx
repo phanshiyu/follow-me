@@ -188,7 +188,7 @@ export function TurnHead({
 }) {
   const editedMs = edited === undefined ? null : timeOf(edited);
   return (
-    <div className="caps mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
+    <div className="meta mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
       <Signature author={author} />
       {verb === undefined ? null : (
         <>
@@ -645,7 +645,7 @@ export function ThreadCard({
             ) : (
               // Only the latest drawing takes the full width; an earlier one waits a click away.
               <details className="mt-2">
-                <summary className="caps cursor-pointer text-muted-foreground">
+                <summary className="meta cursor-pointer text-muted-foreground">
                   Earlier drawing
                 </summary>
                 <div className="mt-2">

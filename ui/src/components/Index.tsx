@@ -185,7 +185,7 @@ function IndexPanel() {
         {groups.map((group) => (
           <div key={`${group.section}-${group.commits[0]?.index}`}>
             {group.section === null ? null : (
-              <h3 className="flex items-center gap-2.5 pt-4 pr-4 pb-1 pl-5 font-normal font-serif text-entry text-muted-foreground italic after:h-px after:flex-1 after:bg-border">
+              <h3 className="smallcaps flex items-center gap-2.5 pt-4 pr-4 pb-1 pl-5 font-normal font-serif text-entry text-muted-foreground after:h-px after:flex-1 after:bg-border">
                 {sectionLabel(group.section)}
               </h3>
             )}
@@ -277,9 +277,7 @@ function IndexPanel() {
           />
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="smallcaps font-serif text-[14px] leading-5 oldstyle-nums">
-            {progressOf(marks)}
-          </span>
+          <span className="meta tabular-nums">{progressOf(marks)}</span>
           <Legend />
         </div>
       </div>

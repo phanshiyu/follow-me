@@ -229,10 +229,9 @@ function PickBar({ onBox, onDraw }: { onBox: (kind: BoxKind) => void; onDraw: ()
         <WorkflowIcon aria-hidden />
         Draw
       </Button>
-      <span aria-hidden className="caps ml-1 hidden pr-1 text-muted-foreground sm:inline">
-        or press <kbd className="font-mono normal-case">a</kbd> ·{" "}
-        <kbd className="font-mono normal-case">f</kbd> ·{" "}
-        <kbd className="font-mono normal-case">d</kbd>
+      <span aria-hidden className="meta ml-1 hidden pr-1 text-muted-foreground sm:inline">
+        or press <kbd className="font-mono">a</kbd> · <kbd className="font-mono">f</kbd> ·{" "}
+        <kbd className="font-mono">d</kbd>
       </span>
     </div>
   );
@@ -526,7 +525,7 @@ export function Hunk({
       {/* A caption over a hairline, set like a figure's: "LINES 36–46 · IN refill". */}
       <div
         data-margin-anchor
-        className="caps flex min-h-9 items-center gap-1.5 border-border border-t pt-px text-muted-foreground"
+        className="meta flex min-h-9 items-center gap-1.5 border-border border-t pt-px text-muted-foreground"
         title={`${hunkHeader(at)} · ${hunk.id}`}
       >
         <span className="font-medium text-foreground/80">
@@ -535,10 +534,7 @@ export function Hunk({
         {scope === null || whole !== null ? null : (
           <span>
             {" "}
-            · in{" "}
-            <code className="font-mono text-[12px] text-foreground normal-case tracking-normal">
-              {scope}
-            </code>
+            · in <code className="font-mono text-foreground">{scope}</code>
           </span>
         )}
       </div>
@@ -566,7 +562,7 @@ export function Hunk({
                   type="button"
                   data-gap={row.edge ?? "middle"}
                   aria-label={opens < count ? `Show ${opens} of ${label}` : `Show ${label}`}
-                  className="fold-rule group/fold caps flex h-7 w-full items-center justify-center gap-2 font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+                  className="fold-rule group/fold meta flex h-7 w-full items-center justify-center gap-2 font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
                   onClick={() => openRows(opening(row))}
                 >
                   <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
@@ -585,13 +581,13 @@ export function Hunk({
                   type="button"
                   tabIndex={-1}
                   title={`Go to commit ${row.commit + 1}`}
-                  className="fold-rule caps flex h-7 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground"
+                  className="fold-rule meta flex h-7 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground"
                   onClick={() => scrollToCommit(row.commit)}
                 >
                   <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
                     <ArrowDownIcon aria-hidden className="size-3" />
                     {folded(row.lines.length)}{" "}
-                    <span className="font-serif text-[15px] text-ochre-ink normal-case italic tracking-normal oldstyle-nums">
+                    <span className="font-serif text-[15px] text-ochre-ink italic oldstyle-nums">
                       {row.commit + 1}
                     </span>
                   </span>
@@ -764,7 +760,7 @@ export function Hunk({
           {unshown > 0 ? (
             <button
               type="button"
-              className="fold-rule caps flex h-8 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+              className="fold-rule meta flex h-8 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
               onClick={() => setLimit(cap + MORE_ROWS)}
             >
               <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">

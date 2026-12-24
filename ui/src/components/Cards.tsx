@@ -83,7 +83,7 @@ export function ConcernCard({
   return (
     <Card label="Agent concern" open={!kept} threadId={concern.id} className={className}>
       <span ref={hover} hidden />
-      <div className="caps mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
+      <div className="meta mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
         <Signature author="agent" />
         <Dot />
         <DropdownMenu>
@@ -122,7 +122,7 @@ export function ConcernCard({
       </div>
       <div className="mt-2.5 flex items-center gap-4">
         {kept ? (
-          <span className="caps flex items-center gap-1 font-semibold text-add">
+          <span className="meta flex items-center gap-1 font-semibold text-add">
             <CheckIcon aria-hidden className="size-3.5" />
             Kept · in your review
           </span>

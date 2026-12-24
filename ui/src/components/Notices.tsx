@@ -229,7 +229,7 @@ export function UnreadMenu() {
         <Button
           variant="ghost"
           size="sm"
-          className="caps h-7 gap-1 px-1.5 font-semibold text-violet-ink"
+          className="meta h-7 gap-1 px-1.5 font-semibold text-violet-ink"
           aria-label={`${unread.length} new from the agent`}
         >
           <BellIcon />

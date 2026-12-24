@@ -913,18 +913,19 @@
   }
 }
 
-/* Small capitals for the serif's labels: "The story", "Contents", a byline. */
+/*
+ * Two label styles and no more. Headings are the serif's small capitals: "The story", "Contents",
+ * a table's column heads. Everything that says who, when or how much is `meta`: the sans, 13px,
+ * in sentence case.
+ */
 @utility smallcaps {
   font-variant-caps: all-small-caps;
   letter-spacing: 0.06em;
 }
 
-/* A small label in capitals, for sans and mono: "FEAT · LIMIT", "LINES 36–46". */
-@utility caps {
-  font-size: 0.6875rem;
+@utility meta {
+  font-size: 0.8125rem;
   line-height: 1rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
 /* Syntax tones, the few groups highlight.ts maps Prism's tokens to. */
@@ -1174,12 +1175,12 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 .prose-fm th {
-  font-family: var(--font-sans);
-  font-size: 0.6875rem;
+  font-family: var(--font-serif);
+  font-size: 0.9375rem;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
   line-height: 1rem;
-  text-transform: uppercase;
   white-space: nowrap;
   color: var(--muted-foreground);
   border-bottom: 1px solid var(--rule);
