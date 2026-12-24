@@ -1,6 +1,6 @@
 {
   "name": "@shiyuphan/follow-me",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Your agent wrote it; you get the last word. Read a branch in order, question it and have it changed before it goes into your repo.",
   "license": "MIT",
   "type": "module",
