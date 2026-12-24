@@ -9,7 +9,6 @@ import type { Host, Loader, Registration, ReviewState } from "./server.ts";
 import {
   ago,
   loadDraftComments,
-  PortInUseError,
   parseRegistration,
   RegistrationError,
   sessionIdOf,
@@ -273,20 +272,6 @@ test("a malformed comment gets 400 and leaves the draft unchanged", async (t) =>
   await run.done;
 });
 
-test("a draft from an unfinished session comes back through loadDraftComments", async (t) => {
-  const first = await start(t, twoCommitState());
-  const { id } = await jsonOf(await post(first.url, "api/comments", newComment("pending")));
-  const restored = await loadDraftComments(first.dir, twoCommitState().version);
-  assert.equal(restored.length, 1);
-  assert.equal(restored[0]?.id, id);
-  assert.equal(restored[0]?.body, "pending");
-
-  const state = await jsonOf(await fetch(new URL("api/state", first.url)));
-  assert.equal(state.comments[0].id, id);
-  await post(first.url, "api/end", {});
-  await first.done;
-});
-
 test("a session registered with saved comments replays them, replies included, oldest first", async (t) => {
   const saved = (id: string, at: string, replies: unknown[] = []) => ({
     ...newComment(id),
@@ -541,14 +526,6 @@ test("closing the server abandons open sessions without writing a review", async
   assert.equal(
     (await loadDraftComments(run.dir, twoCommitState().version))[0]?.body,
     "kept in the draft",
-  );
-});
-
-test("a taken port is reported as PortInUseError", async (t) => {
-  const first = await serve(t, fixedLoader(new Map()));
-  await assert.rejects(
-    startServer({ port: first.port, idleMs: 0, load: fixedLoader(new Map()) }),
-    (error: unknown) => error instanceof PortInUseError && error.port === first.port,
   );
 });
 

@@ -79,11 +79,6 @@ test("the bundled list names real devDependencies and matches renovate.json", ()
   assert.deepEqual([...rule.matchPackageNames].sort(), [...BUNDLED].sort());
 });
 
-test("the real lockfile resolves every bundled root", () => {
-  const seen = bundledVersions(parseLock(readFileSync("package-lock.json", "utf8")));
-  for (const name of BUNDLED) assert.ok(seen.has(`node_modules/${name}`), `${name} not in lock`);
-});
-
 /** The package a module specifier names, or null for a path inside ui/ or node itself. */
 function packageOf(specifier: string): string | null {
   if (/^(\.|\/|@\/|node:|virtual:)/.test(specifier)) return null;

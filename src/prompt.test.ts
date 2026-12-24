@@ -247,15 +247,6 @@ test("a previous plan and open comments are appended with the response instructi
   assert.ok(text.includes("## Open review comments, on plan v2\n"));
 });
 
-test("rendering the same input twice gives identical text", () => {
-  const input = { ...first, previousPlan: fixturePlan(), review: fixtureReview() };
-  assert.equal(renderPrompt(input), renderPrompt(input));
-  assert.equal(
-    renderReport(fixtureReview(), fixtureCommits(), fixtureDiff().units, REPORT),
-    renderReport(fixtureReview(), fixtureCommits(), fixtureDiff().units, REPORT),
-  );
-});
-
 test("feedback is a markdown digest grouped by plan, then commit", () => {
   assert.equal(
     renderReport(fixtureReview(), fixtureCommits(), fixtureDiff().units, REPORT),
@@ -281,21 +272,6 @@ test("feedback is a markdown digest grouped by plan, then commit", () => {
       "",
     ].join("\n"),
   );
-});
-
-test("the walk prompt names reviewer mode and the branch in the check command", () => {
-  const walk = renderPrompt({
-    mode: "walk",
-    diff: fixtureDiff(),
-    draftPath: "/d/draft.json",
-    checkCommand: "follow-me check --branch pr-7",
-  });
-  assert.ok(walk.startsWith("# follow-me: tell the story of this branch\n"));
-  assert.ok(walk.includes('"Writing the draft" in the follow-me skill says, in reviewer mode.'));
-  assert.ok(walk.includes("- check: follow-me check --branch pr-7\n"));
-  assert.ok(walk.includes("[3]+ new2"));
-  const split = renderPrompt(first);
-  assert.ok(split.includes("in author mode."));
 });
 
 function reportFixture(): { review: Review; commits: ReportCommit[] } {

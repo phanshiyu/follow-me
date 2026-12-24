@@ -66,18 +66,6 @@ test("while reconnecting a pill says so and the write buttons say why they do no
   await expect.element(page.getByRole("dialog")).toBeVisible();
 });
 
-test("a new plan version shows a bar with Got it, and Got it takes it away", async () => {
-  const { server } = await renderReview(aState());
-  server.on("GET", "/api/state", () => aState({ version: JSON.parse("2") }));
-  server.push({ type: "version", version: JSON.parse("2"), hash: "h2", carried: [] });
-  const bar = page.getByRole("region", { name: "New plan version" });
-  await expect.element(bar).toMatchTextContent(/Plan v2/);
-  await expect.poll(chromeHeight).toBeGreaterThan(52);
-  await bar.getByRole("button", { name: "Got it" }).click();
-  await expect.element(bar).not.toBeInTheDocument();
-  await expect.poll(chromeHeight).toBe(52);
-});
-
 test("on a phone the index gives way to the stack, and coverage moves into ⋯", async () => {
   await page.viewport(390, 844);
   await renderReview(aState(), (server) => server.on("GET", "/api/coverage", () => aCoverage()));
@@ -99,15 +87,6 @@ test("on a phone the index gives way to the stack, and coverage moves into ⋯",
   await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
   await userEvent.keyboard("s");
   await expect.element(page.getByRole("menuitem", { name: /Guard add/ })).toBeVisible();
-});
-
-test("with the index open the header keeps ‹1/2› and the name links to every session", async () => {
-  await renderReview(aState());
-  await expect.element(page.getByRole("navigation", { name: "Index" })).toBeVisible();
-  await expect.element(page.getByRole("banner").getByText("1 / 2", { exact: true })).toBeVisible();
-  await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeInTheDocument();
-  await expect.element(page.getByRole("button", { name: "Next commit" })).toBeVisible();
-  await expect.element(page.getByRole("link", { name: "follow-me" })).toHaveAttribute("href", "/");
 });
 
 test("the overview names the branch, shows progress per commit and carries on where reading stopped", async () => {

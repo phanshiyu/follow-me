@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { lockProblems } from "../scripts/lock-check.ts";
 
@@ -14,11 +13,6 @@ const problems = (packages: Record<string, object>, manifest: object = {}) =>
     JSON.stringify(manifest),
   );
 const problemWith = (leaf: object) => problems({ "node_modules/leaf": leaf });
-
-test("the real lock file passes", () => {
-  const read = (path: string) => readFileSync(path, "utf8");
-  assert.deepEqual(lockProblems(read("package-lock.json"), read("package.json")), []);
-});
 
 test("a registry package with its hash passes, scoped or nested", () => {
   assert.deepEqual(

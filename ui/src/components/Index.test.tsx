@@ -54,6 +54,8 @@ test("the open index lists commits under their sections, marks them, and follows
   // Beside the open index, which names the commit, the header keeps only ‹1/8›.
   await expect.element(page.getByRole("banner").getByText("1 / 8", { exact: true })).toBeVisible();
   await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Next commit" })).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "follow-me" })).toHaveAttribute("href", "/");
 
   const first = indexEntry(/^1 · Add the number guard import$/);
   await expect.element(first).toHaveAttribute("aria-current", "location");

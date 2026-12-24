@@ -42,6 +42,9 @@ test("the commit, its files, the index and the header sum up the added lines", a
   await expect.element(ring("66%")).toBeVisible();
   await expect.element(indexEntry(/^2 · Guard add · 50% of new lines covered$/)).toBeVisible();
   await expect.element(indexEntry(/^1 · .* · 100% of new lines covered$/)).toBeVisible();
+  // A run taken on this tip is stale nowhere.
+  await expect.element(page.getByText(/stale|changed since/)).not.toBeInTheDocument();
+  expect(document.querySelector("[data-stale]")).toBeNull();
 });
 
 test("without a test run the page shows no marks and no figures", async () => {
@@ -341,13 +344,6 @@ test("a file changed since the run shows hatched marks and says so, and the head
   await expect
     .element(details("src/lib.js", 5).getByText(/^This file changed since b164dd3/))
     .toBeVisible();
-});
-
-test("a fresh run marks nothing stale", async () => {
-  await withCoverage();
-  await expect.element(ring("66%")).toBeVisible();
-  await expect.element(page.getByText(/stale|changed since/)).not.toBeInTheDocument();
-  expect(document.querySelector("[data-stale]")).toBeNull();
 });
 
 test("a coverage event brings the new run in, and a new version its stale files", async () => {
