@@ -126,6 +126,10 @@ A submodule mounted at `.follow-me/`, or inside it, gets past the index check: a
 --recurse-submodules` and a checkout of another branch, git leaves the folder on disk, tracked by
 nothing. The same walk that looks for links therefore refuses any entry named `.git`.
 
+`git cat-file --batch` takes one name per line, so `catBatch` refuses a name holding a newline, or
+ending in a CR, which git would strip. `-Z` would carry any name, but it needs git 2.41 and nothing
+else here needs one that new.
+
 ## Many sessions
 
 State is split so concurrent sessions share nothing they write.

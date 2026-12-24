@@ -124,9 +124,21 @@ export async function defaultBaseRef(repo: string): Promise<string> {
   throw new Error("neither main nor master exists; pass --base <ref>");
 }
 
+/**
+ * cat-file --batch reads one name per line and drops a CR before the newline, so a name holding
+ * either would be answered with another object. NUL-delimited output needs git 2.41, newer than
+ * follow-me otherwise needs, so such a name is refused.
+ */
+const BREAKS_THE_LINE = /\n|\r$/;
+
 /** The blob named by each object spec, in order, as latin1; throws when one is not a blob. */
 async function catBatch(repo: string, specs: readonly string[]): Promise<string[]> {
   if (specs.length === 0) return [];
+  const broken = specs.find((spec) => BREAKS_THE_LINE.test(spec));
+  if (broken !== undefined) {
+    const name = JSON.stringify(Buffer.from(broken, "latin1").toString("utf8"));
+    throw new GitError(["cat-file", "--batch"], `cannot read ${name}: the name has a line break`);
+  }
   const input = Buffer.from(`${specs.join("\n")}\n`, "latin1");
   const out = await git(repo, ["cat-file", "--batch"], { input });
   const blobs: string[] = [];
