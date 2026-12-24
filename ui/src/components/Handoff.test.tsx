@@ -21,7 +21,8 @@ test("flags go by default, a question can be included, and a failed toggle sprin
   const { server } = await renderHandoff(aState({ comments: [flag, question] }), items);
   await expect.element(page.getByText("1 included · 1 excluded")).toBeVisible();
   const asked = page.getByRole("article", { name: "Question src/lib.js:4 (new)" });
-  await expect.element(asked.getByText("still open")).toBeVisible();
+  // Answered, so it does not ask for anything.
+  await expect.element(asked.getByText("still open")).not.toBeInTheDocument();
   await expect.element(asked.getByText("Agent")).toBeVisible();
   await expect.element(asked.getByText("  assertNumber(a);")).toBeVisible();
 

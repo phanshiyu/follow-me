@@ -39,6 +39,26 @@ export function splitAnswer(body: string): { said: string; answer: string | null
   };
 }
 
+/** The fenced mermaid block a drawn answer sets between a question and its words. */
+const PICTURE = /\n\n(`{3,})mermaid\n[\s\S]*?\n\1$/;
+
+/** What was asked, apart from the picture the agent answered it with, or null without one. */
+export function splitPicture(said: string): { asked: string; picture: string | null } {
+  const at = PICTURE.exec(said)?.index;
+  if (at === undefined) return { asked: said, picture: null };
+  return { asked: said.slice(0, at), picture: said.slice(at + 2) };
+}
+
+/** ":4–5", or ":12 (old)": an item's lines, under a heading that already names its file. */
+export function linesOf(item: ReportItem): string | null {
+  const location = locationOf(item);
+  if (location === null || item.path === null || location === item.path) return null;
+  return location
+    .slice(item.path.length)
+    .replace(/ \(new\)$/, "")
+    .replace("-", "–");
+}
+
 /**
  * The comment or concern an item came from: its id when the server sends one (the comment itself
  * may be one carried from an earlier version), else the one whose words the item carries. Null

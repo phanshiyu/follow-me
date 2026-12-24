@@ -1,6 +1,14 @@
 import { expect, test } from "vitest";
 import { aComment, aReportItem, aState } from "../test/factories.ts";
-import { isIncluded, locationOf, markdownOf, quoteOf, sourceOf, splitAnswer } from "./report.ts";
+import {
+  isIncluded,
+  locationOf,
+  markdownOf,
+  quoteOf,
+  sourceOf,
+  splitAnswer,
+  splitPicture,
+} from "./report.ts";
 
 test("a location names the original branch's lines and the side they are on", () => {
   expect(locationOf(aReportItem())).toBe("src/lib.js:4-5 (new)");
@@ -68,4 +76,13 @@ test("a quote of this version's rows keeps their diff marks; an earlier one is t
   const earlier = aComment({ id: JSON.parse('"c_old000"') });
   expect(quoteOf(earlier, state)).toEqual([{ at: 0, op: " ", text: "  assertNumber(a);" }]);
   expect(quoteOf(null, state)).toEqual([]);
+});
+
+test("a drawn answer's picture is read apart from the question, a plain one left whole", () => {
+  const drawn = "Draw it.\n\n```mermaid\nsequenceDiagram\n  A->>B: go\n```";
+  expect(splitPicture(drawn)).toEqual({
+    asked: "Draw it.",
+    picture: "```mermaid\nsequenceDiagram\n  A->>B: go\n```",
+  });
+  expect(splitPicture("Why here?")).toEqual({ asked: "Why here?", picture: null });
 });
