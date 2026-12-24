@@ -14,6 +14,14 @@ import { SUBMIT_KEYS } from "./SubmitDialog.tsx";
 
 type Kind = "Commit" | "File" | "Thread" | "Action";
 
+/** The heading over each kind's rows, in the order the list sets them. */
+const HEADINGS: readonly (readonly [Kind, string])[] = [
+  ["Action", "Actions"],
+  ["Commit", "Commits"],
+  ["File", "Files"],
+  ["Thread", "Threads"],
+];
+
 /** One thing the palette can go to or do. */
 type Entry = {
   readonly key: string;
@@ -21,11 +29,39 @@ type Entry = {
   readonly label: string;
   /** Muted words after the label: where it is. */
   readonly hint: string;
+  /** The label is the agent's words, set in its serif as they are on the page. */
+  readonly agent?: boolean;
   readonly run: () => void;
 };
 
 /** How many entries the list shows at once; typing narrows the rest in. */
 const SHOWN = 60;
+
+/**
+ * An entry's words in the voice they have on the page. A path gives up its folder before its
+ * file's name, so a narrow list still says which file it is.
+ */
+function Label({ entry }: { entry: Entry }) {
+  if (entry.kind === "File") {
+    const cut = entry.label.lastIndexOf("/") + 1;
+    return (
+      <span className="flex min-w-0 font-mono text-ui" title={entry.label}>
+        <span className="truncate text-muted-foreground">{entry.label.slice(0, cut)}</span>
+        <span className="max-w-full shrink-0 truncate">{entry.label.slice(cut)}</span>
+      </span>
+    );
+  }
+  return (
+    <span
+      className={cn(
+        "min-w-0 truncate",
+        (entry.kind === "Commit" || entry.agent === true) && "font-serif text-entry",
+      )}
+    >
+      {entry.label}
+    </span>
+  );
+}
 
 /** Every word typed appears somewhere in the label, hint or kind, in any order. */
 export function matches(entry: Pick<Entry, "kind" | "label" | "hint">, query: string): boolean {
@@ -76,6 +112,7 @@ function useEntries(actions: { submit: () => void; keys: () => void }): readonly
         kind: "Thread",
         // A drawing request may have no words of its own.
         label: c.body.split("\n")[0] || (c.draw === true ? "Diagram request" : ""),
+        agent: c.author === "agent",
         hint: commit === null ? "on the branch" : `in commit ${commit + 1}`,
         run: () => goToThread(c.id, commit),
       };
@@ -88,11 +125,12 @@ function useEntries(actions: { submit: () => void; keys: () => void }): readonly
       hint,
       run,
     });
+    // The next unread commit leads, so Enter on an empty box reads on rather than submits.
     const doing = [
-      act("submit", "Submit review", actions.submit, SUBMIT_KEYS),
       ...(next === null
         ? []
         : [act("next", `Next unviewed commit (${next + 1})`, () => scrollToCommit(next), "n")]),
+      act("submit", "Submit review", actions.submit, SUBMIT_KEYS),
       // On a phone the index is hidden whatever its setting, so there is nothing to toggle.
       ...(phone
         ? []
@@ -232,40 +270,53 @@ export function CommandPalette({
           id={list}
           role="listbox"
           aria-label="Results"
-          className="max-h-[min(60vh,420px)] overflow-y-auto p-1.5"
+          className="scroll-fade-y max-h-[min(60vh,420px)] scroll-py-8 overflow-y-auto p-1.5"
         >
           {found.length === 0 ? (
             <p className="px-3 py-6 text-center font-serif text-[15px] text-muted-foreground italic">
               Nothing matches.
             </p>
           ) : (
-            found.map((entry, i) => (
-              <div
-                key={entry.key}
-                id={optionId(i)}
-                role="option"
-                tabIndex={-1}
-                aria-selected={i === at}
-                onPointerMove={() => setActive(i)}
-                // On press, and without taking focus from the box, as a combobox's options do.
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  choose(entry);
-                }}
-                className={cn(
-                  "flex cursor-default items-baseline gap-3 rounded-[3px] px-2.5 py-1.5 text-sm",
-                  i === at && "bg-accent shadow-[inset_2px_0_0_var(--ochre)]",
-                )}
-              >
-                <span className="caps w-14 shrink-0 text-muted-foreground">{entry.kind}</span>
-                <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-                {entry.hint === "" ? null : (
-                  <span className="shrink-0 font-mono text-caption text-muted-foreground">
-                    {entry.hint}
-                  </span>
-                )}
-              </div>
-            ))
+            HEADINGS.map(([kind, heading]) => {
+              const rows = found.flatMap((entry, i) => (entry.kind === kind ? [{ entry, i }] : []));
+              if (rows.length === 0) return null;
+              return (
+                <fieldset key={kind} aria-label={heading} className="min-w-0">
+                  <div
+                    aria-hidden
+                    className="smallcaps px-2.5 pt-2 pb-1 font-serif text-entry text-muted-foreground"
+                  >
+                    {heading}
+                  </div>
+                  {rows.map(({ entry, i }) => (
+                    <div
+                      key={entry.key}
+                      id={optionId(i)}
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={i === at}
+                      onPointerMove={() => setActive(i)}
+                      // On press, and without taking focus from the box, as a combobox's options do.
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        choose(entry);
+                      }}
+                      className={cn(
+                        "flex cursor-default items-baseline gap-3 rounded-sm px-2.5 py-1.5 text-sm",
+                        i === at && "bg-accent shadow-[inset_2px_0_0_var(--ochre)]",
+                      )}
+                    >
+                      <Label entry={entry} />
+                      {entry.hint === "" ? null : (
+                        <span className="ml-auto shrink-0 text-muted-foreground text-ui">
+                          {entry.hint}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </fieldset>
+              );
+            })
           )}
         </div>
       </DialogContent>
