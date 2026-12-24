@@ -2,7 +2,6 @@ import {
   ArrowDownIcon,
   ChevronsUpDownIcon,
   MessageSquarePlusIcon,
-  PlusIcon,
   WorkflowIcon,
 } from "lucide-react";
 import {
@@ -29,6 +28,7 @@ import { describeMark, missingTestDraft } from "../lib/coverage.ts";
 import { drawingLabel, fullWidth } from "../lib/drawings.ts";
 import { sameList } from "../lib/external.ts";
 import { intraline, markChanged, pairChanges, type Range, type Span } from "../lib/highlight.ts";
+import { useNear } from "../lib/near.ts";
 import {
   describeRows,
   FIRST_ROWS,
@@ -291,14 +291,18 @@ export const Hunk = memo(function Hunk({
   const boxBody = usePageSelect((data) => (pick === null ? null : (data.box?.body ?? null)));
   const { setPick, setBox } = usePageActions();
   const card = useRef<HTMLDivElement>(null);
-  const spans = useSpans(hunk);
+  const near = useNear(card);
+  const spans = useSpans(hunk, near);
   const coverage = useCoverage();
   const covered = coverage?.marks.get(hunk.id);
   const own = ownersOf(hunk, owners);
   const rows = rowsOf(hunk.body, own, commit.index);
   const changed = useMemo(
-    () => intralineMarks(hunk.body, rowsOf(hunk.body, ownersOf(hunk, owners), commit.index)),
-    [hunk, owners, commit.index],
+    () =>
+      near
+        ? intralineMarks(hunk.body, rowsOf(hunk.body, ownersOf(hunk, owners), commit.index))
+        : null,
+    [near, hunk, owners, commit.index],
   );
   const keys = useMemo(() => rowKeys(hunk.body, hunk.oldStart), [hunk]);
   const commitKey = useCommitKey(commit.index);
@@ -700,14 +704,7 @@ export const Hunk = memo(function Hunk({
                     )}
                   >
                     {/* To the cell's right, clear of the coverage bar that holds the first 8px. */}
-                    <span className="flex w-6 items-center justify-end max-sm:hidden">
-                      <span
-                        aria-hidden
-                        className="hidden size-4 items-center justify-center rounded-sm bg-foreground text-background group-hover:flex group-focus-visible:flex"
-                      >
-                        <PlusIcon className="size-3" />
-                      </span>
-                    </span>
+                    <span data-plus className="flex w-6 items-center justify-end max-sm:hidden" />
                     {whole === "added" ? null : (
                       <span className="w-10 pr-2 text-right max-sm:hidden">
                         {n?.old ?? (earlier === null ? "" : "·")}
@@ -751,7 +748,7 @@ export const Hunk = memo(function Hunk({
                     // Wrapped code hangs under its own indent plus four, so it never reads as a new line.
                     style={{ paddingLeft: `${indent}ch`, textIndent: `-${indent}ch` }}
                   >
-                    <Code line={line} spans={spans?.[row.line]} changed={changed.get(row.line)} />
+                    <Code line={line} spans={spans?.[row.line]} changed={changed?.get(row.line)} />
                   </span>
                 </div>
                 {barHere || boxHere || under?.has(row.line) || threads.has(row.line) ? (

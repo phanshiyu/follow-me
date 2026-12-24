@@ -120,6 +120,21 @@ const chrome = () => document.querySelector("[data-chrome]")?.getBoundingClientR
 const top = (commit: number) =>
   document.getElementById(`commit-${commit}`)?.getBoundingClientRect().top ?? -1;
 
+test("colour is on the hunks near the screen only, and every row's words are on the page", async () => {
+  await renderReview(aBranch(50, 30));
+  await expect.poll(() => tokens(0)).toBeGreaterThan(0);
+  expect(tokens(39)).toBe(0);
+  await indexEntry(/^40 · Step 40/).click();
+  await expect.poll(() => tokens(39)).toBeGreaterThan(0);
+  await expect.poll(() => tokens(0)).toBe(0);
+  // The browser's find still reaches a row no one has been near.
+  window.getSelection()?.removeAllRanges();
+  expect(document.body.textContent).toContain("value_20_29");
+  expect(
+    Reflect.apply(Reflect.get(window, "find"), window, ["value_20_29", false, false, true]),
+  ).toBe(true);
+});
+
 test("a commit far below the screen is not drawn until the reader nears it", async () => {
   await renderReview(aBranch(50, 30));
   const drawn = () =>
@@ -171,6 +186,18 @@ test("u lands on a thread in a commit that was never drawn", async () => {
   };
   await settle();
   await expect.poll(off).toBeLessThanOrEqual(2);
+});
+
+test("colour stays on a hunk while the reader has text in it selected", async () => {
+  await renderReview(aBranch(50, 30));
+  await expect.poll(() => tokens(0)).toBeGreaterThan(0);
+  const code = rows(0).element().querySelector("[data-code] span");
+  if (code === null) throw new Error("a span");
+  window.getSelection()?.selectAllChildren(code);
+  await indexEntry(/^40 · Step 40/).click();
+  await expect.poll(() => tokens(39)).toBeGreaterThan(0);
+  expect(window.getSelection()?.toString()).not.toBe("");
+  expect(tokens(0)).toBeGreaterThan(0);
 });
 
 test("a new version patches the rows in place, and words typed on a row are found on it again", async () => {
