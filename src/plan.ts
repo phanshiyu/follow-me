@@ -1,8 +1,18 @@
 import { createHash } from "node:crypto";
-import { formatUnitRef, isSha, isUnitId, parseUnitRef, projectFile } from "./diff.ts";
+import {
+  formatUnitRef,
+  isPlanPath,
+  isRowId,
+  isSha,
+  isUnitId,
+  parseUnitRef,
+  projectFile,
+  withStoredFiles,
+} from "./diff.ts";
 import type {
   CommentId,
   CommentResponse,
+  CommitId,
   CommitSection,
   Concern,
   ConcernId,
@@ -25,8 +35,11 @@ import type {
   RepoPath,
   ResponseStatus,
   Review,
+  RowId,
   Severity,
   Sha,
+  StoredFile,
+  StoredHunk,
   TextFile,
   TreeChange,
   UnitId,
@@ -34,6 +47,13 @@ import type {
 } from "./types.ts";
 
 export const PLAN_SCHEMA = "follow-me/plan@1";
+/** A plan follow-me derived, which may keep ids and lines of its own. */
+export const DERIVED_SCHEMA = "follow-me/plan@2";
+
+/** A stored plan's own lines are bounded, so loading one stays cheap whatever the file says. */
+export const MAX_STORED_FILES = 300;
+export const MAX_STORED_LINES = 200_000;
+export const MAX_STORED_LINE = 1_000_000;
 
 /** Titles past this many characters draw a warning; the prompt asks for 50 or fewer. */
 export const LONG_TITLE = 72;
@@ -68,6 +88,10 @@ export function isOfferId(s: unknown): s is OfferId {
 /** At most this many offers in one commit and in the whole plan; a sure picture is a diagram. */
 export const OFFERS_PER_COMMIT = 1;
 export const OFFERS_PER_PLAN = 3;
+
+export function isCommitId(s: unknown): s is CommitId {
+  return typeof s === "string" && /^g_[0-9a-f]{8}$/.test(s);
+}
 
 export function isPlanVersion(n: unknown): n is PlanVersion {
   return typeof n === "number" && Number.isInteger(n) && n >= 1;
@@ -159,19 +183,21 @@ type ExtrasError = {
 };
 
 /** A concern is { severity, kind, text, lines? }; lines are change indices, on a unit ref only. */
-function parseConcern(v: unknown, onUnit: boolean): Concern | string {
-  if (!isFields<"severity" | "kind" | "text" | "lines">(v)) return "expected an object";
+function parseConcern(v: unknown, onUnit: boolean, derived = false): Concern | string {
+  if (!isFields<"id" | "severity" | "kind" | "text" | "lines">(v)) return "expected an object";
+  if (derived && v.id !== undefined && !isConcernId(v.id)) return "id: expected a concern id";
   if (!isSeverity(v.severity)) return `severity: expected one of ${SEVERITIES.join(", ")}`;
   if (!isConcernKind(v.kind)) return `kind: expected one of ${CONCERN_KINDS.join(", ")}`;
   if (typeof v.text !== "string" || v.text.trim() === "") return "text: expected a sentence";
   const { severity, kind, text } = v;
-  if (v.lines === undefined || v.lines === null) return { severity, kind, text };
+  const id = derived && isConcernId(v.id) ? { id: v.id } : {};
+  if (v.lines === undefined || v.lines === null) return { ...id, severity, kind, text };
   if (!onUnit) return "lines: only a concern on a unit ref has lines";
   const lines = v.lines;
   if (!isArray(lines) || lines.length === 0) return "lines: expected a list of change indices";
   const indices = lines.flatMap((n) => (Number.isInteger(n) && Number(n) >= 0 ? [Number(n)] : []));
   if (indices.length !== lines.length) return "lines: expected a list of change indices";
-  return { severity, kind, text, lines: [...new Set(indices)].sort((a, b) => a - b) };
+  return { ...id, severity, kind, text, lines: [...new Set(indices)].sort((a, b) => a - b) };
 }
 
 /** A concern as validation placed it, stored beside a review: with its id and its unit. */
@@ -187,12 +213,12 @@ export function parsePlacedConcern(v: unknown): PlacedConcern | string {
 }
 
 /** Absent, null and [] all mean no concerns, so a planner may always write the field. */
-function parseConcerns(v: unknown, onUnit: boolean): readonly Concern[] | string {
+function parseConcerns(v: unknown, onUnit: boolean, derived: boolean): readonly Concern[] | string {
   if (v === undefined || v === null) return [];
   if (!isArray(v)) return "expected an array";
   const out: Concern[] = [];
   for (const [i, raw] of v.entries()) {
-    const concern = parseConcern(raw, onUnit);
+    const concern = parseConcern(raw, onUnit, derived);
     if (typeof concern === "string") return `[${i}]: ${concern}`;
     out.push(concern);
   }
@@ -200,13 +226,15 @@ function parseConcerns(v: unknown, onUnit: boolean): readonly Concern[] | string
 }
 
 /** An offer is { kind, label }; the label names the thing to draw. */
-function parseOffer(v: unknown): Offer | string {
-  if (!isFields<"kind" | "label">(v)) return "expected an object";
+function parseOffer(v: unknown, derived = false): Offer | string {
+  if (!isFields<"id" | "kind" | "label">(v)) return "expected an object";
+  if (derived && v.id !== undefined && !isOfferId(v.id)) return "id: expected an offer id";
   if (!isOfferKind(v.kind)) return `kind: expected one of ${OFFER_KINDS.join(", ")}`;
   if (typeof v.label !== "string" || v.label.trim() === "") {
     return 'label: expected what to draw, like "Draw UploadButton as a state machine"';
   }
-  return { kind: v.kind, label: v.label };
+  const id = derived && isOfferId(v.id) ? { id: v.id } : {};
+  return { ...id, kind: v.kind, label: v.label };
 }
 
 /** A stored offer as validation placed it: with its id and its unit. */
@@ -222,12 +250,12 @@ export function parsePlacedOffer(v: unknown): PlacedOffer | string {
 }
 
 /** Absent, null and [] all mean no offers. */
-function parseOffers(v: unknown): readonly Offer[] | string {
+function parseOffers(v: unknown, derived: boolean): readonly Offer[] | string {
   if (v === undefined || v === null) return [];
   if (!isArray(v)) return "expected an array";
   const out: Offer[] = [];
   for (const [i, raw] of v.entries()) {
-    const offer = parseOffer(raw);
+    const offer = parseOffer(raw, derived);
     if (typeof offer === "string") return `[${i}]: ${offer}`;
     out.push(offer);
   }
@@ -243,6 +271,7 @@ function parseExtras(
     readonly offers?: unknown;
   },
   onUnit: boolean,
+  derived: boolean,
 ): Extras | ExtrasError {
   const narration = parseText(v.narration);
   if (narration === INVALID) return { field: "narration", error: "expected a string" };
@@ -250,9 +279,9 @@ function parseExtras(
   if (diagram === INVALID) return { field: "diagram", error: "expected a string" };
   const problem = diagram === null ? null : diagramProblem(diagram);
   if (problem !== null) return { field: "diagram", error: problem };
-  const concerns = parseConcerns(v.concerns, onUnit);
+  const concerns = parseConcerns(v.concerns, onUnit, derived);
   if (typeof concerns === "string") return { field: "concerns", error: concerns };
-  const offers = parseOffers(v.offers);
+  const offers = parseOffers(v.offers, derived);
   if (typeof offers === "string") return { field: "offers", error: offers };
   return {
     ...withExtras(narration, diagram, concerns),
@@ -279,6 +308,7 @@ function withExtras(
 
 function serializeConcern(c: Concern): unknown {
   return {
+    ...(c.id === undefined ? {} : { id: c.id }),
     severity: c.severity,
     kind: c.kind,
     text: c.text,
@@ -292,14 +322,20 @@ function serializeExtras(x: Extras): Record<string, unknown> {
     ...(x.concerns === undefined ? {} : { concerns: x.concerns.map(serializeConcern) }),
     ...(x.offers === undefined
       ? {}
-      : { offers: x.offers.map((o) => ({ kind: o.kind, label: o.label })) }),
+      : {
+          offers: x.offers.map((o) => ({
+            ...(o.id === undefined ? {} : { id: o.id }),
+            kind: o.kind,
+            label: o.label,
+          })),
+        }),
   };
 }
 
 /**
  * A unit entry is "h_x:0-3" or { "unit": "h_x:0-3", "narration", "diagram", "concerns", "offers" }.
  */
-function parseUnitEntry(u: unknown): UnitRef | { readonly error: string } {
+function parseUnitEntry(u: unknown, derived: boolean): UnitRef | { readonly error: string } {
   if (typeof u === "string") return parseUnitRef(u);
   if (
     !isFields<"unit" | "narration" | "diagram" | "concerns" | "offers">(u) ||
@@ -312,7 +348,7 @@ function parseUnitEntry(u: unknown): UnitRef | { readonly error: string } {
   }
   const ref = parseUnitRef(u.unit);
   if ("error" in ref) return ref;
-  const extras = parseExtras(u, true);
+  const extras = parseExtras(u, true, derived);
   if ("error" in extras) return { error: `${extras.field}: ${extras.error}` };
   return { ...ref, ...extras };
 }
@@ -330,16 +366,79 @@ function parseAnswerAt(v: unknown): NonNullable<CommentResponse["at"]> | null | 
   return { commit, unit };
 }
 
+/** One stored hunk, or why it is not one. left bounds the lines the whole plan may still hold. */
+function parseStoredHunk(v: unknown, left: number): StoredHunk | string {
+  if (!isFields<"oldStart" | "lines" | "ids">(v)) return "expected an object";
+  const { oldStart, lines, ids } = v;
+  if (typeof oldStart !== "number" || !Number.isInteger(oldStart) || oldStart < 0) {
+    return "oldStart: expected a line index";
+  }
+  if (!isArray(lines) || lines.length === 0 || lines.length > left) {
+    return `lines: expected 1 to ${left} lines`;
+  }
+  const body: string[] = [];
+  let added = 0;
+  for (const line of lines) {
+    // One line each: a newline ends it or is not in it.
+    if (
+      typeof line !== "string" ||
+      line.length > MAX_STORED_LINE ||
+      !/^[ +-][^\n]*\n?$/.test(line)
+    ) {
+      return "lines: expected each as its op and one line of text";
+    }
+    if (line.startsWith("+")) added++;
+    body.push(line);
+  }
+  if (!isArray(ids) || ids.length !== added) return "ids: expected one id for each + line";
+  const named: RowId[] = [];
+  for (const id of ids) {
+    if (!isRowId(id)) return "ids: expected row ids";
+    named.push(id);
+  }
+  return { oldStart, lines: body, ids: named };
+}
+
+/** The files a derived plan carries lines for, or what is wrong. */
+function parseStoredFiles(v: unknown): readonly StoredFile[] | string {
+  if (!isArray(v) || v.length > MAX_STORED_FILES) {
+    return `expected at most ${MAX_STORED_FILES} files`;
+  }
+  const files: StoredFile[] = [];
+  let left = MAX_STORED_LINES;
+  for (const [i, f] of v.entries()) {
+    if (!isFields<"path" | "hunks">(f) || typeof f.path !== "string" || !isPlanPath(f.path)) {
+      return `[${i}].path: expected a path inside the repository`;
+    }
+    if (!isArray(f.hunks)) return `[${i}].hunks: expected a list`;
+    const hunks: StoredHunk[] = [];
+    const ids = new Set<RowId>();
+    for (const [j, h] of f.hunks.entries()) {
+      const hunk = parseStoredHunk(h, left);
+      if (typeof hunk === "string") return `[${i}].hunks[${j}].${hunk}`;
+      left -= hunk.lines.length;
+      for (const id of hunk.ids) {
+        if (ids.has(id)) return `[${i}].hunks[${j}].ids: ${id} names two lines`;
+        ids.add(id);
+      }
+      hunks.push(hunk);
+    }
+    files.push({ path: f.path, hunks });
+  }
+  return files;
+}
+
 /** Boundary parse of draft.json or plans/vN.json. Reports every malformed field. */
 export function parsePlanFile(draft: unknown): PlanFile | PlanIssue[] {
   const issues: PlanIssue[] = [];
   const bad = (at: string, reason: string): void => {
     issues.push({ kind: "malformed", at, reason });
   };
-  if (!isFields<"schema" | "base" | "tip" | "commits" | "responses">(draft)) {
+  if (!isFields<"schema" | "base" | "tip" | "commits" | "responses" | "files">(draft)) {
     return [{ kind: "malformed", at: "$", reason: "expected an object" }];
   }
-  if (draft.schema !== PLAN_SCHEMA) bad("$.schema", `expected "${PLAN_SCHEMA}"`);
+  const derived = draft.schema === DERIVED_SCHEMA;
+  if (draft.schema !== PLAN_SCHEMA && !derived) bad("$.schema", `expected "${PLAN_SCHEMA}"`);
   const sha = (key: "base" | "tip"): Sha | null => {
     const v = draft[key];
     if (typeof v === "string" && isSha(v)) return v;
@@ -355,7 +454,7 @@ export function parsePlanFile(draft: unknown): PlanFile | PlanIssue[] {
     for (const [i, c] of draft.commits.entries()) {
       const at = `$.commits[${i}]`;
       type Fields =
-        "message" | "section" | "narration" | "diagram" | "concerns" | "offers" | "units";
+        "id" | "message" | "section" | "narration" | "diagram" | "concerns" | "offers" | "units";
       if (!isFields<Fields>(c)) {
         bad(at, "expected an object");
         continue;
@@ -365,20 +464,24 @@ export function parsePlanFile(draft: unknown): PlanFile | PlanIssue[] {
       if (section !== null && !isCommitSection(section)) {
         bad(`${at}.section`, `expected one of ${SECTIONS.join(", ")}`);
       }
-      const extras = parseExtras(c, false);
+      const extras = parseExtras(c, false, derived);
       if ("error" in extras) bad(`${at}.${extras.field}`, extras.error);
+      if (derived && c.id !== undefined && !isCommitId(c.id)) {
+        bad(`${at}.id`, "expected a commit id");
+      }
       const units: UnitRef[] = [];
       if (!isArray(c.units)) bad(`${at}.units`, "expected an array of unit refs");
       else {
         for (const [j, u] of c.units.entries()) {
-          const ref = parseUnitEntry(u);
+          const ref = parseUnitEntry(u, derived);
           if ("error" in ref) bad(`${at}.units[${j}]`, ref.error);
           else units.push(ref);
         }
       }
       if (typeof c.message === "string" && !("error" in extras)) {
         const placed = isCommitSection(section) ? { section } : {};
-        commits.push({ message: c.message, ...placed, ...extras, units });
+        const id = derived && isCommitId(c.id) ? { id: c.id } : {};
+        commits.push({ ...id, message: c.message, ...placed, ...extras, units });
       }
     }
   }
@@ -410,17 +513,43 @@ export function parsePlanFile(draft: unknown): PlanFile | PlanIssue[] {
     }
   }
 
+  const stored = derived && draft.files !== undefined ? parseStoredFiles(draft.files) : null;
+  if (typeof stored === "string") bad("$.files", stored);
+
   if (issues.length > 0 || base === null || tip === null) return issues;
-  return { schema: PLAN_SCHEMA, base, tip, commits, responses };
+  return {
+    schema: derived ? DERIVED_SCHEMA : PLAN_SCHEMA,
+    base,
+    tip,
+    commits,
+    responses,
+    ...(stored === null || typeof stored === "string" ? {} : { files: stored }),
+  };
 }
 
 /** The wire object with a fixed key order, so its JSON is canonical. */
+/** Whether a plan holds anything a plan@1 cannot: lines or ids of its own. */
+function needsDerived(file: PlanFile): boolean {
+  const kept = (x: {
+    readonly concerns?: readonly Concern[];
+    readonly offers?: readonly Offer[];
+  }): boolean =>
+    (x.concerns ?? []).some((c) => c.id !== undefined) ||
+    (x.offers ?? []).some((o) => o.id !== undefined);
+  return (
+    file.schema === DERIVED_SCHEMA ||
+    file.files !== undefined ||
+    file.commits.some((c) => c.id !== undefined || kept(c) || c.units.some(kept))
+  );
+}
+
 export function serializePlanFile(file: PlanFile): unknown {
   return {
-    schema: file.schema,
+    schema: needsDerived(file) ? DERIVED_SCHEMA : PLAN_SCHEMA,
     base: file.base,
     tip: file.tip,
     commits: file.commits.map((c) => ({
+      ...(c.id === undefined ? {} : { id: c.id }),
       message: c.message,
       ...(c.section === undefined ? {} : { section: c.section }),
       ...serializeExtras(c),
@@ -439,6 +568,14 @@ export function serializePlanFile(file: PlanFile): unknown {
       note: r.note,
       ...(r.at === undefined ? {} : { at: r.at }),
     })),
+    ...(file.files === undefined || file.files.length === 0
+      ? {}
+      : {
+          files: file.files.map((f) => ({
+            path: f.path,
+            hunks: f.hunks.map((h) => ({ oldStart: h.oldStart, lines: h.lines, ids: h.ids })),
+          })),
+        }),
   };
 }
 
@@ -647,7 +784,7 @@ function placeConcerns(
     const held = new Map<UnitId, number>();
     const placed: PlacedConcern[] = [];
     const add = (c: Concern, unit: UnitId | null): void => {
-      const id = deriveConcernId(unit, c);
+      const id = c.id ?? deriveConcernId(unit, c);
       if (ids.has(id)) {
         issues.push({ kind: "bad-concern", commit: k, reason: `${id} repeats another concern` });
         return;
@@ -710,7 +847,7 @@ function placeOffers(file: PlanFile, issues: PlanIssue[]): PlacedOffer[][] {
   return file.commits.map((commit, k) => {
     const placed: PlacedOffer[] = [];
     const add = (o: Offer, unit: UnitId | null): void => {
-      const id = deriveOfferId(unit, o);
+      const id = o.id ?? deriveOfferId(unit, o);
       if (ids.has(id)) {
         issues.push({ kind: "bad-offer", commit: k, reason: `${id} repeats another offer` });
         return;
@@ -861,10 +998,14 @@ function sectionOrder(file: PlanFile): PlanIssue[] {
  * Judges a draft against the diff. `frozen` re-checks a plan that already passed when it was
  * frozen: section order is a rule for drafts, so a plan frozen before it was one still fits.
  * `draft` judges a view of a working draft, where edits have emptied commits and merged hunks that
- * each carried a concern: both are allowed.
+ * each carried a concern: both are allowed. A derived plan is never held to the concern limit,
+ * which restrains a planner.
+ *
+ * A plan's stored lines stand in the diff in place of git's. A plan with none, judged against a
+ * diff that already holds some, takes them with it, so what is frozen can be loaded again.
  */
 export function validatePlan(
-  diff: Diff,
+  given: Diff,
   draft: unknown,
   opts: {
     readonly lastReview?: Review | null;
@@ -874,7 +1015,14 @@ export function validatePlan(
 ): Verdict {
   const parsed = parsePlanFile(draft);
   if (Array.isArray(parsed)) return { ok: false, issues: parsed };
-  const file = parsed;
+  const diff = parsed.files === undefined ? given : withStoredFiles(given, parsed.files);
+  if (typeof diff === "string") {
+    return { ok: false, issues: [{ kind: "malformed", at: "$.files", reason: diff }] };
+  }
+  const file: PlanFile =
+    parsed.files !== undefined || diff.stored === undefined
+      ? parsed
+      : { ...parsed, schema: DERIVED_SCHEMA, files: diff.stored };
   const issues: PlanIssue[] = [];
 
   if (file.tip !== diff.tip)
@@ -899,7 +1047,7 @@ export function validatePlan(
   const claims = claim(diff, file, assignment);
   issues.push(...assignment);
   // Tree checks on an incomplete assignment would only repeat the assignment issues.
-  const limited = opts.draft !== true;
+  const limited = opts.draft !== true && parsed.schema !== DERIVED_SCHEMA;
   const commits = assignment.length === 0 ? project(diff, file, claims, issues, limited) : [];
 
   const review = opts.lastReview ?? null;

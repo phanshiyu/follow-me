@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isRepoPath, splitLines } from "../src/diff.ts";
+import { isRepoPath, isRowId, splitLines } from "../src/diff.ts";
 import {
   EVERY_COMMIT,
-  isRowId,
   linesAt,
   MAX_FILE_BYTES,
   MAX_FILE_LINES,

@@ -3,6 +3,7 @@
  * commit holds, in order. A save is a line diff from the planned tip to the file on disk, folded
  * into the rows, so each commit's content stays readable off them. Pure.
  */
+import { isRowId } from "./diff.ts";
 import { lineDiff } from "./linediff.ts";
 import type { FileRows, HunkId, Line, RepoPath, Row, RowId, TextFile } from "./types.ts";
 
@@ -17,10 +18,6 @@ export const EVERY_COMMIT = Number.MAX_SAFE_INTEGER;
 const NEAR = 3;
 /** How many later lines a removed one is compared with to find its edited form. */
 const PAIR_WINDOW = 32;
-
-export function isRowId(s: unknown): s is RowId {
-  return typeof s === "string" && /^[oad](0|[1-9]\d{0,8})$/.test(s);
-}
 
 function rowId(kind: "o" | "a" | "d", n: number): RowId {
   const id = `${kind}${n}`;
