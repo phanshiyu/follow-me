@@ -34,6 +34,18 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: git config --global user.email ci@example.com && git config --global user.name ci
+      # The release binary, checked against its published sum: the npm package downloads it unchecked.
+      - name: architecture contracts
+        env:
+          DRIFTWALL_VERSION: v0.8.1
+          DRIFTWALL_SHA256: 8cc1fc42e51a13befd6292b363a98929b800a53012c2591a518cd13f0bd6ffd3
+        run: |
+          set -euo pipefail
+          name=driftwall-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name.tar.xz" "https://github.com/phanshiyu/driftwall/releases/download/$DRIFTWALL_VERSION/$name.tar.xz"
+          echo "$DRIFTWALL_SHA256  $RUNNER_TEMP/$name.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/$name:$PATH" npm run arch
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build

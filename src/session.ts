@@ -14,7 +14,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { parseChecks, parseDraft, parseReview } from "./comments.ts";
 import { freshFiles, parseCoverage, serializeCoverage, staleFiles } from "./coverage.ts";
-import { isSha } from "./diff.ts";
+import { isSha, withStoredFiles } from "./diff.ts";
 import { type Evolution, evolvePlan } from "./evolve.ts";
 import {
   branchExists,
@@ -27,6 +27,7 @@ import {
   repoRoot,
   resolveCommit,
   trackedUnder,
+  unchangedFile,
 } from "./git.ts";
 import { refuseLinksWithin, refuseStateLinks } from "./links.ts";
 import {
@@ -53,6 +54,7 @@ import type {
   SessionAnchor,
   SessionComment,
   Sha,
+  StoredFile,
 } from "./types.ts";
 
 export class BranchMovedError extends Error {
@@ -673,6 +675,53 @@ function readAnchor(where: Where): SessionAnchor | null {
   return anchor;
 }
 
+/** A plan file as far as it can be read, or null; the session reports a bad one when it is used. */
+function readablePlan(path: string): PlanFile | null {
+  try {
+    const file = parsePlanFile(readJson(path));
+    return Array.isArray(file) ? null : file;
+  } catch (error) {
+    if (error instanceof SessionFileError) return null;
+    throw error;
+  }
+}
+
+/**
+ * git's diff with a plan's stored lines in their place, or git's alone when they do not fit it,
+ * which loading that plan then reports. A file a plan stores lines for, or `also` names, may be
+ * unchanged between base and tip, so git's diff lacks it and it is read in.
+ */
+export async function diffWithStored(
+  root: string,
+  diff: Diff,
+  files: readonly StoredFile[],
+  also: readonly StoredFile[] = [],
+): Promise<Diff> {
+  const textFiles = new Map(diff.textFiles);
+  for (const { path } of [...files, ...also]) {
+    if (textFiles.has(path)) continue;
+    const file = await unchangedFile(root, diff.base, diff.tip, path);
+    if (file !== null) textFiles.set(path, file);
+  }
+  const whole = { ...diff, textFiles };
+  if (files.length === 0) return whole;
+  const placed = withStoredFiles(whole, files);
+  return typeof placed === "string" ? whole : placed;
+}
+
+/**
+ * The diff a session works with: the stored lines of its latest plan stand in it when that plan
+ * was made on these commits, so everything that reads the diff sees the plan's own hunks. The
+ * files draft.json stores are read in, so checking it can place them.
+ */
+async function sessionDiff(root: string, dir: string, diff: Diff): Promise<Diff> {
+  const latest = versions(join(dir, "plans")).at(-1);
+  const plan = latest === undefined ? null : readablePlan(latest.path);
+  const stored = plan?.base === diff.base && plan.tip === diff.tip ? (plan.files ?? []) : [];
+  const drafted = readablePlan(join(dir, "draft.json"))?.files ?? [];
+  return diffWithStored(root, diff, stored, drafted);
+}
+
 /** Anchors the session to the branch's current tip, creating it if needed. Plans and reviews stay. */
 export async function extractSession(
   repo: string,
@@ -690,7 +739,7 @@ export async function extractSession(
     tipTree: diff.tipTree,
   };
   writeJson(join(where.dir, "session.json"), anchor);
-  return makeSession(where.root, where.dir, anchor, diff);
+  return makeSession(where.root, where.dir, anchor, await sessionDiff(where.root, where.dir, diff));
 }
 
 /** Opens the session for a branch, creating it on first use. Throws if the branch moved since. */
@@ -726,7 +775,7 @@ export async function openSession(
     );
   }
   const diff = await loadDiff(where.root, anchor.base, anchor.tip);
-  return makeSession(where.root, where.dir, anchor, diff);
+  return makeSession(where.root, where.dir, anchor, await sessionDiff(where.root, where.dir, diff));
 }
 
 /**
@@ -752,9 +801,11 @@ export async function openSessionAt(dir: string): Promise<Session> {
  */
 export async function diffOfPlan(session: Session, plan: StoredPlan): Promise<Diff | null> {
   const { base, tip } = plan.file;
-  if (base === session.anchor.base && tip === session.anchor.tip) return session.diff;
+  const files = plan.file.files ?? [];
+  const mine = base === session.anchor.base && tip === session.anchor.tip;
+  if (mine && files.length === 0 && session.diff.stored === undefined) return session.diff;
   try {
-    return await loadDiff(session.root, base, tip);
+    return await diffWithStored(session.root, await loadDiff(session.root, base, tip), files);
   } catch (error) {
     if (error instanceof GitError) return null;
     throw error;
@@ -771,7 +822,12 @@ export async function sinceLastPlan(
 ): Promise<(Evolution & { readonly since: PlanVersion }) | null> {
   const latest = session.plans().at(-1);
   if (latest === undefined || latest.file.tip === session.anchor.tip) return null;
-  const oldDiff = await loadDiff(session.root, latest.file.base, latest.file.tip);
+  const { base, tip, files = [] } = latest.file;
+  const oldDiff = await diffWithStored(
+    session.root,
+    await loadDiff(session.root, base, tip),
+    files,
+  );
   return { since: latest.version, ...evolvePlan(latest.file, oldDiff, session.diff) };
 }
 

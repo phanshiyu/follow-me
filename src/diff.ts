@@ -10,7 +10,9 @@ import type {
   Line,
   ModeUnitId,
   RepoPath,
+  RowId,
   Sha,
+  StoredFile,
   TextFile,
   TextHunk,
   Unit,
@@ -35,6 +37,22 @@ export function isSha(s: string): s is Sha {
 
 export function isRepoPath(s: string): s is RepoPath {
   return s.length > 0 && !s.includes("\0");
+}
+
+/**
+ * A path a stored plan may name: relative, with no "." or ".." part, and outside git's and
+ * follow-me's own folders in any letter case.
+ */
+export function isPlanPath(s: string): s is RepoPath {
+  if (!isRepoPath(s)) return false;
+  return s.split("/").every((part) => {
+    const name = part.toLowerCase();
+    return name !== "" && name !== "." && name !== ".." && name !== ".git" && name !== ".follow-me";
+  });
+}
+
+export function isRowId(s: unknown): s is RowId {
+  return typeof s === "string" && /^[oad](0|[1-9]\d{0,8})$/.test(s);
 }
 
 export function isFileMode(s: string): s is FileMode {
@@ -223,11 +241,41 @@ function mint<T extends string>(guard: (s: string) => s is T, s: string): T {
   throw new Error(`minted an invalid id ${s}`);
 }
 
+/** Numbers identical ids in order, so each stays its own. */
+function numbered(): (id: string) => string {
+  const seen = new Map<string, number>();
+  return (id) => {
+    const n = (seen.get(id) ?? 0) + 1;
+    seen.set(id, n);
+    return n === 1 ? id : `${id}~${n}`;
+  };
+}
+
+/** The id is the path and the body without line numbers, so an unchanged hunk keeps it. */
+function hunkId(path: RepoPath, body: readonly HunkLine[], unique: (id: string) => string): HunkId {
+  return mint(isHunkId, unique(`h_${digest([path, body.map((l) => [l.op, l.text])])}`));
+}
+
+/** The first body line that is not the base's at its place, 1-based, or null when all are. */
+function offBase(
+  oldStart: number,
+  body: readonly HunkLine[],
+  base: readonly Line[],
+): number | null {
+  let at = oldStart;
+  for (const line of body) {
+    if (line.op === "+") continue;
+    if (base[at] !== line.text) return at + 1;
+    at++;
+  }
+  return null;
+}
+
 function buildHunk(
   path: RepoPath,
   raw: RawHunk,
   base: readonly Line[],
-  idFor: (body: readonly HunkLine[]) => HunkId,
+  unique: (id: string) => string,
 ): TextHunk {
   const body: HunkLine[] = [];
   let change = 0;
@@ -241,22 +289,90 @@ function buildHunk(
     } else if (op === " ") body.push({ op, text: line });
     else if (op === "-" || op === "+") body.push({ op, text: line, change: change++ });
   }
-  let at = raw.oldStart;
-  for (const line of body) {
-    if (line.op === "+") continue;
-    if (base[at] !== line.text) {
-      throw new DiffParseError(path, raw.header, `line ${at + 1} does not match the base blob`);
-    }
-    at++;
+  const off = offBase(raw.oldStart, body, base);
+  if (off !== null) {
+    throw new DiffParseError(path, raw.header, `line ${off} does not match the base blob`);
   }
   return {
     kind: "hunk",
-    id: idFor(body),
+    id: hunkId(path, body, unique),
     path,
     oldStart: raw.oldStart,
     body,
     changeCount: change,
   };
+}
+
+/**
+ * A file's stored hunks as hunks of the diff, with the ids git's would have, or why they are not
+ * ones: each must change something, follow the one before and match the base it removes from.
+ */
+export function storedHunks(file: StoredFile, base: readonly Line[]): TextHunk[] | string {
+  const unique = numbered();
+  const hunks: TextHunk[] = [];
+  let end = 0;
+  for (const stored of file.hunks) {
+    let change = 0;
+    const body = stored.lines.map((line): HunkLine => {
+      const text = line.slice(1);
+      if (line.startsWith(" ")) return { op: " ", text };
+      return { op: line.startsWith("-") ? "-" : "+", text, change: change++ };
+    });
+    const kept = body.filter((line) => line.op !== "+").length;
+    if (change === 0) return "a hunk changes nothing";
+    if (stored.oldStart < end || stored.oldStart + kept > base.length) {
+      return "its hunks are out of order or past the end of the file";
+    }
+    const off = offBase(stored.oldStart, body, base);
+    if (off !== null) return `line ${off} does not match the base blob`;
+    end = stored.oldStart + kept;
+    hunks.push({
+      kind: "hunk",
+      id: hunkId(file.path, body, unique),
+      path: file.path,
+      oldStart: stored.oldStart,
+      body,
+      changeCount: change,
+    });
+  }
+  return hunks;
+}
+
+/**
+ * The diff with a plan's stored lines in place of git's hunks for the files it lists, or why they
+ * cannot stand there. Applying all of a file's lines must give the tip, as git's own must.
+ */
+export function withStoredFiles(diff: Diff, files: readonly StoredFile[]): Diff | string {
+  const textFiles = new Map(diff.textFiles);
+  const replaced = new Map<RepoPath, readonly TextHunk[]>();
+  for (const stored of files) {
+    const file = diff.textFiles.get(stored.path);
+    if (file === undefined) return `${stored.path} is not a text file of this diff`;
+    if (replaced.has(stored.path)) return `${stored.path} is listed twice`;
+    const hunks = storedHunks(stored, file.base?.lines ?? []);
+    if (typeof hunks === "string") return `${stored.path}: ${hunks}`;
+    const next = { ...file, hunks };
+    if (projectFile(next, () => true) !== (file.tip?.bytes ?? null)) {
+      return `${stored.path}: its lines do not give the branch tip`;
+    }
+    textFiles.set(stored.path, next);
+    replaced.set(stored.path, hunks);
+  }
+  // Units keep the diff's order, a stored file's hunks standing where its first hunk stood.
+  const units = new Map<UnitId, Unit>();
+  const placed = new Set<RepoPath>();
+  const place = (path: RepoPath): void => {
+    if (placed.has(path)) return;
+    placed.add(path);
+    for (const hunk of replaced.get(path) ?? []) units.set(hunk.id, hunk);
+  };
+  for (const unit of diff.units.values()) {
+    if (unit.kind === "hunk" && replaced.has(unit.path)) place(unit.path);
+    else units.set(unit.id, unit);
+  }
+  for (const path of replaced.keys()) place(path);
+  const before = (diff.stored ?? []).filter((file) => !replaced.has(file.path));
+  return { ...diff, units, textFiles, stored: [...before, ...files] };
 }
 
 export function parseDiff(input: {
@@ -270,12 +386,7 @@ export function parseDiff(input: {
 }): Diff {
   const units = new Map<UnitId, Unit>();
   const textFiles = new Map<RepoPath, TextFile>();
-  const seen = new Map<string, number>();
-  const unique = (id: string): string => {
-    const n = (seen.get(id) ?? 0) + 1;
-    seen.set(id, n);
-    return n === 1 ? id : `${id}~${n}`;
-  };
+  const unique = numbered();
   const blob = (path: RepoPath, entry: Entry): string => {
     const bytes = input.blobs.get(entry.blob);
     if (bytes === undefined) throw new DiffParseError(path, null, `blob ${entry.blob} not loaded`);
@@ -290,11 +401,7 @@ export function parseDiff(input: {
       continue;
     }
     const baseLines = before ? splitLines(blob(path, before)) : [];
-    const hunks = c.hunks.map((raw) =>
-      buildHunk(path, raw, baseLines, (body) =>
-        mint(isHunkId, unique(`h_${digest([path, body.map((l) => [l.op, l.text])])}`)),
-      ),
-    );
+    const hunks = c.hunks.map((raw) => buildHunk(path, raw, baseLines, unique));
     const file: TextFile = {
       path,
       base: before ? { entry: before, lines: baseLines } : null,

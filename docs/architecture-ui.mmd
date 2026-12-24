@@ -1,0 +1,55 @@
+%% follow-me browser contract (the review page). The CLI and server have their own: architecture.mmd.
+%% Solid arrow = allowed dependency. -->|test| = test code only. 7 components and one placeholder.
+%% The page reaches src/types.ts type-only, through ui/src/lib/wire.ts; driftwall follows that re-export.
+flowchart LR
+  subgraph dev["Tooling and tests"]
+    ui-tooling["ui-tooling: vite config and dev stub"]
+    ui-testkit["ui-testkit: fake server, factories and page builders"]
+  end
+  subgraph other["The other contract"]
+    node-side["node-side: the CLI and server, ruled by architecture.mmd"]
+  end
+  subgraph entry["Entry"]
+    ui-app["ui-app: mount the page, pick review or handoff"]
+  end
+  subgraph page["Review page"]
+    ui-components["ui-components: one component per card, thread or panel"]
+    ui-state["ui-state: the page store and navigation"]
+  end
+  subgraph foundation["Foundation"]
+    ui-lib["ui-lib: page logic, hooks, API client, wire types"]
+    types["types: domain types shared with the server"]
+  end
+
+  %% map ui-tooling: ui/dev/, ui/vite.config.ts, ui/index.html
+  %% map ui-testkit: ui/src/test/
+  %% map ui-app: ui/src/App.tsx, ui/src/main.tsx, ui/src/vendor.d.ts
+  %% map ui-components: ui/src/components/
+  %% map ui-state: ui/src/store.tsx, ui/src/page.tsx
+  %% map ui-lib: ui/src/lib/
+  %% map types: src/types.ts
+  %% map node-side: src/, bin/, scripts/, test/, .claude/
+
+  %% packages ui-state: react
+  %% packages ui-components: react, react-dom, radix-ui, lucide-react, class-variance-authority
+  %% packages ui-lib: react, marked, mermaid, prismjs, dompurify, cn
+  %% packages types:
+
+  ui-app --> ui-components
+  ui-app --> ui-state
+  ui-app --> ui-lib
+  ui-components --> ui-state
+  ui-components --> ui-lib
+  ui-components --> types
+  ui-state --> ui-lib
+  ui-state --> types
+  ui-lib --> types
+  node-side --> types
+  ui-tooling --> ui-app
+  ui-tooling --> ui-lib
+  ui-components -->|test| ui-testkit
+  ui-lib -->|test| ui-testkit
+  ui-testkit -->|test| ui-components
+  ui-testkit -->|test| ui-state
+  ui-testkit -->|test| ui-lib
+  ui-testkit -->|test| types

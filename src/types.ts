@@ -98,6 +98,8 @@ export type TextFile = {
 };
 
 export type Diff = {
+  /** The files whose hunks are a plan's own lines in place of git's; see StoredFile. */
+  readonly stored?: readonly StoredFile[];
   readonly base: Sha;
   readonly tip: Sha;
   readonly baseTree: Sha;
@@ -136,6 +138,8 @@ export type Concern = {
   readonly kind: ConcernKind;
   readonly text: string;
   readonly lines?: readonly number[];
+  /** Kept by a plan follow-me derived, so the concern keeps its decision when its hunk changes. */
+  readonly id?: ConcernId;
 };
 
 /** A concern as validation carries it into a projected commit: with its id and its unit. */
@@ -151,7 +155,12 @@ export type OfferKind = "state-machine" | "sequence" | "diagram";
  * The agent saying "I can draw this for you", written in the plan on a commit or a unit ref. It
  * is neither a concern nor a question; the reviewer accepts it with a question or dismisses it.
  */
-export type Offer = { readonly kind: OfferKind; readonly label: string };
+export type Offer = {
+  readonly kind: OfferKind;
+  readonly label: string;
+  /** Kept by a plan follow-me derived, as a concern's is. */
+  readonly id?: OfferId;
+};
 
 /** An offer as validation carries it into a projected commit: with its id and its unit. */
 export type PlacedOffer = Offer & {
@@ -172,6 +181,8 @@ export type CommitSection = "story" | "steps" | "details" | "wiring";
  * diagram is Mermaid source for the shape the commit builds, drawn under its header.
  */
 export type PlannedCommit = {
+  /** Stays with the commit while a draft changes its code and message. */
+  readonly id?: CommitId;
   readonly message: string;
   readonly section?: CommitSection;
   readonly narration?: string;
@@ -195,7 +206,9 @@ export type CommentResponse = {
  * { "unit": "h_x:0-3", "narration": "...", "diagram": "..." } when they carry either.
  */
 export type PlanFile = {
-  readonly schema: "follow-me/plan@1";
+  /** plan@2 when the plan carries ids or lines of its own; plan@1 is what a planner writes. */
+  readonly schema: "follow-me/plan@1" | "follow-me/plan@2";
+  readonly files?: readonly StoredFile[];
   readonly base: Sha;
   readonly tip: Sha;
   readonly commits: readonly PlannedCommit[];
@@ -711,3 +724,38 @@ export type Candidate = {
   readonly commit: number | null;
   readonly preview: readonly string[];
 };
+
+/** "o<n>" is base line n. An added line has "a<n>" from its plan or "d<n>" from a draft. */
+export type RowId = Brand<string, "RowId">;
+/**
+ * One line of a file across base and every commit: kept from base, or removed or added by a
+ * commit. commit is 0-based, and null for a change no commit has taken yet. A removed base line
+ * and the lines on disk are separate sides, so one id may appear once on each.
+ */
+export type Row =
+  | { readonly op: " "; readonly id: RowId; readonly text: Line }
+  | {
+      readonly op: "-" | "+";
+      readonly id: RowId;
+      readonly text: Line;
+      readonly commit: number | null;
+    };
+/** A file as rows. nextId numbers the next added line a draft brings. */
+export type FileRows = {
+  readonly path: RepoPath;
+  readonly rows: readonly Row[];
+  readonly nextId: number;
+};
+
+/** "g_" + 8 hex: a commit of a plan, whatever its place or title becomes. */
+export type CommitId = Brand<string, "CommitId">;
+/**
+ * A hunk a plan carries itself, because git's diff of base and tip cannot say what it says. lines
+ * are the body, each its op and then its text; ids name the + lines, in order.
+ */
+export type StoredHunk = {
+  readonly oldStart: number;
+  readonly lines: readonly string[];
+  readonly ids: readonly RowId[];
+};
+export type StoredFile = { readonly path: RepoPath; readonly hunks: readonly StoredHunk[] };

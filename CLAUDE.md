@@ -6,7 +6,7 @@ touching `src/`. The domain types in `src/types.ts` are the contract.
 
 ## Commands
 
-- `npm run check` runs lint (biome), typecheck (strict tsc), tests (node --test) and the UI tests. CI runs these and `npm run build`, adds audits, and ends in one `ci-ok` job. Keep `check` green before every commit.
+- `npm run check` runs the two architecture contracts (`npm run arch`, needs `driftwall`: `cargo install --git https://github.com/phanshiyu/driftwall`), lint (biome), typecheck (strict tsc), tests (node --test) and the UI tests. CI runs these and `npm run build`, adds audits, and ends in one `ci-ok` job. Keep `check` green before every commit.
 - `npm run lint:fix` formats and fixes.
 - `node bin/follow-me.ts <command>` runs the CLI from source. No build step.
 
