@@ -48,7 +48,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 /** The quoted rows as the diff showed them: green for added, red for removed. */
 function Quote({ rows }: { rows: readonly QuoteRow[] }) {
   return (
-    <div className="mb-2.5 overflow-x-auto rounded-[4px] bg-code-paper py-1 font-mono text-[12.5px] leading-5">
+    <div className="mb-2.5 overflow-x-auto rounded-[4px] bg-code-paper py-1 font-mono text-ui">
       {rows.map((row) => (
         <div
           key={row.at}
@@ -256,7 +256,7 @@ export function Handoff() {
       <main className="mx-auto max-w-[920px] space-y-8 px-6 pt-14 pb-8 max-sm:px-4 max-sm:pt-10">
         <section className="space-y-4">
           <p className="smallcaps font-serif text-entry text-muted-foreground">Hand-off</p>
-          <h1 className="-mt-2 font-medium font-serif text-[28px] text-foreground leading-[34px] tracking-[-0.015em] sm:text-title">
+          <h1 className="-mt-2 font-medium font-serif text-chapter text-foreground tracking-[-0.015em] sm:text-title">
             Carry the review to the merge request
           </h1>
           <p className="max-w-[66ch] font-serif text-body text-foreground/85">

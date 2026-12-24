@@ -333,7 +333,7 @@ export function MarkDetails({
                   {linked ? (
                     <button
                       type="button"
-                      className="w-full rounded px-1 py-0.5 text-left outline-none hover:bg-muted focus-visible:bg-muted"
+                      className="w-full rounded-sm px-1 py-0.5 text-left outline-none hover:bg-muted focus-visible:bg-muted"
                       onClick={() => void open(test.id, test.at, test.preview)}
                     >
                       <span className="block font-mono text-xs [overflow-wrap:anywhere]">

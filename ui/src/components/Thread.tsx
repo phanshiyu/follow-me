@@ -104,7 +104,7 @@ export function Card({
 }
 
 export function Text({ children }: { children: string }) {
-  return <p className="max-w-[72ch] whitespace-pre-wrap text-[14px] leading-[22px]">{children}</p>;
+  return <p className="max-w-[72ch] whitespace-pre-wrap text-sm">{children}</p>;
 }
 
 /** The agent's words, in the serif: its own voice beside the reviewer's sans. */
@@ -294,7 +294,7 @@ export function WaitingLine({
     <p
       role="status"
       data-waiting={away ? "away" : "listening"}
-      className="mt-3 flex items-center gap-1.5 font-serif text-[14px] text-muted-foreground italic leading-5"
+      className="mt-3 flex items-center gap-1.5 font-serif text-entry text-muted-foreground italic leading-5"
     >
       {away ? (
         <>

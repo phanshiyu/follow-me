@@ -88,7 +88,7 @@ function OpenCount({ open, waiting }: { open: number; waiting: boolean }) {
     <sup
       aria-hidden
       className={cn(
-        "ml-0.5 font-sans font-semibold text-[10px] text-violet-ink tabular-nums",
+        "ml-0.5 font-sans font-semibold text-caption text-violet-ink tabular-nums",
         waiting && "underline decoration-violet-ink underline-offset-2",
       )}
     >
@@ -145,9 +145,7 @@ function Legend() {
 
 function Kbd({ children }: { children: string }) {
   return (
-    <kbd className="rounded border bg-background px-1 font-mono text-[10px] leading-4">
-      {children}
-    </kbd>
+    <kbd className="rounded-sm border bg-background px-1 font-mono text-caption">{children}</kbd>
   );
 }
 
@@ -172,7 +170,7 @@ function IndexPanel() {
           type="button"
           aria-label="Hide index"
           title="Hide index ([)"
-          className="flex items-center gap-1 rounded px-1 py-0.5 text-muted-foreground text-xs hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex items-center gap-1 rounded-sm px-1 py-0.5 text-muted-foreground text-xs hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           onClick={() => setIndexOpen(false)}
         >
           <Kbd>[</Kbd> hide
@@ -248,7 +246,7 @@ function IndexPanel() {
                     {here ? (
                       <ul
                         aria-label={`Files in commit ${commit.index + 1}`}
-                        className="space-y-0.5 pt-0.5 pr-4 pb-2 pl-[46px] font-mono text-caption text-muted-foreground"
+                        className="space-y-0.5 pt-0.5 pr-4 pb-2 pl-[46px] font-mono text-ui text-muted-foreground"
                       >
                         {filesOf(commit, units).map((file) => (
                           <li key={file.path} className="[overflow-wrap:anywhere]">
@@ -303,7 +301,7 @@ function IndexRail() {
         type="button"
         aria-label="Show index"
         title="Show index ([)"
-        className="mx-auto mt-2 mb-1 flex shrink-0 rounded px-1 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        className="mx-auto mt-2 mb-1 flex shrink-0 rounded-sm px-1 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         onClick={() => setIndexOpen(true)}
       >
         <Kbd>[</Kbd>

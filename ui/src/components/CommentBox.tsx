@@ -226,7 +226,7 @@ export function CommentBox({
         <span
           aria-live="polite"
           className={cn(
-            "ml-auto text-caption",
+            "ml-auto text-ui",
             armed ? "font-medium text-vermilion" : "hidden text-muted-foreground sm:inline",
           )}
         >

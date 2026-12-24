@@ -230,7 +230,7 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
         </pre>
       ) : null}
       {response === null ? (
-        <p className="mt-2 font-serif text-[14px] text-muted-foreground italic">
+        <p className="mt-2 font-serif text-entry text-muted-foreground italic">
           Not answered in v{state.version}.
         </p>
       ) : (
@@ -241,7 +241,7 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
         </Turn>
       )}
       {place === null && comment.anchor.kind === "hunk" ? (
-        <p className="mt-2 font-serif text-[14px] text-muted-foreground italic">
+        <p className="mt-2 font-serif text-entry text-muted-foreground italic">
           The code you asked about has changed since.
         </p>
       ) : null}

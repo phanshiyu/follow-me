@@ -668,7 +668,7 @@ export function Hunk({
                   <span
                     data-gutter
                     className={cn(
-                      "relative flex shrink-0 cursor-pointer select-none text-[12px] text-[var(--gutter-fg)] tabular-nums lining-nums",
+                      "relative flex shrink-0 cursor-pointer select-none text-ui text-[var(--gutter-fg)] tabular-nums lining-nums",
                       gutter,
                     )}
                   >

@@ -102,7 +102,7 @@ export function BranchSummary() {
     <section aria-label="Branch" className="pt-14 pb-16 sm:pt-16">
       <div className="max-w-[880px]">
         <p className="smallcaps font-serif text-entry text-muted-foreground">Review of</p>
-        <h1 className="mt-1 font-medium font-serif text-[28px] text-foreground leading-[34px] tracking-[-0.015em] [overflow-wrap:anywhere] sm:text-title">
+        <h1 className="mt-1 font-medium font-serif text-chapter text-foreground tracking-[-0.015em] [overflow-wrap:anywhere] sm:text-title">
           {state.anchor.branch}
           <span className="mt-1 block font-normal text-lede text-muted-foreground italic">
             {" "}

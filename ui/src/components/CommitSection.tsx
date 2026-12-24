@@ -118,7 +118,7 @@ function fileStats(
 
 function Stats({ added, removed }: { added: number; removed: number }) {
   return (
-    <span className="shrink-0 font-medium font-sans text-caption not-italic tabular-nums tracking-[0.02em]">
+    <span className="shrink-0 font-medium font-sans text-ui not-italic tabular-nums">
       {added > 0 ? <span className="text-add">+{added}</span> : null}
       {added > 0 && removed > 0 ? " " : null}
       {removed > 0 ? <span className="text-del">−{removed}</span> : null}
@@ -192,7 +192,7 @@ function RunningHead({
       <p
         aria-hidden
         className={cn(
-          "min-w-0 truncate font-serif text-[14px] text-foreground transition-opacity duration-150",
+          "min-w-0 truncate font-serif text-entry text-foreground transition-opacity duration-150",
           stuck ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       >
@@ -608,7 +608,7 @@ function EndOfCommit({
             {last ? "Mark read" : "Mark read & continue"}
           </span>
           {last ? null : <ArrowDownIcon aria-hidden />}
-          <kbd className="ml-1 rounded-sm border border-border px-1 font-mono text-[10px] text-muted-foreground leading-4">
+          <kbd className="ml-1 rounded-sm border border-border px-1 font-mono text-caption text-muted-foreground">
             v
           </kbd>
         </Button>

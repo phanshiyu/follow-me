@@ -130,7 +130,7 @@ export function Diagram({
     svg === null ? (
       <div
         aria-hidden
-        className="rounded bg-muted motion-safe:animate-pulse"
+        className="rounded-sm bg-muted motion-safe:animate-pulse"
         style={{ height: placeholderHeight(source) }}
       />
     ) : (

@@ -365,7 +365,7 @@ function TestChips({ tests }: { tests: readonly string[] }) {
   return (
     <span className="flex flex-wrap items-center gap-1">
       {tests.slice(0, 2).map((id) => (
-        <span key={id} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+        <span key={id} className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[11px]">
           {id}
         </span>
       ))}
@@ -488,7 +488,7 @@ export function StateMachine({
           <button
             key={placeLabel(loc)}
             type="button"
-            className="rounded text-left font-mono text-xs underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-sm text-left font-mono text-xs underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             onClick={(event) =>
               go(row.name, [loc], event.currentTarget, row.kind === "move" ? MOVE : STATE)
             }
@@ -557,7 +557,7 @@ export function StateMachine({
                     <button
                       type="button"
                       className={cn(
-                        "rounded text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
+                        "rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
                         row.kind === "state" && "font-medium",
                       )}
                       onClick={(event) =>
