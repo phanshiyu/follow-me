@@ -759,3 +759,49 @@ export type StoredHunk = {
   readonly ids: readonly RowId[];
 };
 export type StoredFile = { readonly path: RepoPath; readonly hunks: readonly StoredHunk[] };
+
+/** Why a changed file is named on the page but its lines are not shown. */
+export type NameOnly =
+  | "untracked"
+  | "secret"
+  | "binary"
+  | "too-big"
+  | "link"
+  | "special"
+  | "filtered"
+  | "unreadable"
+  /** A change no line of the plan can hold: an empty file, or one the plan has whole. */
+  | "not-shown"
+  /** The executable bit differs from the tip's; the file's lines may be drafted too. */
+  | "mode";
+/** A file of the working tree that differs from the planned tip, as units of the draft's diff. */
+export type DraftFile = {
+  readonly path: RepoPath;
+  readonly units: readonly TextHunk[];
+  /** Which commit takes which lines; past the plan's last commit for lines in none yet. */
+  readonly refs: readonly { readonly commit: number; readonly ref: UnitRef }[];
+};
+export type DraftName = { readonly path: RepoPath; readonly why: NameOnly };
+/** What a commit says, without its content: a draft moves notes when their lines go. */
+export type DraftCommit = Pick<
+  ProjectedCommit,
+  "index" | "message" | "narration" | "diagram" | "concerns" | "offers"
+>;
+/** The working draft over the open plan. paused keeps the files last seen and says why. */
+export type DraftView = {
+  readonly state: "live" | "paused";
+  readonly reason?: string;
+  readonly commits: readonly DraftCommit[];
+  readonly files: readonly DraftFile[];
+  readonly names: readonly DraftName[];
+  /** Names left off the end of `names`, which is capped. */
+  readonly more: number;
+};
+/** What differs from the view before: files that are new or changed, and those no longer in it. */
+export type DraftChange = DraftView & { readonly gone: readonly RepoPath[] };
+/** A change as pages get it. One whose rev is not prevRev reads the whole view again. */
+export type DraftFrame = DraftChange & { readonly rev: number; readonly prevRev: number };
+/** The whole draft view, as api/state carries it. */
+export type DraftState = DraftView & { readonly rev: number };
+/** The rows of the drafted files as last shown, kept so line ids outlast a restart. */
+export type SavedDraft = { readonly files: ReadonlyMap<RepoPath, FileRows> };

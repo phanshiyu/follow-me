@@ -1,5 +1,5 @@
 %% follow-me Node contract (the CLI and review server). The page has its own: architecture-ui.mmd.
-%% Solid arrow = allowed dependency. Dotted = planned, its file not written yet. -->|test| = test code only.
+%% Solid arrow = allowed dependency. -->|test| = test code only.
 %% 15 components and one placeholder. `npm run arch` lints this and the page contract.
 %% The two contracts share only src/types.ts.
 flowchart LR
@@ -37,6 +37,7 @@ flowchart LR
   end
 
   %% server reaches the working tree only through live, and git only through session and live.
+  %% live asks git about the tree with queries that run no filter or hook; worktree only reads files.
   %% live holds the main-thread side (live.ts) and its worker (live-worker.ts).
   %% syntax.ts and syntax-worker.ts move from domain to checks: they start processes and threads.
   %% Not expressible: only git.ts spawns git; only plan.ts builds ValidPlan; domain stays pure.
@@ -50,7 +51,9 @@ flowchart LR
   %% map agent: src/prompt.ts
   %% map checks: src/checks.ts, src/syntax.ts, src/syntax-worker.ts
   %% map session: src/session.ts, src/comments.ts
+  %% map live: src/live.ts, src/live-worker.ts
   %% map worktree: src/worktree.ts
+  %% packages live: node:path, node:url, node:worker_threads
   %% packages worktree: node:crypto, node:fs
   %% map evidence: src/coverage.ts, src/definition.ts, src/refs.ts
   %% map git: src/git.ts
@@ -98,11 +101,11 @@ flowchart LR
   agent --> evidence
   agent --> domain
   agent --> types
-  live -.-> worktree
-  live -.-> session
-  live -.-> domain
-  live -.-> links
-  live -.-> types
+  live --> worktree
+  live --> session
+  live --> domain
+  live --> git
+  live --> types
   session --> evidence
   session --> git
   session --> domain
@@ -122,7 +125,6 @@ flowchart LR
   tests -->|test| agent
   tests -->|test| install
   tests -->|test| checks
-  tests -.->|test| live
   tests -->|test| session
   tests -->|test| evidence
   tests -->|test| worktree
