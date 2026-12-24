@@ -1,5 +1,8 @@
 # follow-me designed contract: notes
 
+These notes describe the first contract. It has since been split in two, `docs/architecture.mmd` for the
+CLI and server and `docs/architecture-ui.mmd` for the page, both linted by `npm run arch`.
+
 Contract: `docs/architecture.mmd`
 Result: 16 components, 38 solid + 15 test + 0 planned edges, 0 warnings, 0 unmapped, 1 violation.
 

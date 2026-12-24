@@ -49,7 +49,8 @@
     "ui:dev": "vite --config ui/vite.config.ts",
     "ui:build": "vite build --config ui/vite.config.ts",
     "ui:test": "vitest run --config ui/vite.config.ts",
-    "check": "npm run lint && npm run typecheck && npm test && npm run ui:test",
+    "arch": "driftwall lint . --contract docs/architecture.mmd --strict && driftwall lint . --contract docs/architecture-ui.mmd --strict",
+    "check": "npm run arch && npm run lint && npm run typecheck && npm test && npm run ui:test",
     "prepublishOnly": "npm run check && npm run build",
     "build": "rm -rf dist && tsc -p tsconfig.build.json && npm run ui:build && mkdir -p dist/ui && cp -R ui/dist dist/ui/dist"
   },

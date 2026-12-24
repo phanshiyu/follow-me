@@ -873,3 +873,38 @@ row, the base's for a removed one, computed from the hunk and the projected comm
 does. The split's last tree equals the tip, so the numbers are the ones a merge request shows for the
 same base. The agent, not follow-me, then posts the non-excluded items with `glab` or `gh`, after
 checking that the merge request head is the tip (see `skills/follow-me/porting.md`).
+
+## The live working draft
+
+Being built in steps. During a review of the author's own branch the page will show the working tree:
+a save appears in the commit it belongs to, marked as draft, with no commit, plan or check first.
+
+**Why a plan has to store lines.** git's diff of base and tip cannot always say what the page shows.
+Take base `A B C D`, where commit 1 deletes B, commit 2 deletes C, and both lines are then put back
+after D. The page shows `A C D`, then `A D B C`, but git's diff is `A +D B C -D` and no assignment of
+its two change lines gives `A C D`. So a `follow-me/plan@2` file carries its own hunks for the files a
+draft has touched. Loading takes git's diff, replaces those files' hunks, and applies the two checks
+`diff.ts` makes of git's own: every context and `-` line equals the base blob, and applying everything
+gives the tip. A plan with no such file stays `plan@1` with the same hash.
+
+**Rows and ownership.** A file is a list of rows: a line, context or `-` or `+`, the commit that makes
+the change, and an id. A save is a line diff from the planned tip to the file on disk, folded into the
+rows. A surviving line keeps its commit. A changed line that commit k added is changed in commit k.
+Replaced lines keep their owners one for one when the counts match, else the replacement goes to the
+latest commit it replaces. A new line goes to the commit of the line above, else below, else the last
+commit that touches the file. A line with none of those is in no commit yet. A `-` and `+` of one
+commit that now say the same thing cancel.
+
+**Identity.** Unit ids stay a hash of the hunk body, so a surviving id still means identical rows.
+Lines and commits carry ids of their own that last across edits: `o<n>` is base line n, an added line
+keeps its id while it is edited in place, and a commit keeps its id when its title changes.
+
+**Draft mode.** Edits empty commits and merge hunks that each carry a concern. `validatePlan` allows
+both for a draft view, and never applies the one-concern-per-unit limit to a plan follow-me derived.
+
+**Untrusted input.** Working tree bytes are data: a file over 1 MB or 20,000 lines, or with a NUL
+byte, is shown by name only, and stored rows are parsed with limits and checked against the blobs.
+
+Contracts: `docs/architecture.mmd` (CLI and server) and `docs/architecture-ui.mmd` (page), both linted
+by `npm run arch`.
+

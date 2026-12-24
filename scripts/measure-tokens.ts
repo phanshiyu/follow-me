@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { tipStartOf } from "../src/diff.ts";
 import { loadDiff } from "../src/git.ts";
 import type { Diff, TextHunk } from "../src/types.ts";
-import { makeFixtureRepo } from "../test/fixture-repo.ts";
+import { makeFixtureRepo } from "./fixture-repo.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** The real branch: the 20 commits up to v0.4.1, the tip before any token cut. */
