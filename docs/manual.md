@@ -68,7 +68,7 @@ follow-me review --branch their-branch
 
 Or let the agent run `follow-me --branch their-branch`, which walks through the same steps. Nothing is applied and no branch is written. You read the commits in order and comment on the code, and `follow-me report` prints a code review grouped by file. The agent may add concerns of its own, for you to keep or dismiss.
 
-Read [the security notes](../SECURITY.md#reviewing-someone-elses-branch) before you review a branch you don't trust. follow-me runs none of its code, but it suggests the agent run the tests for coverage.
+Read [the security notes](../SECURITY.md#reviewing-someone-elses-branch) before you review a branch you don't trust. follow-me runs none of its code and doesn't ask the agent to run its tests.
 
 ## On the page
 
@@ -79,7 +79,7 @@ Commits are grouped in the order they read: the story, the steps it calls, the d
 - **Drawings.** The agent adds diagrams where a picture helps, and offers others as chips. Pick rows and press `d` to ask for one.
 - **Pointers into the code.** When an answer names `path:12-14`, the page turns it into a chip. Hover to tint the lines and click to jump. An answer naming several places can be walked through step by step.
 - **Definitions.** Cmd-click a name (Ctrl-click off macOS) to go to where it is defined, even in a later commit. Alt+Left comes back.
-- **Coverage.** The agent runs your tests and passes the lcov file to `follow-me coverage <lcov>`. Lines the tests did not run are marked. follow-me runs no tests itself.
+- **Coverage.** On your own branch, the agent runs your tests and passes the lcov file to `follow-me coverage <lcov>`. Lines the tests did not run are marked. follow-me runs no tests itself.
 
 An unfinished review is saved as you go and comes back when you open the page again.
 

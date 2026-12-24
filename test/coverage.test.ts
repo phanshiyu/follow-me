@@ -655,6 +655,57 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+test("on someone else's branch nothing asks to run its tests, map or no map", async (t) => {
+  const run = cliIn(t);
+  const repo = makeFixtureRepo();
+  t.after(repo.cleanup);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo.dir, encoding: "utf8" });
+  git("checkout", "-q", "feature");
+  // Not the author of the branch's commits, so this is a review of someone else's work.
+  git("config", "user.email", "reviewer@example.com");
+  run(repo.dir, "extract");
+  const diff = await loadDiff(repo.dir, "main", "feature");
+  writeDraft(repo.dir, repo.base, repo.branch, [
+    { message: "feat: everything", units: [...diff.units.keys()] },
+  ]);
+  const asksForTests = /coverage|lcov/;
+  const opened = run(repo.dir, "--no-open", "--wait", "0");
+  assert.equal(opened.code, 0, opened.err);
+  const url = /^follow-me code review: (\S+)$|^follow-me review: (\S+)$/m.exec(opened.out)?.[2];
+  assert.ok(url, opened.out);
+  assert.doesNotMatch(opened.out, asksForTests);
+
+  const asked = await fetch(new URL("api/comments", url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      anchor: { kind: "plan" },
+      context: { commitMessage: "", path: null },
+      body: "Draw it as a state machine",
+      kind: "question",
+    }),
+  });
+  const { id } = JSON.parse(await asked.text());
+  run(repo.dir, "--wait", "0");
+  const diagram = join(repo.dir, ".follow-me", "machine.mmd");
+  writeFileSync(diagram, "stateDiagram-v2\n  [*] --> Checking\n  Checking --> Adding\n");
+  const map = join(repo.dir, ".follow-me", "map.json");
+  const place = (start: number) => [{ path: "src/lib.js", start, end: start }];
+  writeFileSync(map, JSON.stringify({ states: { Checking: place(1), Adding: place(6) } }));
+  const replied = run(repo.dir, "reply", id, "--diagram", diagram, "--map", map);
+  assert.equal(replied.code, 0, replied.err);
+  assert.doesNotMatch(replied.out, asksForTests);
+  assert.doesNotMatch(run(repo.dir, "--wait", "0").out, asksForTests);
+  assert.doesNotMatch(run(repo.dir, "--wait", "0").out, asksForTests);
+
+  // The user may still ask for a run: it is recorded, and no further one is asked for.
+  const all = lcov(repo.dir, ".follow-me/all.info", "SF:src/lib.js", "DA:4,1", "end_of_record");
+  const recorded = run(repo.dir, "coverage", all);
+  assert.equal(recorded.code, 0, recorded.err);
+  assert.doesNotMatch(recorded.out, /next:/);
+  await fetch(new URL("api/end", url), { method: "POST" });
+});
+
 test("--reset starts per-test runs fresh, and a test outside the branch carries a preview", (t) => {
   const run = cliIn(t);
   const repo = makeFixtureRepo();
