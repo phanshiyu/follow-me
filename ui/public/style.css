@@ -53,8 +53,7 @@ body.fm-server {
   height: 52px;
   padding: 0 20px;
   border-bottom: 1px solid var(--border, var(--fm-border));
-  background: color-mix(in oklch, var(--background, var(--fm-bg)) 88%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--background, var(--fm-bg));
 }
 
 .fm-mark {
@@ -87,32 +86,17 @@ body.fm-server {
   font-variant-numeric: oldstyle-nums;
 }
 
-/* The sessions as a table of contents: an ochre numeral, a hairline between entries. */
+/* The sessions as a list of entries, a hairline between them. */
 .fm-list {
-  margin: 36px 0 0;
+  /* Out by the rows' own padding, so their words start on the title's edge. */
+  margin: 36px -8px 0;
   padding: 0;
   border-top: 1px solid var(--border, var(--fm-border));
   list-style: none;
-  counter-reset: session;
 }
 
 .fm-list > li {
-  position: relative;
   border-bottom: 1px solid var(--border, var(--fm-border));
-  counter-increment: session;
-}
-
-.fm-list > li::before {
-  content: counter(session);
-  position: absolute;
-  top: 15px;
-  left: 0;
-  width: 24px;
-  color: var(--ochre-ink, var(--fm-ochre));
-  font: italic 17px / 28px var(--font-serif, var(--fm-serif));
-  font-variant-numeric: oldstyle-nums;
-  text-align: right;
-  pointer-events: none;
 }
 
 /* The whole row is the link, so the target is the row. */
@@ -120,7 +104,7 @@ body.fm-server {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 16px;
-  padding: 16px 8px 16px 40px;
+  padding: 16px 8px;
   color: inherit;
   text-decoration: none;
   transition: background-color 120ms ease-out;
@@ -143,7 +127,9 @@ body.fm-server {
 }
 
 .fm-branch {
-  font: 13px var(--font-mono, var(--fm-mono));
+  grid-column: 1 / -1;
+  font: 13px / 1.6 var(--font-mono, var(--fm-mono));
+  overflow-wrap: anywhere;
 }
 
 .fm-chip {
@@ -195,6 +181,9 @@ body.fm-server {
   font: 12px var(--font-mono, var(--fm-mono));
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* A long path loses its start, not the folder that tells it apart. */
+  direction: rtl;
+  text-align: left;
 }
 
 /* One message in the middle of the page, set like a title page: no sessions, or a review that ended. */
@@ -225,6 +214,10 @@ body.fm-server {
   color: var(--ochre, var(--fm-ochre));
 }
 
+.fm-done {
+  color: var(--add, var(--fm-ochre));
+}
+
 .fm-button {
   display: inline-flex;
   align-items: center;
@@ -239,7 +232,11 @@ body.fm-server {
 }
 
 .fm-button:hover {
-  opacity: 0.88;
+  background: color-mix(in oklab, var(--primary, var(--fm-primary)) 80%, transparent);
+}
+
+.fm-button:active {
+  transform: translateY(1px);
 }
 
 .fm-row:focus-visible,
@@ -264,6 +261,12 @@ body.fm-server {
   .fm-name {
     overflow-wrap: anywhere;
     white-space: normal;
+  }
+  .fm-chip {
+    margin-left: 0;
+  }
+  .fm-path {
+    display: none;
   }
 }
 

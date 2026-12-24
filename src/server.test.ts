@@ -457,10 +457,12 @@ test("one server hosts two sessions, lists them, and saves each review in its ow
     [`/s/${sessionIdOf(one)}/`, `/s/${sessionIdOf(two)}/`],
   );
   const [busy, idle] = links.map((m) => (m[2] ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " "));
-  assert.match(busy ?? "", /active just now .*0 open threads · 1 comment · .*Agent listening/);
+  // Nothing is said of zero open threads, or of an opening as recent as the last activity.
+  assert.match(busy ?? "", /active just now .*feature 1 comment Agent listening/);
+  assert.doesNotMatch(busy ?? "", /open thread|opened/);
   assert.match(
     idle ?? "",
-    new RegExp(`${basename(two)} feature plan v3 .*2 open threads · 2 comments · opened just now`),
+    new RegExp(`${basename(two)} plan v3 .*feature 2 open threads · 2 comments`),
   );
   assert.doesNotMatch(idle ?? "", /Agent listening/);
   await Promise.all([post(urlOf(first), "api/end", {}), post(urlOf(second), "api/end", {})]);

@@ -357,7 +357,8 @@ async function pageStyles(uiDir: URL): Promise<string> {
 
 /**
  * The frame of the server's own pages: the page's stylesheet when built, then style.css, and the
- * page's dark class set before the first paint from the reader's colour scheme.
+ * page's dark class set before the first paint as ui/index.html sets it, from the theme picked in a
+ * review or else the reader's colour scheme.
  */
 function serverPage(title: string, styles: string, main: string): string {
   return `<!doctype html>
@@ -368,7 +369,18 @@ function serverPage(title: string, styles: string, main: string): string {
     <meta name="color-scheme" content="light dark" />
     <title>${escapeHtml(title)}</title>${styles}
     <link rel="stylesheet" href="/style.css" />
-    <script>document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches)</script>
+    <script>
+      (() => {
+        let saved = null;
+        try {
+          saved = localStorage.getItem("follow-me:theme");
+        } catch {}
+        const dark =
+          saved === "dark" || (saved !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", dark);
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+      })();
+    </script>
   </head>
   <body class="fm-server">
     <header class="fm-top"><a class="fm-mark" href="/">follow-me</a></header>
@@ -381,9 +393,15 @@ ${main}
 }
 
 /** A centred card: an icon, a title, one sentence and one way on. */
-function messageCard(icon: string, title: string, sentence: string, action: string): string {
+function messageCard(
+  icon: string,
+  title: string,
+  sentence: string,
+  action: string,
+  tone = "",
+): string {
   return `      <section class="fm-card">
-        <span class="fm-icon" aria-hidden="true">${icon}</span>
+        <span class="fm-icon${tone}" aria-hidden="true">${icon}</span>
         <h1>${title}</h1>
         <p>${sentence}</p>
         ${action}
@@ -405,6 +423,8 @@ async function endedPage(uiDir: URL): Promise<string> {
       "This review has ended",
       "It was handed back to your agent, or the link is from a session that no longer runs.",
       '<a class="fm-button" href="/">All sessions</a>',
+      // The finish card's own green tick.
+      " fm-done",
     ),
   );
 }
@@ -414,20 +434,24 @@ async function indexPage(rows: readonly IndexRow[], now: number, uiDir: URL): Pr
   const sorted = [...rows].sort((a, b) => b.activeAt - a.activeAt);
   const items = sorted.map(({ summary: s, openedAt, activeAt, open, listening }) => {
     const mode = s.mode === "walk" ? "code review" : `plan v${s.version}`;
+    const active = ago(now - activeAt);
+    const opened = ago(now - openedAt);
+    // Only what there is to say: no zeros, and no second time that reads like the first.
     const meta = [
-      plural(open, "open thread"),
-      plural(s.comments, "comment"),
-      `opened ${ago(now - openedAt)}`,
+      ...(open === 0 ? [] : [plural(open, "open thread")]),
+      ...(s.comments === 0 ? [] : [plural(s.comments, "comment")]),
+      ...(opened === active ? [] : [`opened ${opened}`]),
     ].join(" · ");
     const agent = listening
       ? '<span class="fm-agent"><span class="fm-dot" aria-hidden="true"></span>Agent listening</span>'
       : "";
     return `        <li>
           <a class="fm-row" href="${s.url}">
-            <span class="fm-name"><span class="fm-repo">${escapeHtml(basename(s.repo))}</span> <span class="fm-branch">${escapeHtml(s.branch)}</span> <span class="fm-chip">${mode}</span></span>
-            <span class="fm-when">active ${ago(now - activeAt)}</span>
+            <span class="fm-name"><span class="fm-repo">${escapeHtml(basename(s.repo))}</span> <span class="fm-chip">${mode}</span></span>
+            <span class="fm-when">active ${active}</span>
+            <span class="fm-branch">${escapeHtml(s.branch)}</span>
             <span class="fm-meta">${meta}${agent}</span>
-            <span class="fm-path">${escapeHtml(tildePath(s.repo))}</span>
+            <span class="fm-path"><bdi>${escapeHtml(tildePath(s.repo))}</bdi></span>
           </a>
         </li>`;
   });
@@ -439,7 +463,7 @@ async function indexPage(rows: readonly IndexRow[], now: number, uiDir: URL): Pr
           "Ask your coding agent to review a branch with follow-me. Each review opens here.",
           '<a class="fm-button" href="https://github.com/phanshiyu/follow-me#readme">How follow-me works</a>',
         )
-      : `      <h1 class="fm-title">Review sessions</h1>
+      : `      <h1 class="fm-title">All sessions</h1>
       <p class="fm-sub">${plural(items.length, "session")} on this computer, the most recently active first.</p>
       <ul class="fm-list">
 ${items.join("\n")}
