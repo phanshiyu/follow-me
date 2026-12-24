@@ -131,6 +131,8 @@ export type Host = {
 export type HostOptions = {
   /** 0 picks a free port. */
   readonly port: number;
+  /** follow-me's version, so a newer CLI knows to replace this server. */
+  readonly version?: string;
   /** How long the server waits for a new session after its last one ended. */
   readonly idleMs: number;
   readonly load: Loader;
@@ -1605,7 +1607,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
       return sendHtml(res, 200, await indexPage(rows, Date.now(), uiDir));
     }
     if (method === "GET" && path === "/api/health") {
-      return sendJson(res, 200, { app: HEALTH_APP, pid: process.pid });
+      return sendJson(res, 200, { app: HEALTH_APP, pid: process.pid, version: opts.version });
     }
     if (method === "GET" && path === "/api/sessions") {
       await restoring;

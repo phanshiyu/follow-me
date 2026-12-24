@@ -1,9 +1,19 @@
 /** A review server that dies and comes back: what was open stays open, and as it was. */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { closeSync, constants, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import {
+  closeSync,
+  constants,
+  cpSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { type Review, review, start } from "./draft-review.ts";
 
 const work = { base: { "a.js": "a\nb\n" }, tip: { "a.js": "a\nX\nY\nb\n" } };
@@ -161,4 +171,65 @@ test("the list of open reviews waits for the ones being brought back", async (t)
   release();
   await asked;
   assert.match(JSON.stringify(answer), /"branch":"feat"/);
+});
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+/** This follow-me under another version number, as an install from another day would be. */
+function follower(into: string, version: string): string {
+  const at = join(into, version);
+  mkdirSync(at, { recursive: true });
+  for (const part of ["src", "bin"]) cpSync(join(ROOT, part), join(at, part), { recursive: true });
+  const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  writeFileSync(join(at, "package.json"), JSON.stringify({ ...manifest, version }));
+  return join(at, "bin", "follow-me.ts");
+}
+
+/** follow-me as the agent runs it next, without holding up this process's requests. */
+function again(r: Review): Promise<number | null> {
+  const env = { ...process.env, HOME: r.home, FOLLOW_ME_HOME: r.stateDir };
+  const child = spawn(
+    process.execPath,
+    [join(ROOT, "bin", "follow-me.ts"), "--no-open", "--wait", "0"],
+    { cwd: r.repo.dir, env: { ...env, FOLLOW_ME_IDLE_MS: "600000" }, stdio: "ignore" },
+  );
+  return new Promise((resolve) => child.on("exit", resolve));
+}
+
+test("an older server is replaced, a newer one kept, and no review reads as ended", async (t) => {
+  const r = await review(t, work.base, work.tip);
+  await comment(r, "kept over the upgrade");
+  const health = async () => {
+    const response = await fetch(`http://127.0.0.1:${r.server().port}/api/health`);
+    return JSON.parse(await response.text());
+  };
+  const current = (await health()).version;
+
+  await r.crash(follower(r.home, "999.0.0"));
+  await statuses(r.url);
+  const newer = await health();
+  await again(r);
+  assert.deepEqual(await health(), newer);
+
+  await r.crash(follower(r.home, "0.0.1"));
+  await statuses(r.url);
+  assert.equal((await health()).version, "0.0.1");
+  const seen: number[] = [];
+  let over = false;
+  const running = again(r).then(() => {
+    over = true;
+  });
+  while (!over) {
+    const status = await fetch(`${r.url}api/state`).then(
+      (response) => response.status,
+      () => 0,
+    );
+    seen.push(status);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  await running;
+  await statuses(r.url);
+  assert.ok(!seen.includes(404), `${seen}`);
+  assert.equal((await health()).version, current);
+  assert.ok((await r.state()).text.includes("kept over the upgrade"));
 });

@@ -33,8 +33,11 @@ export type Review = {
   run(...args: string[]): { readonly code: number | null; readonly out: string };
   /** The review server's pid and port, from its record. */
   server(): { readonly pid: number; readonly port: number };
-  /** Kills the server outright and starts another on its port, as a crash and a restart would. */
-  crash(): Promise<void>;
+  /**
+   * Kills the server outright and starts another on its port, as a crash and a restart would;
+   * with `bin`, another follow-me's server.
+   */
+  crash(bin?: string): Promise<void>;
   /** The state folder the server keeps its records in. */
   readonly stateDir: string;
 };
@@ -120,8 +123,8 @@ async function gone(pid: number): Promise<void> {
 }
 
 /** A review server of its own process on this port, as the CLI starts one. */
-export function start(cwd: string, env: NodeJS.ProcessEnv, port: number): void {
-  const child = spawn(process.execPath, [BIN, "server", "run", "--port", String(port)], {
+export function start(cwd: string, env: NodeJS.ProcessEnv, port: number, bin = BIN): void {
+  const child = spawn(process.execPath, [bin, "server", "run", "--port", String(port)], {
     cwd,
     env,
     detached: true,
@@ -208,11 +211,11 @@ export async function review(
     },
     stateDir: state,
     server: () => JSON.parse(readFileSync(join(state, "server.json"), "utf8")),
-    crash: async () => {
+    crash: async (bin) => {
       const { pid, port } = JSON.parse(readFileSync(join(state, "server.json"), "utf8"));
       process.kill(pid, "SIGKILL");
       await gone(pid);
-      start(repo.dir, env, port);
+      start(repo.dir, env, port, bin);
     },
   };
 }
