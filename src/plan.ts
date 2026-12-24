@@ -640,6 +640,7 @@ function placeConcerns(
   file: PlanFile,
   claims: Claims,
   issues: PlanIssue[],
+  limited: boolean,
 ): PlacedConcern[][] {
   const ids = new Set<string>();
   const placedPerCommit = file.commits.map((commit, k) => {
@@ -683,7 +684,9 @@ function placeConcerns(
       }
     });
     for (const [unit, count] of held) {
-      if (count > 1) issues.push({ kind: "too-many-concerns", unit, commit: k, count });
+      if (limited && count > 1) {
+        issues.push({ kind: "too-many-concerns", unit, commit: k, count });
+      }
     }
     return placed;
   });
@@ -739,8 +742,9 @@ function project(
   file: PlanFile,
   claims: Claims,
   issues: PlanIssue[],
+  limited: boolean,
 ): ProjectedCommit[] {
-  const concerns = placeConcerns(diff, file, claims, issues);
+  const concerns = placeConcerns(diff, file, claims, issues, limited);
   const offers = placeOffers(file, issues);
   const { stateAt, tipOf } = projector(diff, claims.owners);
   const present = new Map<RepoPath, boolean>();
@@ -856,11 +860,17 @@ function sectionOrder(file: PlanFile): PlanIssue[] {
 /**
  * Judges a draft against the diff. `frozen` re-checks a plan that already passed when it was
  * frozen: section order is a rule for drafts, so a plan frozen before it was one still fits.
+ * `draft` judges a view of a working draft, where edits have emptied commits and merged hunks that
+ * each carried a concern: both are allowed.
  */
 export function validatePlan(
   diff: Diff,
   draft: unknown,
-  opts: { readonly lastReview?: Review | null; readonly frozen?: boolean } = {},
+  opts: {
+    readonly lastReview?: Review | null;
+    readonly frozen?: boolean;
+    readonly draft?: boolean;
+  } = {},
 ): Verdict {
   const parsed = parsePlanFile(draft);
   if (Array.isArray(parsed)) return { ok: false, issues: parsed };
@@ -878,7 +888,9 @@ export function validatePlan(
   }
   file.commits.forEach((c, k) => {
     if (c.message.trim() === "") issues.push({ kind: "empty-message", commit: k });
-    if (c.units.length === 0) issues.push({ kind: "empty-commit", commit: k });
+    if (c.units.length === 0 && opts.draft !== true) {
+      issues.push({ kind: "empty-commit", commit: k });
+    }
   });
   issues.push(...offerLimits(file));
   if (opts.frozen !== true) issues.push(...sectionOrder(file));
@@ -887,7 +899,8 @@ export function validatePlan(
   const claims = claim(diff, file, assignment);
   issues.push(...assignment);
   // Tree checks on an incomplete assignment would only repeat the assignment issues.
-  const commits = assignment.length === 0 ? project(diff, file, claims, issues) : [];
+  const limited = opts.draft !== true;
+  const commits = assignment.length === 0 ? project(diff, file, claims, issues, limited) : [];
 
   const review = opts.lastReview ?? null;
   const commentIds = new Set(review?.comments.map((c) => c.id));
