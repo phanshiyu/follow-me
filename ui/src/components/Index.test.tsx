@@ -59,27 +59,20 @@ test("the open index lists commits under their sections, marks them, and follows
 
   const first = indexEntry(/^1 · Add the number guard import$/);
   await expect.element(first).toHaveAttribute("aria-current", "location");
-  await expect
-    .element(index().getByRole("list", { name: "Files in commit 1" }))
-    .toHaveTextContent("src/lib.js");
   await expect.element(indexEntry("2 · Guard add · 1 open thread · 1 agent concern")).toBeVisible();
 
   await goToCommit(/^5 · Step 5/);
   await expect.element(first).not.toHaveAttribute("aria-current");
-  await expect.element(index().getByRole("list", { name: "Files in commit 5" })).toBeVisible();
-  await expect
-    .element(index().getByRole("list", { name: "Files in commit 1" }))
-    .not.toBeInTheDocument();
   await expect.element(page.getByRole("heading", { name: "Step 5", level: 2 })).toBeInViewport();
 
   await page.getByRole("checkbox", { name: "Read commit 5" }).click();
-  await expect.element(index().getByText("1 of 8 read · 1 open thread")).toBeVisible();
+  await expect.element(index().getByText("1 of 8 read", { exact: true })).toBeVisible();
   await expect
     .element(index().getByRole("progressbar", { name: "Commits read" }))
     .toHaveAttribute("aria-valuenow", "1");
 });
 
-test("a reply the reviewer has not read puts a dot on its commit", async () => {
+test("a reply the reviewer has not read is named on its commit", async () => {
   const { server } = await renderReview(sectioned());
   server.push({
     type: "reply",
@@ -133,13 +126,4 @@ test("below 1280px the index starts as the rail, and a plan without sections is 
   await index().getByRole("button", { name: "Show index" }).click();
   await expect.element(indexEntry(/^8 · Step 8/)).toBeVisible();
   await expect.element(index().getByRole("heading")).not.toBeInTheDocument();
-});
-
-test("the legend says what the marks mean", async () => {
-  await renderReview(sectioned());
-  await index().getByRole("button", { name: "What the marks mean" }).click();
-  for (const meaning of ["Read", "Open threads", "New from the agent", "Agent concerns to decide"])
-    await expect
-      .element(page.getByRole("dialog").getByText(meaning, { exact: true }))
-      .toBeVisible();
 });

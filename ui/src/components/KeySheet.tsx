@@ -1,4 +1,5 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Kbd } from "@/components/ui/kbd";
 import { isMac } from "../lib/definition.ts";
 import { useSingleKeys } from "../lib/prefs.ts";
 
@@ -63,12 +64,9 @@ function Keys({ keys }: { keys: string }) {
   return (
     <span className="flex shrink-0 gap-1">
       {keys.split("  ").map((key) => (
-        <kbd
-          key={key}
-          className="min-w-6 whitespace-nowrap rounded-sm border border-border border-b-2 bg-background px-1.5 py-px text-center font-mono text-xs"
-        >
+        <Kbd key={key} className="min-w-6 whitespace-nowrap">
           {key}
-        </kbd>
+        </Kbd>
       ))}
     </span>
   );

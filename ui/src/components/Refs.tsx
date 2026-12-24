@@ -11,6 +11,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { isMac } from "../lib/definition.ts";
 import { HISTORY_LIMIT } from "../lib/history.ts";
@@ -323,7 +324,7 @@ export function WalkthroughBar() {
             disabled={walk.step === 0}
             onClick={() => walking.move(-1)}
           >
-            ‹ <kbd>,</kbd>
+            ‹ <Kbd>,</Kbd>
           </Button>
           <Button
             variant="outline"
@@ -332,10 +333,10 @@ export function WalkthroughBar() {
             disabled={walk.step === walk.placed.length - 1}
             onClick={() => walking.move(1)}
           >
-            <kbd>.</kbd> ›
+            <Kbd>.</Kbd> ›
           </Button>
           <span className="hidden shrink-0 text-muted-foreground text-xs xl:inline">
-            <kbd>{MAC ? "⌥←" : "Alt+←"}</kbd> back to the reply
+            <Kbd>{MAC ? "⌥←" : "Alt+←"}</Kbd> back to the reply
           </span>
           <Button variant="ghost" size="xs" aria-label="End the walkthrough" onClick={walking.end}>
             Esc
@@ -566,9 +567,9 @@ export function RefBody({
           onClick={() => startAt(0)}
         >
           Walk through {placed.length} places
-          <kbd aria-hidden className="font-sans opacity-70">
+          <span aria-hidden className="opacity-70">
             ⏎
-          </kbd>
+          </span>
         </Button>
       ) : null}
       <Markdown text={text} numberOf={numberOf} chip={chip} />

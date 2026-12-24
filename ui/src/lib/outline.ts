@@ -93,13 +93,6 @@ function stillOpen(marks: readonly Marks[]): string[] {
   return parts;
 }
 
-/** "3 of 8 read · 2 open threads", the open part only when there are any. */
-export function progressOf(marks: readonly Marks[]): string {
-  const open = marks.reduce((sum, m) => sum + m.open, 0);
-  const line = viewedOf(marks);
-  return open === 0 ? line : `${line} · ${count(open, "open thread", "open threads")}`;
-}
-
 /** Unread agent words per commit index, from the notices and where each thread sits. */
 export function unreadByCommit(
   unread: readonly Notice[],

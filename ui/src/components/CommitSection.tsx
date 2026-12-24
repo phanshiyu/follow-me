@@ -22,6 +22,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { cardsAt } from "../lib/answers.ts";
 import { api } from "../lib/api.ts";
@@ -726,9 +727,7 @@ function EndOfCommit({ last, off, onRead }: { last: boolean; off: boolean; onRea
           {last ? "Mark read" : "Mark read & continue"}
         </span>
         {last ? null : <ArrowDownIcon aria-hidden />}
-        <kbd className="ml-1 rounded-sm border border-border px-1 font-mono text-caption text-muted-foreground">
-          v
-        </kbd>
+        <Kbd className="ml-1 text-muted-foreground">v</Kbd>
       </Button>
     </div>
   );

@@ -9,7 +9,6 @@ import {
   indexOpenAtStart,
   leftOf,
   type Marks,
-  progressOf,
   standingOf,
   unreadByCommit,
 } from "./outline.ts";
@@ -51,17 +50,6 @@ test("an entry names its number, title and every mark, counted in words", () => 
       blockers: 0,
     }),
   ).toBe("4 · Guard add · read · 2 open threads · 1 unread agent reply · 2 agent concerns");
-});
-
-test("the progress line counts read commits and open threads across the branch", () => {
-  expect(progressOf([{ ...none, viewed: true }, none, none])).toBe("1 of 3 read");
-  expect(
-    progressOf([
-      { ...none, viewed: true, open: 1 },
-      { ...none, open: 1 },
-    ]),
-  ).toBe("1 of 2 read · 2 open threads");
-  expect(progressOf([{ ...none, viewed: true }])).toBe("All 1 read");
 });
 
 test("the standing at the end adds undecided concerns", () => {

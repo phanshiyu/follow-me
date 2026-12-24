@@ -1,14 +1,13 @@
-import { CheckIcon, CircleHelpIcon } from "lucide-react";
-import { type KeyboardEvent, useEffect, useMemo, useRef } from "react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { CheckIcon, PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef } from "react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { filesOf, sectionLabel, titleOf } from "../lib/commit.ts";
-import { describeEntry, groupsOf, type Marks, progressOf, unreadByCommit } from "../lib/outline.ts";
+import { sectionLabel, titleOf } from "../lib/commit.ts";
+import { describeEntry, groupsOf, type Marks, unreadByCommit, viewedOf } from "../lib/outline.ts";
 import { badgesOf } from "../lib/stack.ts";
-import { curly } from "../lib/title.ts";
+import { bareTitle } from "../lib/title.ts";
 import { fromPointer, scrollToCommit, useCoverage, useCurrent, usePage } from "../page.tsx";
-import { useDerived, usePlacements, useReview } from "../store.tsx";
+import { usePlacements, useReview } from "../store.tsx";
 
 /** The marks of every commit, by index. */
 export function useMarks(): readonly Marks[] {
@@ -81,92 +80,61 @@ function useKeepInView(current: number) {
   return scroller;
 }
 
-/**
- * The count of open threads, raised after the title like a note's numeral, in violet; underlined
- * while the agent has the last word.
- */
-function OpenCount({ open, waiting }: { open: number; waiting: boolean }) {
+/** The threads waiting on the reviewer, raised after the title like a note's numeral, in violet. */
+function WaitingCount({ waiting }: { waiting: number }) {
   return (
     <sup
       aria-hidden
-      className={cn(
-        "ml-0.5 font-sans font-semibold text-caption text-violet-ink tabular-nums",
-        waiting && "underline decoration-violet-ink underline-offset-2",
-      )}
+      data-waiting
+      className="ml-0.5 font-sans font-semibold text-caption text-violet-ink tabular-nums"
     >
-      {open}
+      {waiting}
     </sup>
   );
 }
 
-const ConcernDot = ({ blocker = false }: { blocker?: boolean }) => (
+const ConcernDot = ({ blocker, className }: { blocker: boolean; className?: string }) => (
   <span
     data-concern-mark={blocker ? "blocker" : "concern"}
-    className={cn("inline-block size-1.5 rounded-full", blocker ? "bg-vermilion" : "bg-amber-ink")}
+    className={cn(
+      "inline-block size-1.5 rounded-full",
+      blocker ? "bg-vermilion" : "bg-amber-ink",
+      className,
+    )}
   />
 );
-const UnreadDot = ({ className }: { className?: string }) => (
-  <span className={cn("size-1.5 rounded-full bg-violet-ink", className)} />
-);
 
-/** What the marks in the index mean, from the ? in its footer. */
-function Legend() {
+/**
+ * An entry's title with its marks after it. The marks stay with the last word, so a dot never
+ * wraps to a line of its own.
+ */
+function EntryTitle({ title, marks }: { title: string; marks: Marks }) {
+  if (marks.waiting === 0 && marks.undecided === 0) return title;
+  const cut = title.lastIndexOf(" ") + 1;
+  // A very long last word must still be free to break.
+  const at = title.length - cut > 16 ? title.length : cut;
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label="What the marks mean"
-          className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))]"
-        >
-          <CircleHelpIcon aria-hidden className="size-4" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-64 text-sm">
-        <dl className="grid grid-cols-[2rem_1fr] items-center gap-x-2 gap-y-2">
-          <dt className="flex justify-center">
-            <CheckIcon aria-hidden className="size-3.5 text-add" />
-          </dt>
-          <dd>Read</dd>
-          <dt className="flex justify-center">
-            <OpenCount open={2} waiting={false} />
-          </dt>
-          <dd>Open threads</dd>
-          <dt className="flex justify-center">
-            <OpenCount open={2} waiting />
-          </dt>
-          <dd>The agent spoke last; your turn</dd>
-          <dt className="flex justify-center">
-            <UnreadDot />
-          </dt>
-          <dd>New from the agent</dd>
-          <dt className="flex justify-center">
-            <ConcernDot />
-          </dt>
-          <dd>Agent concerns to decide</dd>
-          <dt className="flex justify-center">
-            <ConcernDot blocker />
-          </dt>
-          <dd>A blocker among them</dd>
-        </dl>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-function Kbd({ children }: { children: string }) {
-  return (
-    <kbd className="rounded-sm border bg-background px-1 font-mono text-caption">{children}</kbd>
+    <>
+      {title.slice(0, at)}
+      <span className="whitespace-nowrap">
+        {title.slice(at)}
+        {marks.waiting > 0 ? <WaitingCount waiting={marks.waiting} /> : null}
+        {marks.undecided > 0 ? (
+          <span aria-hidden className="ml-1.5 inline-flex -translate-y-px align-middle">
+            <ConcernDot blocker={marks.blockers > 0} />
+          </span>
+        ) : null}
+      </span>
+    </>
   );
 }
 
 /**
- * The index: every commit under its section heading with its marks, the current one shaded with
- * its files beneath. Clicking a commit scrolls to it.
+ * The index: every commit under its section heading, marked with the threads waiting on the
+ * reviewer and the concerns to decide, the current one with a bar. Clicking a commit scrolls to it.
  */
 function IndexPanel() {
   const { state } = useReview();
-  const { units } = useDerived();
   const { setIndexOpen } = usePage();
   const current = useCurrent();
   const marks = useMarks();
@@ -175,28 +143,22 @@ function IndexPanel() {
   const viewed = marks.filter((m) => m.viewed).length;
   return (
     <>
-      <div className="flex h-12 shrink-0 items-end justify-between pr-3 pb-1 pl-5">
+      <div className="flex h-12 shrink-0 items-center justify-between pt-2 pr-2 pl-5">
         <span className="smallcaps font-serif text-[17px] text-foreground">Contents</span>
-        <button
-          type="button"
-          aria-label="Hide index"
-          title="Hide index ([)"
-          className="flex items-center gap-1 rounded-sm px-1 py-0.5 text-muted-foreground text-xs hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-          onClick={() => setIndexOpen(false)}
-        >
-          <Kbd>[</Kbd> hide
-        </button>
+        <IndexToggle label="Hide index" onClick={() => setIndexOpen(false)}>
+          <PanelLeftCloseIcon aria-hidden />
+        </IndexToggle>
       </div>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside */}
       <div
         ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto pt-1 pb-3"
+        className="scroll-fade-y min-h-0 flex-1 overflow-y-auto pt-1 pb-3"
         onKeyDown={onEntryKeys}
       >
         {groups.map((group) => (
           <div key={`${group.section}-${group.commits[0]?.index}`}>
             {group.section === null ? null : (
-              <h3 className="smallcaps flex items-center gap-2.5 pt-4 pr-4 pb-1 pl-5 font-normal font-serif text-entry text-muted-foreground after:h-px after:flex-1 after:bg-border">
+              <h3 className="smallcaps pt-5 pr-4 pb-1 pl-5 font-normal font-serif text-muted-foreground text-ui">
                 {sectionLabel(group.section)}
               </h3>
             )}
@@ -219,6 +181,7 @@ function IndexPanel() {
                       tabIndex={here ? 0 : -1}
                       aria-current={here ? "location" : undefined}
                       aria-label={describeEntry(commit, mine)}
+                      title={titleOf(commit.message)}
                       onClick={(event) =>
                         scrollToCommit(commit.index, { smooth: fromPointer(event) })
                       }
@@ -231,42 +194,16 @@ function IndexPanel() {
                             : "text-foreground/90 hover:text-foreground",
                       )}
                     >
-                      <span className="relative w-4 shrink-0 text-right text-ochre-ink tabular-nums oldstyle-nums">
+                      <span className="w-5 shrink-0 text-right text-ochre-ink tabular-nums oldstyle-nums">
                         {commit.index + 1}
-                        {mine.unread > 0 ? (
-                          <UnreadDot className="absolute top-2 -left-2.5" />
-                        ) : null}
                       </span>
                       <span className="min-w-0 flex-1 [overflow-wrap:anywhere] group-hover/entry:underline group-hover/entry:decoration-border group-hover/entry:underline-offset-4">
-                        {curly(titleOf(commit.message))}
-                        {mine.open > 0 ? (
-                          <OpenCount open={mine.open} waiting={mine.waiting > 0} />
-                        ) : null}
-                        {mine.undecided > 0 ? (
-                          <span
-                            aria-hidden
-                            className="ml-1.5 inline-flex -translate-y-px align-middle"
-                          >
-                            <ConcernDot blocker={mine.blockers > 0} />
-                          </span>
-                        ) : null}
+                        <EntryTitle title={bareTitle(commit.message)} marks={mine} />
                       </span>
                       {mine.viewed ? (
                         <CheckIcon aria-hidden className="mt-1 size-3.5 shrink-0 text-add" />
                       ) : null}
                     </button>
-                    {here ? (
-                      <ul
-                        aria-label={`Files in commit ${commit.index + 1}`}
-                        className="space-y-0.5 pt-0.5 pr-4 pb-2 pl-[46px] font-mono text-ui text-muted-foreground"
-                      >
-                        {filesOf(commit, units).map((file) => (
-                          <li key={file.path} className="[overflow-wrap:anywhere]">
-                            {file.path}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
                   </li>
                 );
               })}
@@ -274,26 +211,52 @@ function IndexPanel() {
           </div>
         ))}
       </div>
-      <div className="shrink-0 border-border border-t px-5 pt-2.5 pb-3 text-muted-foreground">
+      {/* The foot's top edge is the track of how far the reading has come. */}
+      <div className="shrink-0 text-muted-foreground">
         <div
           role="progressbar"
           aria-label="Commits read"
           aria-valuemin={0}
           aria-valuemax={marks.length}
           aria-valuenow={viewed}
-          className="mb-2 h-px bg-border"
+          className="h-px bg-border"
         >
           <div
             className="h-px bg-foreground transition-[width] duration-300"
             style={{ width: `${marks.length === 0 ? 0 : (100 * viewed) / marks.length}%` }}
           />
         </div>
-        <div className="flex items-center justify-between gap-2">
-          <span className="meta tabular-nums">{progressOf(marks)}</span>
-          <Legend />
-        </div>
+        <p className="meta px-5 py-3 tabular-nums">{viewedOf(marks)}</p>
       </div>
     </>
+  );
+}
+
+/** The one button that shows or hides the index, at either of its sizes. */
+function IndexToggle({
+  label,
+  className,
+  onClick,
+  children,
+}: {
+  label: string;
+  className?: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={`${label} ([)`}
+      className={cn(
+        "flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)] [&_svg]:size-4",
+        className,
+      )}
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -307,15 +270,13 @@ function IndexRail() {
   const groups = groupsOf(state.commits);
   return (
     <TooltipProvider delayDuration={150}>
-      <button
-        type="button"
-        aria-label="Show index"
-        title="Show index ([)"
-        className="mx-auto mt-2 mb-1 flex shrink-0 rounded-sm px-1 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      <IndexToggle
+        label="Show index"
+        className="mx-auto mt-2 mb-1"
         onClick={() => setIndexOpen(true)}
       >
-        <Kbd>[</Kbd>
-      </button>
+        <PanelLeftOpenIcon aria-hidden />
+      </IndexToggle>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside */}
       <div
         ref={scroller}
@@ -358,14 +319,22 @@ function IndexRail() {
                               className="absolute top-0.5 right-1 size-2.5 text-add"
                             />
                           ) : null}
-                          <span aria-hidden className="absolute right-1 bottom-1 flex gap-0.5">
-                            {mine !== undefined && mine.unread > 0 ? (
-                              <span className="size-1.5 rounded-full bg-violet-ink" />
-                            ) : null}
-                            {mine !== undefined && mine.undecided > 0 ? (
+                          {/* Level with the number: threads to its left, concerns to its right. */}
+                          {mine !== undefined && mine.waiting > 0 ? (
+                            <span
+                              aria-hidden
+                              data-waiting
+                              className="absolute top-1/2 left-1.5 size-1.5 -translate-y-1/2 rounded-full bg-violet-ink"
+                            />
+                          ) : null}
+                          {mine !== undefined && mine.undecided > 0 ? (
+                            <span
+                              aria-hidden
+                              className="absolute top-1/2 right-1.5 flex -translate-y-1/2"
+                            >
                               <ConcernDot blocker={mine.blockers > 0} />
-                            ) : null}
-                          </span>
+                            </span>
+                          ) : null}
                         </button>
                       </TooltipTrigger>
                       <TooltipContent side="right" sideOffset={6}>

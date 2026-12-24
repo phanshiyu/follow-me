@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
@@ -279,9 +280,7 @@ export function SubmitDialog({
             onClick={() => void submit()}
           >
             Submit and hand off
-            <kbd className="ml-1 rounded-sm bg-primary-foreground/15 px-1 font-mono font-normal text-[11px]">
-              {SUBMIT_KEYS}
-            </kbd>
+            <Kbd className="ml-1 border-primary-foreground/30 font-normal">{SUBMIT_KEYS}</Kbd>
           </WriteButton>
         </DialogFooter>
       </DialogContent>
