@@ -78,6 +78,11 @@ function tipLines(hunk: TextHunk, units: Units): number[] {
   });
 }
 
+/** The tip line of a hunk's body row, or of the one that follows a removed row. */
+export function tipLineAt(hunk: TextHunk, units: Units, row: number): number | null {
+  return tipLines(hunk, units)[row] ?? null;
+}
+
 /** The body row a hunk comment points at first: its first picked row, else its first change. */
 function firstRow(comment: Comment, hunk: TextHunk): number {
   const { anchor } = comment;

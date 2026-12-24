@@ -16,7 +16,7 @@ import {
 import { type CoverageJson, serializeCoverage, staleFiles } from "./coverage.ts";
 import { type DefinitionIndex, definitionIndex, isIdentifier } from "./definition.ts";
 import { isRepoPath } from "./diff.ts";
-import { carryConcerns, carrySession } from "./evolve.ts";
+import { carryConcerns, carrySession, tipLineAt } from "./evolve.ts";
 import { refuseStateLinks } from "./links.ts";
 import { liveDrafts } from "./live.ts";
 import { isConcernId, isOfferId, isPlanVersion } from "./plan.ts";
@@ -28,6 +28,7 @@ import {
   readCoverageIn,
   SessionFileError,
 } from "./session.ts";
+import { idsOfUnit, placeAnchor, rowsAround, shownUnits } from "./shown.ts";
 import type {
   AgentPresence,
   Anchor,
@@ -36,10 +37,14 @@ import type {
   CarriedConcern,
   CarriedRef,
   CheckResult,
+  CodeRef,
   Comment,
   CommentId,
+  CommentPlace,
   ConcernDecision,
   ConcernId,
+  DraftCommit,
+  DraftState,
   Excluded,
   HostedSummary,
   LockToken,
@@ -53,6 +58,7 @@ import type {
   Review,
   ReviewDraft,
   ReviewMode,
+  RowId,
   ServerEvent,
   SessionAnchor,
   SessionComment,
@@ -88,6 +94,8 @@ export type Loaded = {
   readonly reviewsDir: string;
   readonly state: ReviewState;
   readonly release: () => void;
+  /** The row ids of the plan's own hunks, by which a comment follows its lines in a draft. */
+  readonly rows?: ReadonlyMap<UnitId, readonly RowId[]>;
   /** The review before this version and what this plan answered in it; null at the first. */
   readonly previous: PreviousVersion | null;
   /** Each comment of `previous` placed on this version's diff, in the same order. */
@@ -725,6 +733,7 @@ function hostSession(
   load: Loader,
   graceMs: number,
   handoffMs: number,
+  draftNow: () => DraftState | null,
 ) {
   const openedAt = Date.now();
   let view = viewOf(registration, loaded, draft);
@@ -878,18 +887,145 @@ function hostSession(
     return writes;
   };
 
+  /** The plan as the page shows it now: the draft's units and commits over the plan's. */
+  const shown = () => {
+    const draft = draftNow();
+    const units = shownUnits(
+      new Map(view.loaded.state.units.map((u): [UnitId, Unit] => [u.id, u])),
+      draft?.files ?? [],
+    );
+    const drafted = new Map(
+      (draft?.files ?? []).flatMap((f) =>
+        f.units.map((u): [UnitId, readonly RowId[]] => [u.id, u.rows]),
+      ),
+    );
+    const idsOf = (unit: UnitId) => drafted.get(unit) ?? view.loaded.rows?.get(unit);
+    const commits: readonly DraftCommit[] = draft?.commits ?? view.loaded.state.commits;
+    return { draft, units, idsOf, commits };
+  };
+
+  /**
+   * Where the comments whose lines a draft moved are now, by id: those said on this version, and
+   * those carried into it.
+   */
+  const places = (): Record<string, CommentPlace> => {
+    const now = shown();
+    if (now.draft === null) return {};
+    const plan = view.loaded.rows ?? new Map();
+    const carried = (view.earlier ?? []).flatMap(({ comment, unit, offsets }) =>
+      unit === null || offsets === null
+        ? []
+        : [{ id: comment.id, anchor: onRows(comment, unit, offsets), context: comment.context }],
+    );
+    return Object.fromEntries(
+      [...view.comments.values(), ...carried].flatMap((c): [string, CommentPlace][] => {
+        const place = placeAnchor(c, plan, now);
+        return place === null ? [] : [[c.id, place]];
+      }),
+    );
+  };
+
+  /** A comment's anchor as it sits on a hunk of this version. */
+  const onRows = (comment: Comment, unit: UnitId, offsets: readonly number[]): Anchor => {
+    const commit = "commit" in comment.anchor ? comment.anchor.commit : 0;
+    return { kind: "hunk", unit, commit, changes: [], offsets };
+  };
+
+  /**
+   * What is carried into the next plan, placed by the names its rows had where they were shown.
+   * Line numbers and hunk ids say less: a new plan has its own, and lines that read the same are
+   * told apart by their names alone.
+   */
+  const followed = (earlier: Earlier, was: ReturnType<typeof shown>, next: Loaded): Earlier => {
+    const units = new Map(next.state.units.map((u): [UnitId, Unit] => [u.id, u]));
+    const there = { units, idsOf: (u: UnitId) => next.rows?.get(u), commits: next.state.commits };
+    const sources = new Map(
+      [
+        ...(view.earlier ?? []).map((c) => ({ ...c, id: c.comment.id })),
+        ...[...view.comments.values()].map((c) => ({
+          id: c.id,
+          unit: c.anchor.kind === "hunk" ? c.anchor.unit : null,
+          offsets: c.anchor.kind === "hunk" ? (c.anchor.offsets ?? null) : null,
+          since: null,
+          comment: c,
+        })),
+      ].map((source) => [source.id, source]),
+    );
+    const comments = earlier.comments.map((carried) => {
+      const source = sources.get(carried.comment.id);
+      const unit = source?.unit ?? null;
+      const offsets = source?.offsets ?? null;
+      if (source === undefined || unit === null || offsets === null) return carried;
+      const ids = offsets.flatMap((o) => was.idsOf(unit)?.[o] ?? []);
+      if (ids.length !== offsets.length || ids.length === 0) return carried;
+      const anchor = { ...onRows(carried.comment, unit, offsets), rows: ids, near: [] };
+      const { context } = carried.comment;
+      const place = placeAnchor({ anchor, context }, new Map(), there);
+      if (place === null) return carried;
+      const hunk = units.get(place.unit);
+      const first = place.offsets[0];
+      const newLine =
+        hunk?.kind === "hunk" && first !== undefined ? tipLineAt(hunk, units, first) : null;
+      const since = source.since ?? (place.changed ? view.loaded.state.version : null);
+      const { changed } = place;
+      return { ...carried, unit: place.unit, offsets: place.offsets, changed, newLine, since };
+    });
+    return { ...earlier, comments };
+  };
+
+  /** A comment on a draft hunk keeps its rows' ids even when its sender gave none. */
+  const named = (comment: Comment): Comment => {
+    const { anchor } = comment;
+    if (anchor.kind !== "hunk" || anchor.rows !== undefined) return comment;
+    const ids = idsOfUnit(shown().units.get(anchor.unit));
+    if (ids === undefined) return comment;
+    const rows = anchor.offsets === undefined ? { rows: ids } : rowsAround(ids, anchor.offsets);
+    return { ...comment, anchor: { ...anchor, ...rows } };
+  };
+
+  /** Refs with the row ids of the lines they name, as those are shown now. */
+  const tracked = <T extends { readonly refs?: readonly CodeRef[] }>(said: T): T => {
+    if (said.refs === undefined) return said;
+    const now = shown();
+    const hunks = [...now.units.values()].flatMap((u) => (u.kind === "hunk" ? [u] : []));
+    const refs = said.refs.map((ref) => {
+      const { lines, path } = ref;
+      if (lines === null) return ref;
+      const rows = hunks
+        .filter((hunk) => hunk.path === path)
+        .flatMap((hunk) =>
+          hunk.body.flatMap((line, i): [number, RowId][] => {
+            const at = tipLineAt(hunk, now.units, i);
+            const id = now.idsOf(hunk.id)?.[i];
+            const named = line.op !== "-" && at !== null && id !== undefined;
+            return named && at >= lines.start && at <= lines.end ? [[at, id]] : [];
+          }),
+        )
+        .sort(([a], [b]) => a - b)
+        .map(([, id]) => id);
+      // Lines the page does not hold are left to their numbers and quote.
+      return rows.length === lines.end - lines.start + 1 ? { ...ref, rows } : ref;
+    });
+    return { ...said, refs };
+  };
+
   const accept = (parsed: Comment | string): Comment => {
     if (typeof parsed === "string") throw new HttpError(400, `malformed comment: ${parsed}`);
     if (!COMMENT_ID.test(parsed.id)) throw new HttpError(400, "malformed comment: bad id");
     const { anchor } = parsed;
-    if (anchor.kind !== "plan" && anchor.commit >= view.loaded.state.commits.length) {
+    const now = shown();
+    // A draft may add a commit, for lines that are in none yet.
+    if (anchor.kind !== "plan" && anchor.commit >= now.commits.length) {
       throw new HttpError(400, "anchor commit out of range");
     }
-    if (anchor.kind === "hunk" && !view.unitIds.has(anchor.unit)) {
+    // Rows say where the lines are even when a save has since replaced the unit they were in.
+    const known = anchor.kind !== "hunk" || now.units.has(anchor.unit);
+    if (!known && !(now.draft !== null && anchor.kind === "hunk" && anchor.rows !== undefined)) {
       throw new HttpError(400, "anchor names an unknown unit");
     }
-    if (anchor.kind === "hunk" && anchor.offsets !== undefined) {
-      const rows = view.hunkRows.get(anchor.unit);
+    if (known && anchor.kind === "hunk" && anchor.offsets !== undefined) {
+      const unit = now.units.get(anchor.unit);
+      const rows = unit?.kind === "hunk" ? unit.body.length : undefined;
       if (rows === undefined) throw new HttpError(400, "anchor.offsets names a unit without rows");
       if (anchor.offsets.some((o) => o >= rows)) {
         throw new HttpError(400, `anchor.offsets is out of range, the unit has ${rows} rows`);
@@ -931,10 +1067,23 @@ function hostSession(
       ...(coverage === null ? {} : { coverage }),
     };
   };
-  const unitsOf = (): Map<UnitId, Unit> =>
-    new Map(view.loaded.state.units.map((u): [UnitId, Unit] => [u.id, u]));
-  const report = async (finished: Review): Promise<string> =>
-    renderReport(finished, view.loaded.state.commits, unitsOf(), await reportOptions());
+  /** A review with its comments where their lines are now, for what is told about it. */
+  const placed = (finished: Review): Review => {
+    const at = places();
+    return {
+      ...finished,
+      comments: finished.comments.map((c) => {
+        const place = at[c.id];
+        if (place === undefined) return c;
+        const { changed: _changed, ...to } = place;
+        return { ...c, anchor: { kind: "hunk" as const, ...to } };
+      }),
+    };
+  };
+  const report = async (finished: Review): Promise<string> => {
+    const now = shown();
+    return renderReport(placed(finished), now.commits, now.units, await reportOptions());
+  };
 
   /** Writes reviews/vN.json and its report once, and removes the autosave. */
   const writeReview = async (finished: Review): Promise<string> => {
@@ -1002,6 +1151,7 @@ function hostSession(
     }),
     snapshot: () => ({
       ...view.loaded.state,
+      rows: Object.fromEntries(view.loaded.rows ?? []),
       comments: [...view.comments.values()],
       concerns: [...view.decisions.values()],
       resolved: [...view.resolved],
@@ -1119,17 +1269,26 @@ function hostSession(
       );
       return found.map((c) => (c.unit === null ? c : { ...c, preview: [] }));
     },
-    reportItems: async () =>
-      reportItems(review(), view.loaded.state.commits, unitsOf(), await reportOptions()),
+    reportItems: async () => {
+      const now = shown();
+      return reportItems(placed(review()), now.commits, now.units, await reportOptions());
+    },
+    places,
+    /** Whether a comment was made on lines that are no longer as it saw them. */
+    stale: (id: CommentId): boolean => places()[id] !== undefined,
     add: async (raw: unknown): Promise<CommentId> => {
       open();
       if (!isRecord(raw)) throw new HttpError(400, "malformed comment");
       const commentId = mintCommentId(
         new Set([...view.comments.keys(), ...(view.earlier ?? []).map((c) => c.comment.id)]),
       );
-      const comment = withReplies(
-        accept(parseComment({ ...raw, id: commentId, createdAt: new Date().toISOString() })),
-        undefined,
+      const comment = tracked(
+        named(
+          withReplies(
+            accept(parseComment({ ...raw, id: commentId, createdAt: new Date().toISOString() })),
+            undefined,
+          ),
+        ),
       );
       const problem = comment.offer === undefined ? null : offerProblem(view, comment.offer);
       if (problem !== null) throw new HttpError(400, problem);
@@ -1198,11 +1357,11 @@ function hostSession(
           .flatMap((c) => c.replies ?? [])
           .map((r) => r.id),
       );
-      const reply: Reply = {
+      const reply: Reply = tracked({
         id: mintReplyId(taken),
         ...parsed,
         createdAt: new Date().toISOString(),
-      };
+      });
       if (comment !== undefined) {
         view.comments.set(comment.id, { ...comment, replies: [...(comment.replies ?? []), reply] });
       } else if (earlier !== undefined) {
@@ -1326,7 +1485,17 @@ function hostSession(
           { ...view.registration, version, hash, lockToken: null },
           view.loaded.release,
         );
-        const earlier = continued(view, next);
+        // Only now that the next plan stands is anything moved, so a failed swap changes nothing.
+        // The next plan holds what the draft did, so each comment goes to it from where its
+        // lines are now, not from where it was first made.
+        const at = places();
+        for (const [id, { changed: _changed, ...to }] of Object.entries(at)) {
+          const comment = view.comments.get(id);
+          if (comment === undefined) continue;
+          view.comments.set(id, { ...comment, anchor: { kind: "hunk", ...to } });
+        }
+        const was = shown();
+        const earlier = followed(continued(view, next, was.units), was, next);
         if (hasWork()) await writeReview(review());
         else {
           refuseStateLinks(view.draftFile);
@@ -1373,9 +1542,9 @@ function hostSession(
       ending = true;
       const finished = review();
       const file = await writeReview(finished);
-      const { commits } = view.loaded.state;
+      const now = shown();
       const handedOver = {
-        items: reportItems(finished, commits, unitsOf(), await reportOptions()),
+        items: reportItems(placed(finished), now.commits, now.units, await reportOptions()),
         markdown: await report(finished),
       };
       view.loaded.release();
@@ -1398,9 +1567,8 @@ function hostSession(
  * What the session carries from the open view into the next version: what it carried already and
  * what was said on this version, and the kept concerns the next plan lost, all on the next diff.
  */
-function continued(view: View, next: Loaded): Earlier {
+function continued(view: View, next: Loaded, oldUnits: ReadonlyMap<UnitId, Unit>): Earlier {
   const { state } = view.loaded;
-  const oldUnits = new Map(state.units.map((u): [UnitId, Unit] => [u.id, u]));
   const newUnits = new Map(next.state.units.map((u): [UnitId, Unit] => [u.id, u]));
   const comments = carrySession(
     sessionOf(view) ?? [],
@@ -1548,6 +1716,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
           opts.load,
           opts.agentGraceMs ?? AGENT_GRACE_MS,
           opts.handoffMs ?? HANDOFF_MS,
+          () => drafts.view(id),
         ),
       );
     pending.set(id, loading);
@@ -1658,7 +1827,12 @@ export function startServer(opts: HostOptions): Promise<Host> {
 
     const session = hosted(rawId);
     if (method === "GET" && rest === "/api/state") {
-      return sendJson(res, 200, { ...session.snapshot(), draft: drafts.view(session.id) });
+      const draft = drafts.view(session.id);
+      return sendJson(res, 200, {
+        ...session.snapshot(),
+        app: opts.version,
+        draft: draft === null ? null : { ...draft, places: session.places() },
+      });
     }
     if (method === "GET" && rest === "/api/events/stream") {
       const header = Number(req.headers["last-event-id"]);
@@ -1692,7 +1866,9 @@ export function startServer(opts: HostOptions): Promise<Host> {
       const { dir, mode, version } = session.registration;
       const stopDraft =
         page && mode === "split"
-          ? drafts.watch({ id: session.id, dir, version }, (change) => frame("draft", change))
+          ? drafts.watch({ id: session.id, dir, version }, (change) =>
+              frame("draft", { ...change, places: session.places() }),
+            )
           : () => {};
       const unfollow = session.follow(
         since,
@@ -1781,7 +1957,10 @@ export function startServer(opts: HostOptions): Promise<Host> {
       return sendJson(res, 200, await session.decide(concern, await readJson(req)));
     }
     if (method === "POST" && rest === "/api/comments") {
-      return sendJson(res, 201, { id: await session.add(await readJson(req)) });
+      const id = await session.add(await readJson(req));
+      // Made on lines a save has since replaced: the page is told where they are now.
+      if (session.stale(id)) drafts.nudge(session.id);
+      return sendJson(res, 201, { id });
     }
     const target = /^\/api\/comments\/([^/]+)$/.exec(rest ?? "")?.[1];
     if (target !== undefined && method === "PUT") {

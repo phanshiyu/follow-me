@@ -45,6 +45,8 @@ export type Drafts = {
   watch(session: DraftSession, send: (frame: DraftFrame) => void): () => void;
   /** The draft as last worked out, or null before there has been one. */
   view(id: SessionId): DraftState | null;
+  /** Sends the pages a frame although no file changed, for what is worked out per frame. */
+  nudge(id: SessionId): void;
   /** The session now shows another plan version, so its draft starts over. */
   move(id: SessionId, version: PlanVersion): void;
   drop(id: SessionId): void;
@@ -266,6 +268,12 @@ export function liveDrafts(options: { readonly jobMs?: number } = {}): Drafts {
       };
     },
     view: (id) => sessions.get(id)?.state ?? null,
+    nudge: (id) => {
+      const live = sessions.get(id);
+      if (live?.state === null || live === undefined) return;
+      const { rev: _rev, places: _places, files: _files, ...view } = live.state;
+      tell(live, { ...view, files: [], gone: [] });
+    },
     move: (id, version) => {
       const live = sessions.get(id);
       if (live === undefined) return;

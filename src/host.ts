@@ -20,6 +20,7 @@ import {
   parseEvent,
   parseEventBatch,
 } from "./comments.ts";
+import { plannedRows } from "./draft-plan.ts";
 import { carryComments } from "./evolve.ts";
 import { LinkedPathError } from "./links.ts";
 import { plainNumber, plainText } from "./plain.ts";
@@ -40,12 +41,15 @@ import {
   BranchMovedError,
   diffOfPlan,
   isAlive,
+  keepLineage,
   openSessionAt,
   SessionFileError,
   SessionLockedError,
   sessionComments,
   slugOf,
+  withLineage,
 } from "./session.ts";
+import { planHunkRows } from "./shown.ts";
 import type {
   CarriedComment,
   Comment,
@@ -245,6 +249,8 @@ async function loadHosted(
       throw new RegistrationError(`plan v${version} no longer fits ${branch}; check it again`);
     }
     const reviewsDir = session.reviewsDir();
+    await keepLineage(session, version);
+    const named = withLineage(dir, version, session.diff);
     const draft = await loadDraft(reviewsDir, version);
     const { comments } = draft;
     // A restart in the middle of a review that swapped: the draft names what was said before.
@@ -282,6 +288,12 @@ async function loadHosted(
       repo: session.root,
       reviewsDir,
       release,
+      rows: planHunkRows(
+        [...session.diff.textFiles.values()].map((file) => ({
+          hunks: file.hunks,
+          rows: plannedRows(verdict.plan, named, file),
+        })),
+      ),
       previous,
       carried,
       earlier,
