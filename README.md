@@ -37,13 +37,14 @@ The first run copies a skill into the agents it finds, such as Claude Code, Code
 - The change comes first, then the steps it calls, then the details. Every commit says why.
 - Pick a line and **Ask** or **Flag**. Your note sits in the margin and the answer appears under it.
 - In Claude Code the agent listens by itself. Comment and it answers, even while another agent works on a fix, and the thread says "Picked up". Other agents keep checking the page until you submit.
-- Ask for a change and the agent commits it to your branch. The page moves to the new code and keeps your threads.
+- Ask for a change and it shows on the page as the agent saves it, inside the commit it belongs to. Nothing is committed yet.
+- Press **Commit** when you're ready. Your branch gets one new commit, and `<branch>-split` gets the commits exactly as you read them. Then carry on: the page shows only what is new.
 - The agent draws where a picture helps, and runs your tests so you can see which new lines never ran.
 - Submit, and you get a short report. Your agent can post it to the merge request or pull request once you say yes.
 
 ## What it never does
 
-follow-me never changes your branch, your staged changes or your files. It keeps its notes in `.follow-me/`, which git ignores. The tidy commits go on a new `<branch>-split`, whose final tree must match yours, hash for hash. The only new commits on your branch are fixes you asked for.
+follow-me never edits your files, and changes your branch only when you press Commit: one commit, made through your own commit hooks, holding what the page showed. It keeps its notes in `.follow-me/`, which git ignores. The tidy commits go on a new `<branch>-split`, whose final tree must match yours, hash for hash.
 
 It calls no model and holds no token. Your agent does the thinking, and `gh` or `glab` do the posting. The page is served to your own machine only.
 
