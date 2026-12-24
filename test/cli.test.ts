@@ -46,7 +46,14 @@ function cliIn(t: TestContext, extraEnv: Record<string, string> = {}) {
     if (pid !== undefined && isAlive(pid)) process.kill(pid);
     rmSync(home, { recursive: true, force: true });
   });
-  const env = { ...process.env, FOLLOW_ME_HOME: home, FOLLOW_ME_IDLE_MS: "200", ...extraEnv };
+  // A HOME of the test's own, with no harness in it unless the test lays one out.
+  const env = {
+    ...process.env,
+    HOME: home,
+    FOLLOW_ME_HOME: home,
+    FOLLOW_ME_IDLE_MS: "200",
+    ...extraEnv,
+  };
   const run = (dir: string, ...args: string[]) => {
     const r = spawnSync(BIN, args, { cwd: dir, encoding: "utf8", env });
     return { code: r.status, out: r.stdout, err: r.stderr };

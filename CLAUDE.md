@@ -15,6 +15,7 @@ touching `src/`. The domain types in `src/types.ts` are the contract.
 - Node 24+ runs the `.ts` sources directly, so only erasable syntax: no enums, namespaces or parameter properties. Relative imports carry the `.ts` extension.
 - No `as` casts, no non-null assertions, no `any`. Parse external data (git output, JSON files, HTTP bodies, argv) at the boundary into the domain types, then trust them.
 - Tests use real git on the fixture from `test/fixture-repo.ts`. No mocks of git.
+- A test that runs follow-me gives it a `HOME` of its own. `test/guard-home.ts` fails the run when one writes into the suite's `HOME`, so no test reaches the user's skill folders.
 - Only `src/git.ts` spawns git. Only `src/plan.ts` can construct a `ValidPlan`.
 - Commit messages: conventional-commits title, short body saying why. Small ordered commits.
 - Log non-obvious decisions with `scripts/log-decision.sh` into `docs/decisions.tsv`.
