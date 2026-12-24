@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
 import { link, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { isRepoPath, isSha, neededBlobs, parseDiff } from "./diff.ts";
+import { isFileMode, isRepoPath, isSha, neededBlobs, parseDiff, splitLines } from "./diff.ts";
 import type { ValidPlan } from "./plan.ts";
-import type { Diff, RepoPath, Sha, TreeChange } from "./types.ts";
+import type { Diff, Entry, RepoPath, Sha, TextFile, TreeChange } from "./types.ts";
 
 export class GitError extends Error {
   override readonly name = "GitError";
@@ -145,8 +145,12 @@ export async function defaultBaseRef(repo: string): Promise<string> {
  */
 const BREAKS_THE_LINE = /\n|\r$/;
 
-/** The blob named by each object spec, in order, as latin1; throws when one is not a blob. */
-async function catBatch(repo: string, specs: readonly string[]): Promise<string[]> {
+/** The object named by each spec, in order, as latin1; throws when one is not of that type. */
+async function catBatch(
+  repo: string,
+  specs: readonly string[],
+  type: "blob" | "tree" = "blob",
+): Promise<string[]> {
   if (specs.length === 0) return [];
   const broken = specs.find((spec) => BREAKS_THE_LINE.test(spec));
   if (broken !== undefined) {
@@ -160,15 +164,68 @@ async function catBatch(repo: string, specs: readonly string[]): Promise<string[
   for (const spec of specs) {
     const nl = out.indexOf(0x0a, at);
     const header = out.subarray(at, nl).toString("latin1");
-    const m = /^([0-9a-f]+) blob (\d+)$/.exec(header);
-    if (nl === -1 || m === null || (isSha(spec) && m[1] !== spec)) {
+    const m = /^([0-9a-f]+) (blob|tree) (\d+)$/.exec(header);
+    if (nl === -1 || m === null || m[2] !== type || (isSha(spec) && m[1] !== spec)) {
       throw new Error(`cat-file returned "${header}" for ${spec}`);
     }
-    const size = Number(m[2]);
+    const size = Number(m[3]);
     blobs.push(out.subarray(nl + 1, nl + 1 + size).toString("latin1"));
     at = nl + 1 + size + 1;
   }
   return blobs;
+}
+
+/** The mode and blob of a name in a raw tree object, or null when the tree lacks it. */
+function entryIn(tree: string, name: string, shaBytes: number): Entry | null {
+  for (let at = 0; at < tree.length; ) {
+    const end = tree.indexOf("\0", at);
+    if (end === -1) break;
+    const header = tree.slice(at, end);
+    const space = header.indexOf(" ");
+    at = end + 1 + shaBytes;
+    if (header.slice(space + 1) !== name) continue;
+    const mode = header.slice(0, space);
+    const blob = Buffer.from(tree.slice(end + 1, at), "latin1").toString("hex");
+    return isFileMode(mode) ? { mode, blob: toSha(blob, name) } : null;
+  }
+  return null;
+}
+
+/**
+ * A text file that base and tip hold alike, as a diff would show it had it changed, with no hunks.
+ * Null when they differ, or it is not a plain file in both.
+ */
+export async function unchangedFile(
+  repo: string,
+  base: Sha,
+  tip: Sha,
+  path: RepoPath,
+): Promise<TextFile | null> {
+  const slash = path.lastIndexOf("/");
+  const dir = slash === -1 ? "" : path.slice(0, slash);
+  const name = path.slice(slash + 1);
+  const entries: (Entry | null)[] = [];
+  for (const commit of [base, tip]) {
+    let tree: string;
+    try {
+      [tree = ""] = await catBatch(repo, [`${commit}:${dir}`], "tree");
+    } catch {
+      return null;
+    }
+    entries.push(entryIn(tree, name, commit.length / 2));
+  }
+  const [before = null, after = null] = entries;
+  if (before === null || after === null) return null;
+  if (before.blob !== after.blob || before.mode !== after.mode) return null;
+  if (before.mode !== "100644" && before.mode !== "100755") return null;
+  const [bytes = ""] = await catBatch(repo, [before.blob]);
+  if (bytes.includes("\0")) return null;
+  return {
+    path,
+    base: { entry: before, lines: splitLines(bytes) },
+    tip: { entry: after, bytes },
+    hunks: [],
+  };
 }
 
 async function catBlobs(repo: string, shas: readonly Sha[]): Promise<Map<Sha, string>> {
