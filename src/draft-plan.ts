@@ -65,8 +65,12 @@ export type DraftPlan = {
   readonly dropped: readonly PlannedCommit[];
 };
 
-/** Which commit of the plan takes each change line of its diff. */
-function ownersOf(plan: ValidPlan): Map<string, number> {
+const planOwners = new WeakMap<ValidPlan, ReadonlyMap<string, number>>();
+
+/** Which commit of the plan takes each change line of its diff, worked out once per plan. */
+function ownersOf(plan: ValidPlan): ReadonlyMap<string, number> {
+  const known = planOwners.get(plan);
+  if (known !== undefined) return known;
   const owners = new Map<string, number>();
   for (const commit of plan.commits) {
     for (const ref of commit.refs) {
@@ -74,6 +78,7 @@ function ownersOf(plan: ValidPlan): Map<string, number> {
       else for (const n of ref.select.changes) owners.set(`${ref.unit}:${n}`, commit.index);
     }
   }
+  planOwners.set(plan, owners);
   return owners;
 }
 
@@ -102,6 +107,23 @@ const wholeKey = (unit: Unit): string => `${unit.path}\0${unit.kind}`;
 /** The change rows of a file's hunks, in the order the hunks number them. */
 function changeRows(rows: readonly Row[]): Exclude<Row, { op: " " }>[] {
   return rows.flatMap((row) => (row.op === " " ? [] : [row]));
+}
+
+/** What placing a plan's own files gives, which no save changes: worked out once per plan. */
+type Unsaved = {
+  readonly keys: ReadonlyMap<string, string>;
+  /** Files the draft holds no rows for, as git's diff of the plan has them. */
+  readonly placed: Map<RepoPath, Placed>;
+};
+
+const planUnsaved = new WeakMap<ValidPlan, Unsaved>();
+
+function unsavedOf(drafted: Drafted): Unsaved {
+  const known = planUnsaved.get(drafted.plan);
+  if (known !== undefined) return known;
+  const made = { keys: oldKeys(drafted), placed: new Map<RepoPath, Placed>() };
+  planUnsaved.set(drafted.plan, made);
+  return made;
 }
 
 /** The keys of the old plan's changes, by "unit:change" or a whole unit's id. */
@@ -202,6 +224,18 @@ function placeText(drafted: Drafted, path: RepoPath, keys: ReadonlyMap<string, s
   return { changes, stored: hunks.length > 0 && (needed || kept) ? { file, needed } : null };
 }
 
+/** placeText, kept for a file that is still the plan's own. */
+function placeOnce(drafted: Drafted, path: RepoPath): Placed {
+  const { keys, placed } = unsavedOf(drafted);
+  const now = drafted.next.textFiles.get(path);
+  if (drafted.rows.has(path) || now === undefined || now !== drafted.diff.textFiles.get(path)) {
+    return placeText(drafted, path, keys);
+  }
+  const known = placed.get(path) ?? placeText(drafted, path, keys);
+  placed.set(path, known);
+  return known;
+}
+
 /** Binary files, links and mode flips go where the path's last one went. */
 function placeWhole(drafted: Drafted, unit: Unit): Change {
   const key = wholeKey(unit);
@@ -216,10 +250,7 @@ function placeWhole(drafted: Drafted, unit: Unit): Change {
 }
 
 /** Every change of the next diff with its commit, and the files to store, within the limits. */
-function placeAll(
-  drafted: Drafted,
-  keys: ReadonlyMap<string, string>,
-): { changes: Change[]; files: StoredFile[] } {
+function placeAll(drafted: Drafted): { changes: Change[]; files: StoredFile[] } {
   const { diff, next } = drafted;
   const whole = new Set(
     [...next.units.values()].flatMap((u) => (u.kind === "file" ? [u.path] : [])),
@@ -229,7 +260,7 @@ function placeAll(
   const stored: NonNullable<Placed["stored"]>[] = [];
   for (const path of [...paths].sort()) {
     if (whole.has(path)) continue;
-    const placed = placeText(drafted, path, keys);
+    const placed = placeOnce(drafted, path);
     for (const change of placed.changes) changes.push(change);
     if (placed.stored !== null) stored.push(placed.stored);
   }
@@ -394,8 +425,8 @@ function commitOf(
 export function draftPlan(drafted: Drafted, options: DraftPlanOptions): DraftPlan {
   const { plan, diff, next } = drafted;
   if (next.base !== diff.base) throw new Error("a draft's plan keeps its base");
-  const keys = oldKeys(drafted);
-  const { changes, files } = placeAll(drafted, keys);
+  const { keys } = unsavedOf(drafted);
+  const { changes, files } = placeAll(drafted);
   const titles = new Map<string, number>();
   const nextId = (message: string): CommitId => {
     const title = message.split("\n")[0] ?? "";

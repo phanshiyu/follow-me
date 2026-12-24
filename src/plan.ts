@@ -527,7 +527,6 @@ export function parsePlanFile(draft: unknown): PlanFile | PlanIssue[] {
   };
 }
 
-/** The wire object with a fixed key order, so its JSON is canonical. */
 /** Whether a plan holds anything a plan@1 cannot: lines or ids of its own. */
 function needsDerived(file: PlanFile): boolean {
   const kept = (x: {
@@ -543,6 +542,7 @@ function needsDerived(file: PlanFile): boolean {
   );
 }
 
+/** The wire object with a fixed key order, so its JSON is canonical. */
 export function serializePlanFile(file: PlanFile): unknown {
   return {
     schema: needsDerived(file) ? DERIVED_SCHEMA : PLAN_SCHEMA,
