@@ -81,11 +81,15 @@ function Figure({
 export function SubmitDialog({
   open,
   onOpenChange,
+  onCommit,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Opens the dialog that commits the draft. */
+  onCommit: () => void;
 }) {
-  const { state, run, refresh } = useReview();
+  const { state, run, refresh, shown } = useReview();
+  const drafted = shown.total > 0 || (shown.draft?.names.length ?? 0) > 0;
   const marks = useMarks();
   const [summary, setSummary] = useState("");
   const [busy, setBusy] = useState(false);
@@ -186,7 +190,16 @@ export function SubmitDialog({
               onGo={firstUnviewed === null ? null : () => go(() => scrollToCommit(firstUnviewed))}
             />
           </div>
-          {nothing ? (
+          {drafted ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="font-serif text-[15px] italic">
+                The fixes in your working tree are not committed yet.
+              </p>
+              <Button variant="outline" size="xs" onClick={() => go(onCommit)}>
+                Commit the fixes
+              </Button>
+            </div>
+          ) : nothing ? (
             <p className="font-serif text-[15px] text-muted-foreground italic">
               Nothing flagged. Submitting tells your agent the branch looks good.
             </p>

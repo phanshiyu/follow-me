@@ -1,4 +1,4 @@
-import { CheckIcon, CircleAlertIcon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, LoaderCircleIcon } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -31,17 +31,20 @@ import { useAgent, useCoverageData, useReview, useReviewSelect } from "../store.
 import { BranchSummary } from "./Branch.tsx";
 import { ChecksPill } from "./Checks.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
+import { CommitButton, CommitDialog } from "./Commit.tsx";
 import { CommitSection } from "./CommitSection.tsx";
 import { useUncoveredSteps } from "./Coverage.tsx";
 import { GoToProvider, useDefinitions } from "./Definition.tsx";
-import { DraftDock, DraftPill, MovedLines, UncommittedNames } from "./Draft.tsx";
+import { DraftDock, DraftPill, UncommittedNames } from "./Draft.tsx";
 import { useDrawPick } from "./Drawings.tsx";
 import { Finish } from "./Finish.tsx";
 import { Tip, WriteButton } from "./Gate.tsx";
 import { focusIndex, Index, useMarks } from "./Index.tsx";
 import { KeySheet } from "./KeySheet.tsx";
 import { MarginMode, useMarginOn } from "./Margin.tsx";
+import { NewsBar } from "./NewsBar.tsx";
 import { Notices, UnreadMenu } from "./Notices.tsx";
+import { useOverlay } from "./overlay.ts";
 import { PageMenu } from "./PageMenu.tsx";
 import { RefsProvider, WalkthroughBar } from "./Refs.tsx";
 import { StackPicker } from "./StackPicker.tsx";
@@ -352,26 +355,13 @@ function SubmitButton({ onOpen }: { onOpen: () => void }) {
  * Strips under the header bar, inside the sticky chrome so they push the page down instead of
  * covering it: a new plan version until the reviewer has seen it, and a failure or the end.
  */
-function Banners() {
-  const { error, ended, reconnecting, arrived, dismissArrived, upgraded } = useReview();
-  // Said once when it arrives; the bar itself is not a live region, so it is not read twice.
-  useEffect(() => {
-    if (arrived !== null) announce(`${arrived}. The page now shows the new version.`);
-  }, [arrived]);
+function Banners({ onCommit }: { onCommit: () => void }) {
+  const { error, ended, reconnecting, upgraded } = useReview();
+  const away = useRef<HTMLDivElement>(null);
+  useOverlay(away, reconnecting && !ended);
   return (
     <>
-      {arrived === null ? null : (
-        <section
-          aria-label="New plan version"
-          className="banner-in flex min-h-8 items-center justify-center gap-3 border-border border-b bg-background px-4 py-1 text-ui"
-        >
-          <SparklesIcon aria-hidden className="size-3.5 shrink-0 text-violet-ink" />
-          <span className="min-w-0 font-serif text-[15px] italic">{arrived}</span>
-          <Button variant="text" size="xs" onClick={dismissArrived}>
-            Got it
-          </Button>
-        </section>
-      )}
+      <NewsBar onCommit={onCommit} />
       {upgraded && !ended ? (
         <section
           aria-label="follow-me was updated"
@@ -404,6 +394,7 @@ function Banners() {
           the page instead of pushing it down, so a blink of the server moves nothing. */}
       {reconnecting && !ended ? (
         <div
+          ref={away}
           role="status"
           className="banner-in absolute inset-x-0 top-full flex min-h-8 items-center justify-center gap-2 border-border border-b bg-background px-4 py-1 text-center text-ui"
         >
@@ -416,7 +407,6 @@ function Banners() {
           </span>
         </div>
       ) : null}
-      {reconnecting || ended ? null : <MovedLines />}
     </>
   );
 }
@@ -593,6 +583,8 @@ function Page() {
   const [stackOpen, setStackOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
+  const [commitOpen, setCommitOpen] = useState(false);
+  const openCommit = useCallback(() => setCommitOpen(true), []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const openSubmit = useCallback(() => setSubmitOpen(true), []);
   const openSheet = useCallback(() => setSheetOpen(true), []);
@@ -644,6 +636,7 @@ function Page() {
                         <span className="sm:hidden">{definitions.back}</span>
                       )}
                       <DraftPill />
+                      <CommitButton onOpen={openCommit} />
                       <AgentPill />
                       <ChecksPill />
                       <UnreadMenu />
@@ -652,7 +645,7 @@ function Page() {
                     </div>
                   </div>
                 </header>
-                <Banners />
+                <Banners onCommit={openCommit} />
               </Chrome>
               <div className="flex">
                 <Index />
@@ -681,7 +674,8 @@ function Page() {
               {definitions.layer}
               <Notices />
               <KeySheet open={sheetOpen} onOpenChange={setSheetOpen} />
-              <SubmitDialog open={submitOpen} onOpenChange={setSubmitOpen} />
+              <SubmitDialog open={submitOpen} onOpenChange={setSubmitOpen} onCommit={openCommit} />
+              <CommitDialog open={commitOpen} onOpenChange={setCommitOpen} />
               <CommandPalette
                 open={paletteOpen}
                 onOpenChange={setPaletteOpen}

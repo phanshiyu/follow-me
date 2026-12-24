@@ -40,6 +40,7 @@ export type {
   DraftFrame,
   DraftName,
   DraftState,
+  FinishRequest,
   FinishStatus,
   HunkLine,
   OfferId,
