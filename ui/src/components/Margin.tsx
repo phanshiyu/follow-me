@@ -11,7 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 import { layoutMargin, type MarginBarrier, type MarginBlock, unpadded } from "../lib/margin.ts";
 import { useMedia } from "../lib/media.ts";
-import { usePage } from "../page.tsx";
+import { usePageSelect } from "../page.tsx";
 
 /**
  * The margin: on a wide page each commit is a text column and, to its right, a margin where the
@@ -22,7 +22,7 @@ import { usePage } from "../page.tsx";
 
 /** Whether the page is wide enough for a margin: 1280px with the index open, 1100px without. */
 export function useMarginOn(): boolean {
-  const { indexOpen } = usePage();
+  const indexOpen = usePageSelect((data) => data.indexOpen);
   const withIndex = useMedia("(min-width: 1280px)");
   const without = useMedia("(min-width: 1100px)");
   return indexOpen ? withIndex : without;
@@ -88,6 +88,7 @@ export class MarginEngine {
     container.addEventListener("pointerleave", this.onLeave);
     container.addEventListener("focusin", this.onOver);
     container.addEventListener("focusout", this.onOut);
+    container.addEventListener("contentvisibilityautostatechange", this.onShown);
     document.fonts?.addEventListener("loadingdone", this.later);
   }
 
@@ -164,6 +165,7 @@ export class MarginEngine {
     this.container.removeEventListener("pointerleave", this.onLeave);
     this.container.removeEventListener("focusin", this.onOver);
     this.container.removeEventListener("focusout", this.onOut);
+    this.container.removeEventListener("contentvisibilityautostatechange", this.onShown);
     document.fonts?.removeEventListener("loadingdone", this.later);
     this.light(null);
     for (const [note, entry] of this.notes) {
@@ -195,6 +197,10 @@ export class MarginEngine {
 
   layout(): void {
     if (!this.container.isConnected) return;
+    // A commit skipped off screen is not measured, which would draw it; it is laid out when the
+    // browser says it is coming near.
+    const first = this.container.querySelector("[data-margin-block]");
+    if (first?.checkVisibility({ contentVisibilityAuto: true }) === false) return;
     // Read: everything measured, nothing written.
     const box = this.container.getBoundingClientRect();
     const style = getComputedStyle(this.container);
@@ -387,6 +393,11 @@ export class MarginEngine {
     this.light(row === null ? null : this.noteOfRow(row));
   };
 
+  /** The commit came near or left; this event is its own, not a child's. */
+  private readonly onShown = (event: Event): void => {
+    if (event.target === this.container) this.soon();
+  };
+
   private readonly onLeave = (): void => {
     if (!this.container.contains(document.activeElement)) this.light(null);
   };
@@ -404,11 +415,33 @@ const EngineContext = createContext<MarginEngine | null>(null);
  * One commit's manuscript: the text column and, when the page is wide, its margin. Children mark
  * their blocks with data-margin-block and put their notes in MarginNote.
  */
-export function Manuscript({ children, className }: { children: ReactNode; className?: string }) {
+export function Manuscript({
+  children,
+  className,
+  skippedHeight,
+}: {
+  children: ReactNode;
+  className?: string;
+  /**
+   * Skips drawing the commit while it is off screen. It stands this tall until first drawn, given
+   * the text column's width and whether the notes are beside it.
+   */
+  skippedHeight?: (width: number | null, margin: boolean) => number;
+}) {
   const on = useInMargin();
   const [engine, setEngine] = useState<MarginEngine | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const canvas = useRef<SVGSVGElement>(null);
+  const skips = skippedHeight !== undefined;
+  /** The text column's width, and whether the margin took room from it when measured. */
+  const [column, setColumn] = useState<{ width: number; margin: boolean } | null>(null);
+  // Measured on the container itself, which has its size whether or not what is in it is drawn.
+  useLayoutEffect(() => {
+    const container = ref.current;
+    if (!skips || container === null) return;
+    const padding = Number.parseFloat(getComputedStyle(container).paddingRight) || 0;
+    setColumn({ width: container.clientWidth - padding, margin: on });
+  }, [skips, on]);
   useLayoutEffect(() => {
     const container = ref.current;
     if (!on || container === null) return;
@@ -421,7 +454,19 @@ export function Manuscript({ children, className }: { children: ReactNode; class
     };
   }, [on]);
   return (
-    <div ref={ref} data-manuscript={on ? "margin" : "inline"} className={cn("relative", className)}>
+    <div
+      ref={ref}
+      data-manuscript={on ? "margin" : "inline"}
+      className={cn("relative", className)}
+      style={
+        skippedHeight === undefined
+          ? undefined
+          : {
+              contentVisibility: "auto",
+              containIntrinsicBlockSize: `auto ${skippedHeight(column?.margin === on ? column.width : null, on)}px`,
+            }
+      }
+    >
       {on ? (
         <svg
           ref={canvas}

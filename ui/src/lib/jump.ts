@@ -1,3 +1,5 @@
+import { scrollToMiddle } from "./scroll.ts";
+
 const FLASH_MS = 1600;
 
 /** Flashes an element once with a CSS animation class, restarting it if it is still running. */
@@ -13,7 +15,7 @@ export function flash(element: Element, name = "thread-flash"): void {
 export function jumpToThread(id: string): boolean {
   const card = document.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(id)}"]`);
   if (card === null) return false;
-  card.scrollIntoView({ block: "center" });
+  scrollToMiddle(card);
   flash(card);
   return true;
 }

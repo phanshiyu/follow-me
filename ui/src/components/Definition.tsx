@@ -25,11 +25,12 @@ import {
 } from "../lib/definition.ts";
 import { backLabel, type History, popDeparture, pushDeparture } from "../lib/history.ts";
 import { flash } from "../lib/jump.ts";
+import { scrollToMiddle } from "../lib/scroll.ts";
 import { unfold } from "../lib/unfold.ts";
 import { useCodeSpans } from "../lib/useSpans.ts";
 import type { Candidate } from "../lib/wire.ts";
-import { scrollToSpot, spotOfViewport, usePage } from "../page.tsx";
-import { useDerived, useReview } from "../store.tsx";
+import { scrollToSpot, spotOfViewport, usePageActions } from "../page.tsx";
+import { useDerived, useReview, useReviewSelect } from "../store.tsx";
 
 const MAC = isMac(navigator.platform);
 const HIGHLIGHT = "definition";
@@ -199,9 +200,9 @@ export function useDepart(): { depart: Depart; departures: number } {
  * does not change. Back, Alt+Left or the header chip, returns to where the jump started.
  */
 export function useDefinitions(): Going & { back: ReactNode; layer: ReactNode } {
-  const { state } = useReview();
+  const commits = useReviewSelect((view) => view.state.commits);
   const { units } = useDerived();
-  const { reveal } = usePage();
+  const { reveal } = usePageActions();
   const { lookup, cached } = useLookup();
   const [history, setHistory] = useState<History>([]);
   const [shown, setShown] = useState<Shown | null>(null);
@@ -222,7 +223,7 @@ export function useDefinitions(): Going & { back: ReactNode; layer: ReactNode } 
       const row =
         candidate.row === null ? null : hunk?.querySelector(`[data-row="${candidate.row}"]`);
       const target = row ?? hunk ?? section;
-      target?.scrollIntoView({ block: "center" });
+      if (target !== null) scrollToMiddle(target);
       if (row !== null && row !== undefined) flash(row, "row-flash");
       else if (hunk !== null && hunk !== undefined) flash(hunk);
     },
@@ -401,7 +402,7 @@ export function useDefinitions(): Going & { back: ReactNode; layer: ReactNode } 
           aria-label={
             shown.kind === "choose"
               ? `${shown.subject === undefined ? "Definitions" : "Places"} of ${shown.name}`
-              : `${shown.subject?.title ?? "Definition"} of ${shown.name} at ${labelOf(shown.candidate, state.commits).place}`
+              : `${shown.subject?.title ?? "Definition"} of ${shown.name} at ${labelOf(shown.candidate, commits).place}`
           }
         >
           {shown.kind === "choose" ? (

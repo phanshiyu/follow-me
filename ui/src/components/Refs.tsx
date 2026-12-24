@@ -26,9 +26,10 @@ import {
   refPlace,
   refWhere,
 } from "../lib/refs.ts";
+import { scrollSettled } from "../lib/scroll.ts";
 import type { Candidate, CodeRef } from "../lib/wire.ts";
-import { HEADER_PX, useCurrent, usePage } from "../page.tsx";
-import { useDerived, useReview } from "../store.tsx";
+import { HEADER_PX, isRevealedIn, useCurrent, usePageActions, usePageNow } from "../page.tsx";
+import { useDerived, useReviewSelect } from "../store.tsx";
 import { Peek, useDepart } from "./Definition.tsx";
 import { Markdown } from "./Markdown.tsx";
 
@@ -151,7 +152,7 @@ function typing(event: KeyboardEvent): boolean {
 
 /** Where a ref's code is put on show: scrolled to 30% from the top and flashed. */
 function useShow(): (placed: PlacedRef) => boolean {
-  const { reveal } = usePage();
+  const { reveal } = usePageActions();
   return useCallback(
     (placed: PlacedRef) => {
       const target = landing(placed);
@@ -161,7 +162,7 @@ function useShow(): (placed: PlacedRef) => boolean {
       const rows = rowsOfRef(placed, target.commit);
       const first = rows[0];
       if (first === undefined) return false;
-      window.scrollBy(0, first.getBoundingClientRect().top - window.innerHeight * 0.3);
+      scrollSettled(first, () => first.getBoundingClientRect().top - window.innerHeight * 0.3);
       for (const row of rows) flash(row, "row-flash");
       return true;
     },
@@ -177,18 +178,19 @@ export function RefsProvider({ children }: { children: ReactNode }) {
   const [painted, setPainted] = useState<Painted | null>(null);
   const [walk, setWalk] = useState<Walk | null>(null);
   const { depart, departures } = useDepart();
-  const { isRevealed, conceal } = usePage();
+  const { conceal } = usePageActions();
+  const now = usePageNow();
   const show = useShow();
 
   /** The Viewed commit a step is about to open, so the end of the walkthrough can close it. */
   const opens = useCallback(
     (placed: PlacedRef | undefined) => {
       const target = placed === undefined ? null : landing(placed);
-      return target === null || placed === undefined || isRevealed(target.commit)
+      return target === null || placed === undefined || isRevealedIn(now().data, target.commit)
         ? []
         : [{ commit: target.commit, path: placed.ref.path }];
     },
-    [isRevealed],
+    [now],
   );
   const finish = useCallback(
     (ended: Walk) => {
@@ -485,11 +487,12 @@ function RefChip({
 
 /** Each ref of a reply where the page shows it now. */
 export function usePlaced(refs: readonly CodeRef[]): readonly PlacedRef[] {
-  const { state } = useReview();
+  const tip = useReviewSelect((view) => view.state.anchor.tip);
+  const commits = useReviewSelect((view) => view.state.commits);
   const { units, owners, numbers } = useDerived();
   return useMemo(
-    () => refs.map((ref) => placeRef(ref, state.anchor.tip, state.commits, units, owners, numbers)),
-    [refs, state.anchor.tip, state.commits, units, owners, numbers],
+    () => refs.map((ref) => placeRef(ref, tip, commits, units, owners, numbers)),
+    [refs, tip, commits, units, owners, numbers],
   );
 }
 

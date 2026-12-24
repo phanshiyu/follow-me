@@ -38,6 +38,9 @@ export default defineConfig({
         test: {
           name: "page",
           include: ["src/**/*.test.tsx"],
+          setupFiles: ["src/test/devtools.ts"],
+          // Colour waits on a grammar being fetched, which a busy machine takes seconds over.
+          expect: { poll: { timeout: 10_000 } },
           browser: {
             enabled: true,
             headless: true,

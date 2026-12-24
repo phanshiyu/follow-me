@@ -127,6 +127,10 @@ export function foldContext(
   return out;
 }
 
+/** A hunk longer than this many rows shows FIRST_ROWS, then more per press. */
+export const LONG_HUNK = 150;
+export const FIRST_ROWS = 80;
+
 /** The rows one press on a gap opens: all of a middle gap, the next ten of an edge one. */
 export function opening(gap: Gap): readonly number[] {
   if (gap.edge === null || gap.lines.length <= GAP_STEP + MIN_GAP - 1) return gap.lines;
@@ -268,4 +272,21 @@ export function commitStats(
     }
   }
   return { added, removed };
+}
+
+/**
+ * A name for each row of a hunk that stays with its line while rows come and go around it: a line
+ * the base holds by its number there, an added one by the base line it comes before and its words.
+ * Two hunks of a file cover different base lines, so no name of one is a name in the other.
+ */
+export function rowKeys(body: readonly HunkLine[], oldStart: number): string[] {
+  let old = oldStart;
+  const added = new Map<string, number>();
+  return body.map((line) => {
+    if (line.op !== "+") return `o${old++}`;
+    const place = `${old}:${line.text}`;
+    const n = added.get(place) ?? 0;
+    added.set(place, n + 1);
+    return `+${n}:${place}`;
+  });
 }

@@ -2,12 +2,12 @@ import {
   ArrowDownIcon,
   ChevronsUpDownIcon,
   MessageSquarePlusIcon,
-  PlusIcon,
   WorkflowIcon,
 } from "lucide-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
+  memo,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -21,21 +21,26 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
+import { commentsByHunk, hunkAt, placementsByHunk, refRowsByHunk } from "../lib/byHunk.ts";
 import { hunkHeader } from "../lib/commit.ts";
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { describeMark, missingTestDraft } from "../lib/coverage.ts";
 import { drawingLabel, fullWidth } from "../lib/drawings.ts";
+import { sameList } from "../lib/external.ts";
 import { intraline, markChanged, pairChanges, type Range, type Span } from "../lib/highlight.ts";
-import { placeRef } from "../lib/refs.ts";
+import { useNear } from "../lib/near.ts";
 import {
   describeRows,
+  FIRST_ROWS,
   foldContext,
   type Gap,
   hunkTitle,
   type LineNumber,
+  LONG_HUNK,
   opening,
   ownersOf,
   type Row,
+  rowKeys,
   rowsOf,
   scopeOf,
   wholeFile,
@@ -55,8 +60,15 @@ import {
 import { around, onUnfold } from "../lib/unfold.ts";
 import { useSpans } from "../lib/useSpans.ts";
 import type { HunkLine, ProjectedCommit, TextHunk } from "../lib/wire.ts";
-import { scrollToCommit, useCoverage, usePage } from "../page.tsx";
-import { useDerived, usePlacements, useReview } from "../store.tsx";
+import { scrollToCommit, useCoverage, usePageActions, usePageSelect } from "../page.tsx";
+import {
+  derivedOf,
+  placementsOf,
+  useActions,
+  useCommitKey,
+  useDerived,
+  useReviewSelect,
+} from "../store.tsx";
 import { ConcernCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { type BoxAction, CommentBox } from "./CommentBox.tsx";
@@ -123,9 +135,7 @@ function folded(count: number): string {
 /** A drawn thread takes the text column's width, inset from the code's edge. */
 const WIDE = "mx-2 max-w-none";
 
-/** A hunk longer than this many rows renders FIRST_ROWS, then MORE_ROWS per press. */
-const LONG_HUNK = 150;
-const FIRST_ROWS = 80;
+/** How many more rows of a long hunk a press shows. */
 const MORE_ROWS = 240;
 
 /** Leading space in characters, tabs as four, for a wrapped row's hanging indent. */
@@ -140,44 +150,40 @@ function rowOf(node: Node | null, within: HTMLElement): number | null {
   return row && within.contains(row) ? Number(row.dataset["row"]) : null;
 }
 
+const NONE: readonly never[] = [];
+
+/** The threads, carried threads and ref targets on this hunk as this commit shows it. */
+function useOnHunk(hunk: TextHunk, commit: number) {
+  const key = hunkAt(commit, hunk.id);
+  const comments = useReviewSelect((view) => commentsByHunk(view.state).get(key) ?? NONE, sameList);
+  const placements = useReviewSelect(
+    (view) => placementsByHunk(placementsOf(view.state)).get(key) ?? NONE,
+    sameList,
+  );
+  const refRows = useReviewSelect(
+    (view) => refRowsByHunk({ state: view.state, lookups: derivedOf(view.state) }).get(key) ?? NONE,
+    sameList,
+  );
+  return { comments, placements, refRows };
+}
+
 /**
  * The rows a commit never folds away in a hunk: under a thread, a concern, a carried thread or a
  * card, written by a ref in the agent's words, or picked.
  */
-function useKept(
+function keptRows(
   hunk: TextHunk,
   commit: ProjectedCommit,
+  on: ReturnType<typeof useOnHunk>,
   under: ReadonlyMap<number, ReactNode> | undefined,
   pick: { readonly lines: readonly number[] } | null,
 ): ReadonlySet<number> {
-  const { state } = useReview();
-  const { units, owners, numbers } = useDerived();
-  const placements = usePlacements();
-  const refRows = useMemo(() => {
-    const rows = new Set<number>();
-    const refs = state.comments.flatMap((c) => [
-      ...(c.refs ?? []),
-      ...(c.replies ?? []).flatMap((r) => r.refs ?? []),
-    ]);
-    for (const ref of refs) {
-      const placed = placeRef(ref, state.anchor.tip, state.commits, units, owners, numbers);
-      if (placed.kind !== "on") continue;
-      for (const t of placed.targets)
-        if (t.unit === hunk.id && t.commit === commit.index) rows.add(t.row);
-    }
-    return rows;
-  }, [state.comments, state.anchor.tip, state.commits, units, owners, numbers, hunk.id, commit]);
-  const kept = new Set<number>([...refRows, ...(pick?.lines ?? []), ...(under?.keys() ?? [])]);
-  for (const comment of state.comments) {
-    const { anchor } = comment;
-    if (anchor.kind !== "hunk" || anchor.unit !== hunk.id || anchor.commit !== commit.index)
-      continue;
+  const kept = new Set<number>([...on.refRows, ...(pick?.lines ?? []), ...(under?.keys() ?? [])]);
+  for (const { anchor } of on.comments) {
+    if (anchor.kind !== "hunk") continue;
     for (const row of rowsOfAnchor(anchor, hunk.body)) kept.add(row);
   }
-  for (const placed of placements) {
-    if (placed.commit === commit.index && placed.unit === hunk.id && placed.row !== null)
-      kept.add(placed.row);
-  }
+  for (const placed of on.placements) if (placed.row !== null) kept.add(placed.row);
   for (const concern of commit.concerns ?? []) {
     if (concern.unit !== hunk.id) continue;
     for (const row of bodyIndexes(hunk.body, concern.lines ?? [])) kept.add(row);
@@ -189,7 +195,9 @@ function useKept(
  * Ask and Flag for the rows just picked, in a bar under the last of them where the code starts, so
  * they never sit on the code. Pressing one keeps focus on the rows; the box takes it.
  */
-function PickBar({ onBox, onDraw }: { onBox: (kind: BoxKind) => void; onDraw: () => void }) {
+function PickBar({ onBox }: { onBox: (kind: BoxKind) => void }) {
+  const draw = useDrawPick();
+  const onDraw = () => draw?.();
   const hold = (event: MouseEvent) => event.preventDefault();
   // In the margin it is a slip beside the pick; inline, a strip under it where the code starts.
   const margin = useInMargin();
@@ -256,7 +264,7 @@ export function boxActions(post: (draft: Draft) => Promise<boolean>) {
  * Any shown row can be picked: click or drag the gutter, shift-click to extend, or select text
  * in the code and take the "Comment on lines" it offers. A pick stays inside this hunk.
  */
-export function Hunk({
+export const Hunk = memo(function Hunk({
   hunk,
   commit,
   under,
@@ -266,25 +274,45 @@ export function Hunk({
   /** Cards that sit under a row, keyed by body index, besides the threads this hunk places. */
   under?: ReadonlyMap<number, ReactNode>;
 }) {
-  const { state, run } = useReview();
+  const { run } = useActions();
   const { owners, numbers } = useDerived();
-  const placements = usePlacements();
-  const { pick: pagePick, setPick, box, boxBody, setBox } = usePage();
-  const spans = useSpans(hunk);
+  const on = useOnHunk(hunk, commit.index);
+  const concernIds = new Set(
+    (commit.concerns ?? []).flatMap((k) => (k.unit === hunk.id ? [k.id] : [])),
+  );
+  const decisions = useReviewSelect(
+    (view) => view.state.concerns.filter((d) => concernIds.has(d.concern)),
+    sameList,
+  );
+  const pick = usePageSelect((data) =>
+    data.pick?.unit === hunk.id && data.pick.commit === commit.index ? data.pick : null,
+  );
+  const box = usePageSelect((data) => (pick === null ? null : (data.box?.kind ?? null)));
+  const boxBody = usePageSelect((data) => (pick === null ? null : (data.box?.body ?? null)));
+  const { setPick, setBox } = usePageActions();
+  const card = useRef<HTMLDivElement>(null);
+  const near = useNear(card);
+  const spans = useSpans(hunk, near);
   const coverage = useCoverage();
   const covered = coverage?.marks.get(hunk.id);
   const own = ownersOf(hunk, owners);
   const rows = rowsOf(hunk.body, own, commit.index);
   const changed = useMemo(
-    () => intralineMarks(hunk.body, rowsOf(hunk.body, ownersOf(hunk, owners), commit.index)),
-    [hunk, owners, commit.index],
+    () =>
+      near
+        ? intralineMarks(hunk.body, rowsOf(hunk.body, ownersOf(hunk, owners), commit.index))
+        : null,
+    [near, hunk, owners, commit.index],
   );
-  const pick = pagePick?.unit === hunk.id && pagePick.commit === commit.index ? pagePick : null;
-  const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
+  const keys = useMemo(() => rowKeys(hunk.body, hunk.oldStart), [hunk]);
+  const commitKey = useCommitKey(commit.index);
+  /** Context the reader opened, by row key: a new version may move those lines. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [limit, setLimit] = useState(FIRST_ROWS);
   const openRows = useCallback(
-    (lines: readonly number[]) => setOpened((before) => new Set([...before, ...lines])),
-    [],
+    (lines: readonly number[]) =>
+      setOpened((before) => new Set([...before, ...lines.flatMap((i) => keys[i] ?? [])])),
+    [keys],
   );
   // A jump to a definition or a ref opens the rows it lands on.
   useLayoutEffect(
@@ -295,8 +323,12 @@ export function Hunk({
       }),
     [commit.index, hunk.id, openRows],
   );
-  const keep = useKept(hunk, commit, under, pick);
-  const allRows = foldContext(rows, keep, opened);
+  const keep = keptRows(hunk, commit, on, under, pick);
+  const allRows = foldContext(
+    rows,
+    keep,
+    new Set(keys.flatMap((key, i) => (opened.has(key) ? [i] : []))),
+  );
   // A long hunk renders its first rows and the rest on request, never hiding a row that matters.
   const lastKept = allRows.findLastIndex((r) => r.kind === "line" && keep.has(r.line));
   const cap = allRows.length > LONG_HUNK ? Math.max(limit, lastKept + 4) : allRows.length;
@@ -310,7 +342,6 @@ export function Hunk({
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
   const container = useRef<HTMLDivElement>(null);
-  const card = useRef<HTMLDivElement>(null);
   /** Rows a text selection covers, offered for a comment at the end of the selection. */
   const [offer, setOffer] = useState<{
     readonly lines: readonly number[];
@@ -356,10 +387,9 @@ export function Hunk({
   /** Threads with a diagram, full width under their row: never in the margin. */
   const drawn = new Map<number, ReactNode[]>();
   const drawnLoose: ReactNode[] = [];
-  for (const comment of state.comments) {
+  for (const comment of on.comments) {
     const { anchor } = comment;
-    if (anchor.kind !== "hunk" || anchor.unit !== hunk.id || anchor.commit !== commit.index)
-      continue;
+    if (anchor.kind !== "hunk") continue;
     const named = rowsOfAnchor(anchor, hunk.body);
     // A drawing on no rows of its own sits above the hunk (Drawings).
     if (named.length === 0 && fullWidth(comment, false)) continue;
@@ -380,8 +410,7 @@ export function Hunk({
       tell(row, named);
     }
   }
-  for (const placed of placements) {
-    if (placed.commit !== commit.index || placed.unit !== hunk.id) continue;
+  for (const placed of on.placements) {
     if (placed.row === null && fullWidth(placed.comment, false)) continue;
     const wide = fullWidth(placed.comment, true);
     const card = (
@@ -410,26 +439,20 @@ export function Hunk({
   // are about.
   const blocked = new Set(
     (commit.concerns ?? []).flatMap((k) =>
-      k.unit === hunk.id &&
-      k.severity === "blocker" &&
-      !state.concerns.some((d) => d.concern === k.id)
+      k.unit === hunk.id && k.severity === "blocker" && !decisions.some((d) => d.concern === k.id)
         ? bodyIndexes(hunk.body, k.lines ?? [])
         : [],
     ),
   );
   const concerned = new Set(
     (commit.concerns ?? []).flatMap((k) =>
-      k.unit === hunk.id && state.concerns.find((d) => d.concern === k.id)?.decision !== "dismissed"
+      k.unit === hunk.id && decisions.find((d) => d.concern === k.id)?.decision !== "dismissed"
         ? bodyIndexes(hunk.body, k.lines ?? [])
         : [],
     ),
   );
   const discussed = new Set(
-    state.comments.flatMap((c) =>
-      c.anchor.kind === "hunk" && c.anchor.unit === hunk.id && c.anchor.commit === commit.index
-        ? rowsOfAnchor(c.anchor, hunk.body)
-        : [],
-    ),
+    on.comments.flatMap((c) => (c.anchor.kind === "hunk" ? rowsOfAnchor(c.anchor, hunk.body) : [])),
   );
 
   const choose = (lines: readonly number[], from: number) => {
@@ -440,12 +463,18 @@ export function Hunk({
   // A gutter drag ends wherever the mouse is let go, even outside the hunk.
   useEffect(() => {
     if (drag === null) return;
-    const up = () => {
+    const up = (event: globalThis.MouseEvent) => {
       setDrag(null);
-      if (drag.from === drag.to) {
+      // The row under the release, which a quick drag reaches before the last move has rendered.
+      const under =
+        event.target instanceof Node && container.current !== null
+          ? rowOf(event.target, container.current)
+          : null;
+      const to = under ?? drag.to;
+      if (drag.from === to) {
         const next = pickRow(visible, pick, drag.from, false);
         choose(next?.lines ?? [], drag.from);
-      } else choose(selectionRange(visible, drag.from, drag.to), drag.from);
+      } else choose(selectionRange(visible, drag.from, to), drag.from);
     };
     window.addEventListener("mouseup", up);
     return () => window.removeEventListener("mouseup", up);
@@ -512,8 +541,6 @@ export function Hunk({
   const range = drag === null ? null : new Set(selectionRange(visible, drag.from, drag.to));
   const tabStop = focus !== null && shownSet.has(focus) ? focus : visible[0];
 
-  const draw = useDrawPick();
-
   const post = async (draft: Draft) => {
     if (pick === null) return false;
     const anchor = anchorFor(
@@ -567,7 +594,7 @@ export function Hunk({
               const label = `${count} unchanged line${count === 1 ? "" : "s"}`;
               return (
                 <button
-                  key={`gap-${row.lines[0]}`}
+                  key={`gap-${keys[row.lines[0] ?? 0]}`}
                   type="button"
                   data-gap={row.edge ?? "middle"}
                   aria-label={opens < count ? `Show ${opens} of ${label}` : `Show ${label}`}
@@ -586,7 +613,7 @@ export function Hunk({
               return (
                 // Out of the Tab order: j and k reach that commit, and the rows are the stops here.
                 <button
-                  key={`fold-${row.lines[0]}`}
+                  key={`fold-${keys[row.lines[0] ?? 0]}`}
                   type="button"
                   tabIndex={-1}
                   title={`Go to commit ${row.commit + 1}`}
@@ -627,7 +654,7 @@ export function Hunk({
             const barHere = row.line === last && box === null && drag === null && pick !== null;
             const boxHere = row.line === last && box !== null && pick !== null;
             return (
-              <div key={row.line}>
+              <div key={keys[row.line]}>
                 <div
                   role="option"
                   aria-selected={picked}
@@ -677,14 +704,7 @@ export function Hunk({
                     )}
                   >
                     {/* To the cell's right, clear of the coverage bar that holds the first 8px. */}
-                    <span className="flex w-6 items-center justify-end max-sm:hidden">
-                      <span
-                        aria-hidden
-                        className="hidden size-4 items-center justify-center rounded-sm bg-foreground text-background group-hover:flex group-focus-visible:flex"
-                      >
-                        <PlusIcon className="size-3" />
-                      </span>
-                    </span>
+                    <span data-plus className="flex w-6 items-center justify-end max-sm:hidden" />
                     {whole === "added" ? null : (
                       <span className="w-10 pr-2 text-right max-sm:hidden">
                         {n?.old ?? (earlier === null ? "" : "·")}
@@ -728,7 +748,7 @@ export function Hunk({
                     // Wrapped code hangs under its own indent plus four, so it never reads as a new line.
                     style={{ paddingLeft: `${indent}ch`, textIndent: `-${indent}ch` }}
                   >
-                    <Code line={line} spans={spans?.[row.line]} changed={changed.get(row.line)} />
+                    <Code line={line} spans={spans?.[row.line]} changed={changed?.get(row.line)} />
                   </span>
                 </div>
                 {barHere || boxHere || under?.has(row.line) || threads.has(row.line) ? (
@@ -740,7 +760,7 @@ export function Hunk({
                     ]}
                     className="max-sm:sticky max-sm:left-0 max-sm:w-[100cqw]"
                   >
-                    {barHere ? <PickBar onBox={setBox} onDraw={() => draw?.()} /> : null}
+                    {barHere ? <PickBar onBox={setBox} /> : null}
                     {under?.get(row.line)}
                     {threads.get(row.line)}
                     {boxHere && pick !== null ? (
@@ -749,7 +769,9 @@ export function Hunk({
                         className="my-2 ml-[var(--code-x)] max-w-[760px] max-sm:mx-1"
                         kind={box}
                         initialBody={boxBody ?? ""}
-                        draftKey={`pick|${commit.index}|${hunk.id}|${pick.lines.join(",")}`}
+                        // Filed by what was picked, not where it sits, so a new version
+                        // finds the words again.
+                        draftKey={`pick|${commitKey}|${hunk.path}|${pick.lines.map((i) => keys[i]).join(",")}`}
                         label={`${box === "ask" ? "Ask about" : "Flag"} ${describeRows(hunk.body, at, pick.lines)}`}
                         onCancel={() => setPick(null)}
                         actions={boxActions(post)}
@@ -818,7 +840,7 @@ export function Hunk({
       />
     </div>
   );
-}
+});
 
 /** The popover a coverage mark opens, one per hunk, hung from the clicked mark. */
 function CoverageDetails({

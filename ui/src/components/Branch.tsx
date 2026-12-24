@@ -8,6 +8,7 @@ import { composeComment, type Draft } from "../lib/compose.ts";
 import { flash, jumpToThread } from "../lib/jump.ts";
 import { answersLine, continueAt, firstAnswered, viewedOf } from "../lib/outline.ts";
 import { commitStats } from "../lib/rows.ts";
+import { scrollToMiddle } from "../lib/scroll.ts";
 import { fromPointer, scrollToCommit } from "../page.tsx";
 import { useAnswers, useDerived, usePlacements, useReview } from "../store.tsx";
 import { AnswerCard } from "./Cards.tsx";
@@ -69,7 +70,7 @@ function toFirstAnswer(id: string | null): void {
   // An answer that is not a live thread sits on its own card.
   const card = document.querySelector<HTMLElement>('[aria-label="Answer to your question"]');
   if (card === null) return;
-  card.scrollIntoView({ block: "center" });
+  scrollToMiddle(card);
   flash(card);
 }
 

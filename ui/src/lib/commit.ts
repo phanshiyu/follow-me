@@ -25,8 +25,19 @@ export type FileGroup = {
   readonly parts: readonly { readonly ref: UnitRef; readonly unit: Unit }[];
 };
 
+type Grouped = { readonly units: ReadonlyMap<UnitId, Unit>; readonly files: FileGroup[] };
+const grouped = new WeakMap<ProjectedCommit, Grouped>();
+
 /** The commit's units grouped by file, files in the order the commit first touches them. */
 export function filesOf(commit: ProjectedCommit, units: ReadonlyMap<UnitId, Unit>): FileGroup[] {
+  const known = grouped.get(commit);
+  if (known?.units === units) return known.files;
+  const files = groupByFile(commit, units);
+  grouped.set(commit, { units, files });
+  return files;
+}
+
+function groupByFile(commit: ProjectedCommit, units: ReadonlyMap<UnitId, Unit>): FileGroup[] {
   const groups = new Map<string, { ref: UnitRef; unit: Unit }[]>();
   for (const ref of commit.refs) {
     const unit = units.get(ref.unit);
@@ -45,9 +56,35 @@ function oldStartOf(unit: Unit): number {
   return unit.kind === "hunk" ? unit.oldStart : -1;
 }
 
+const keys = new WeakMap<ProjectedCommit, string>();
+
 /** A key that changes whenever the commit's units or line selections change. */
 export function commitKey(commit: ProjectedCommit): string {
-  return JSON.stringify(commit.refs.map((r) => [r.unit, r.select]));
+  const known = keys.get(commit);
+  if (known !== undefined) return known;
+  const key = JSON.stringify(commit.refs.map((r) => [r.unit, r.select]));
+  keys.set(commit, key);
+  return key;
+}
+
+const stable = new WeakMap<readonly ProjectedCommit[], readonly string[]>();
+
+/**
+ * Keys that stay with a commit while its code changes, so a new plan version patches its section
+ * in place: its title, numbered when two commits share one.
+ */
+export function stableKeys(commits: readonly ProjectedCommit[]): readonly string[] {
+  const known = stable.get(commits);
+  if (known !== undefined) return known;
+  const seen = new Map<string, number>();
+  const keys = commits.map((commit) => {
+    const title = titleOf(commit.message);
+    const n = seen.get(title) ?? 0;
+    seen.set(title, n + 1);
+    return `${n}:${title}`;
+  });
+  stable.set(commits, keys);
+  return keys;
 }
 
 /** "@@ -1,5 +1,7 @@" from the file numbers of a hunk's rows. */

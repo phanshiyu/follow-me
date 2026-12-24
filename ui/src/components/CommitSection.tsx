@@ -6,7 +6,7 @@ import {
   CopyIcon,
   EllipsisIcon,
 } from "lucide-react";
-import { Children, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -21,12 +21,32 @@ import { bodyOf, type FileGroup, filesOf, noteOf, sectionLabel, titleOf } from "
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { fileKey } from "../lib/coverage.ts";
 import { drawCommit, fullWidth } from "../lib/drawings.ts";
+import { estimatedHeight } from "../lib/estimate.ts";
+import { sameList } from "../lib/external.ts";
 import { commitStats, ownersOf } from "../lib/rows.ts";
 import { badgesOf } from "../lib/stack.ts";
 import { chipOf, conventional } from "../lib/title.ts";
 import type { ProjectedCommit, Unit, UnitId } from "../lib/wire.ts";
-import { chromePx, scrollToCommit, useCoverage, usePage } from "../page.tsx";
-import { useAnswers, useDerived, usePlacements, useReview } from "../store.tsx";
+import {
+  chromePx,
+  isFileViewedIn,
+  isRevealedIn,
+  isViewedIn,
+  scrollToCommit,
+  useCoverage,
+  usePageActions,
+  usePageSelect,
+  useResolved,
+} from "../page.tsx";
+import {
+  answersOf,
+  placementsOf,
+  useActions,
+  useAnswers,
+  useCommitKey,
+  useDerived,
+  useReviewSelect,
+} from "../store.tsx";
 import { AnswerCard, ConcernCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { Check } from "./Check.tsx";
@@ -227,21 +247,44 @@ function CopyPath({ path }: { path: string }) {
   );
 }
 
-export function CommitSection({ commit }: { commit: ProjectedCommit }) {
-  const { state, run } = useReview();
+export const CommitSection = memo(function CommitSection({ commit }: { commit: ProjectedCommit }) {
+  const { run } = useActions();
   const { units, owners } = useDerived();
+  const commitKey = useCommitKey(commit.index);
   const answers = useAnswers();
   const askDrawing = useAskDrawing();
-  const placements = usePlacements();
+  const total = useReviewSelect((view) => view.state.commits.length);
+  const split = useReviewSelect((view) => view.state.mode === "split");
   const shownUnits = commit.refs.map((r) => r.unit);
   const [box, setBox] = useState<{ anchor: "message" | "position"; kind: BoxKind } | null>(null);
   /** The reader opened this Viewed commit, so its code eases in rather than appearing at once. */
   const [eased, setEased] = useState(false);
-  const said = state.comments.filter(
-    (c) =>
-      (c.anchor.kind === "message" || c.anchor.kind === "position") &&
-      c.anchor.commit === commit.index &&
-      !fullWidth(c, false),
+  const said = useReviewSelect(
+    (view) =>
+      view.state.comments.filter(
+        (c) =>
+          (c.anchor.kind === "message" || c.anchor.kind === "position") &&
+          c.anchor.commit === commit.index &&
+          !fullWidth(c, false),
+      ),
+    sameList,
+  );
+  const carried = useReviewSelect(
+    (view) =>
+      placementsOf(view.state).filter(
+        (p) => p.commit === commit.index && p.unit === null && !fullWidth(p.comment, false),
+      ),
+    sameList,
+  );
+  const talked = useReviewSelect(
+    (view) =>
+      view.state.comments.some(
+        (c) => c.anchor.kind === "hunk" && c.anchor.commit === commit.index,
+      ) || placementsOf(view.state).some((p) => p.commit === commit.index),
+  );
+  const resolved = useResolved();
+  const open = useReviewSelect(
+    (view) => badgesOf(commit, view.state.comments, view.state.concerns, resolved).open,
   );
   const post = (anchor: "message" | "position") => (draft: Draft) =>
     run(() =>
@@ -253,28 +296,18 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
         ),
       ),
     );
-  const {
-    isViewed,
-    setViewed,
-    isFileViewed,
-    setFileViewed,
-    isRevealed,
-    reveal,
-    conceal,
-    resolved,
-  } = usePage();
-  const viewed = isViewed(commit);
-  const collapsed = viewed && !isRevealed(commit.index);
+  const { setViewed, reveal, conceal } = usePageActions();
+  const viewed = usePageSelect((data) => isViewedIn(data, commit));
+  const revealed = usePageSelect((data) => isRevealedIn(data, commit.index));
+  const collapsed = viewed && !revealed;
   const n = commit.index + 1;
   const label = `commit-${n}`;
   const title = titleOf(commit.message);
   const body = bodyOf(commit.message);
   const note = noteOf(commit);
   const files = filesOf(commit, units);
-  const coverage = useCoverage();
   const stats = commitStats(commit, units, owners);
-  const open = badgesOf(commit, state.comments, state.concerns, resolved).open;
-  const last = commit.index === state.commits.length - 1;
+  const last = commit.index === total - 1;
   const summary = [
     plural(files.length, "file"),
     ...(open > 0 ? [plural(open, "open thread")] : []),
@@ -286,9 +319,9 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
     ...(commit.concerns ?? [])
       .filter((k) => k.unit === undefined || units.get(k.unit)?.kind !== "hunk")
       .map((concern) => <ConcernCard key={concern.id} concern={concern} className="ml-0" />),
-    ...placements
-      .filter((p) => p.commit === commit.index && p.unit === null && !fullWidth(p.comment, false))
-      .map((placed) => <CarriedCard key={placed.comment.id} placement={placed} className="ml-0" />),
+    ...carried.map((placed) => (
+      <CarriedCard key={placed.comment.id} placement={placed} className="ml-0" />
+    )),
   ];
   // A chapter with nothing to say beside its code gives the code the margin's width too; a box
   // opened there stays inline, so picking a line never reflows the chapter.
@@ -300,8 +333,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
     commit.refs.some((r) => (r.narration?.trim() ?? "") !== "") ||
     (commit.concerns ?? []).length > 0 ||
     shownUnits.some((u) => cardsAt(answers, commit.index, u, shownUnits).length > 0) ||
-    state.comments.some((c) => c.anchor.kind === "hunk" && c.anchor.commit === commit.index) ||
-    placements.some((p) => p.commit === commit.index);
+    talked;
   const heading = useRef<HTMLHeadingElement>(null);
   const parts = conventional(title);
   const titleRest = parts === null ? title : parts.rest;
@@ -310,7 +342,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
     parts !== null
       ? chipOf(parts)
       : commit.section === undefined
-        ? `Commit ${n} of ${state.commits.length}`
+        ? `Commit ${n} of ${total}`
         : sectionLabel(commit.section);
   const showAll = () => {
     setEased(true);
@@ -358,7 +390,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
             <DropdownMenuItem onSelect={() => void askDrawing(drawCommit(commit))}>
               Draw this commit
             </DropdownMenuItem>
-            {state.mode === "split" ? (
+            {split ? (
               <DropdownMenuItem onSelect={() => setBox({ anchor: "position", kind: "flag" })}>
                 Move this commit…
               </DropdownMenuItem>
@@ -429,7 +461,12 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
         >
           {/* clip, not hidden: hidden would make a scroller and unstick the file bars. */}
           <MarginMode on={marginOn && hasNotes}>
-            <Manuscript className="min-h-0 min-w-0 space-y-4 overflow-clip pt-4">
+            <Manuscript
+              className="min-h-0 min-w-0 space-y-4 overflow-clip pt-4"
+              skippedHeight={(width, margin) =>
+                estimatedHeight(commit, files, owners, width, margin)
+              }
+            >
               <div data-margin-block className="flex flex-col gap-4">
                 {body === "" ? null : (
                   <div
@@ -459,7 +496,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
                             : "Where should this commit go?"
                         }
                         onCancel={() => setBox(null)}
-                        draftKey={`${box.anchor}|${commit.index}`}
+                        draftKey={`${box.anchor}|${commitKey}`}
                         actions={boxActions(post(box.anchor))}
                       />
                     )}
@@ -470,52 +507,9 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
                 ) : null}
                 <Drawings commit={commit} unit={null} />
               </div>
-              {files.map((file) => {
-                const fileViewed = isFileViewed(commit, file.path);
-                const own = fileStats(file, commit.index, owners);
-                return (
-                  <div key={file.path} className="space-y-1">
-                    {/* Sticks under the running head, so a long file never loses its name. */}
-                    <div
-                      data-file-head
-                      className="sticky top-[calc(var(--chrome-h,3.25rem)+var(--running-h))] z-10 flex h-9 items-center gap-2 bg-background/90 text-ui backdrop-blur-sm"
-                    >
-                      <FilePath path={file.path} />
-                      <CopyPath path={file.path} />
-                      <Stats added={own.added} removed={own.removed} />
-                      <FileCheck commit={commit.index} path={file.path} />
-                      <FileCoverage tally={coverage?.files.get(fileKey(commit.index, file.path))} />
-                      <FileStale path={file.path} />
-                      <Check
-                        className="ml-auto"
-                        checked={fileViewed}
-                        onChange={(on) => setFileViewed(commit, file.path, on)}
-                        name={`Viewed ${file.path} in commit ${n}`}
-                      >
-                        Viewed
-                      </Check>
-                    </div>
-                    {fileViewed && !isRevealed(commit.index, file.path)
-                      ? null
-                      : file.parts.map(({ ref, unit }) =>
-                          unit.kind === "hunk" ? (
-                            <HunkBlock key={ref.unit} unitRef={ref} hunk={unit} commit={commit}>
-                              {cardsAt(answers, commit.index, unit.id, shownUnits).map((card) => (
-                                <AnswerCard key={card.id} card={card} className="ml-0" />
-                              ))}
-                            </HunkBlock>
-                          ) : (
-                            <div
-                              key={ref.unit}
-                              className="meta border-border border-t py-2.5 text-muted-foreground"
-                            >
-                              {describeUnit(unit)}
-                            </div>
-                          ),
-                        )}
-                  </div>
-                );
-              })}
+              {files.map((file) => (
+                <FileBlock key={file.path} file={file} commit={commit} />
+              ))}
               {viewed ? null : (
                 <EndOfCommit
                   n={n}
@@ -531,31 +525,97 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
       )}
     </section>
   );
-}
+});
+
+/** One file's hunks in one commit, under a bar that stays in view. */
+const FileBlock = memo(function FileBlock({
+  file,
+  commit,
+}: {
+  file: FileGroup;
+  commit: ProjectedCommit;
+}) {
+  const { owners } = useDerived();
+  const { setFileViewed } = usePageActions();
+  const fileViewed = usePageSelect((data) => isFileViewedIn(data, commit, file.path));
+  const revealed = usePageSelect((data) => isRevealedIn(data, commit.index, file.path));
+  const tally = useCoverage()?.files.get(fileKey(commit.index, file.path));
+  const own = fileStats(file, commit.index, owners);
+  const n = commit.index + 1;
+  return (
+    <div className="space-y-1">
+      {/* Sticks under the running head, so a long file never loses its name. */}
+      <div
+        data-file-head
+        className="sticky top-[calc(var(--chrome-h,3.25rem)+var(--running-h))] z-10 flex h-9 items-center gap-2 bg-background/90 text-ui backdrop-blur-sm"
+      >
+        <FilePath path={file.path} />
+        <CopyPath path={file.path} />
+        <Stats added={own.added} removed={own.removed} />
+        <FileCheck commit={commit.index} path={file.path} />
+        <FileCoverage tally={tally} />
+        <FileStale path={file.path} />
+        <Check
+          className="ml-auto"
+          checked={fileViewed}
+          onChange={(on) => setFileViewed(commit, file.path, on)}
+          name={`Viewed ${file.path} in commit ${n}`}
+        >
+          Viewed
+        </Check>
+      </div>
+      {fileViewed && !revealed
+        ? null
+        : file.parts.map(({ ref, unit }) =>
+            unit.kind === "hunk" ? (
+              // Keyed by where the hunk starts in the base, which a fix on the branch leaves
+              // alone, so a new version patches its rows in place.
+              <HunkBlock key={unit.oldStart} unitRef={ref} hunk={unit} commit={commit} />
+            ) : (
+              <div
+                key={ref.unit}
+                className="meta border-border border-t py-2.5 text-muted-foreground"
+              >
+                {describeUnit(unit)}
+              </div>
+            ),
+          )}
+    </div>
+  );
+});
 
 /**
  * One hunk and what is said about it as a whole: the agent's narration, a diagram, answers from
  * the last version. The narration and answers are notes beside the hunk's caption.
  */
-function HunkBlock({
+const HunkBlock = memo(function HunkBlock({
   unitRef,
   hunk,
   commit,
-  children,
 }: {
   unitRef: ProjectedCommit["refs"][number];
   hunk: Extract<Unit, { kind: "hunk" }>;
   commit: ProjectedCommit;
-  children: ReactNode;
 }) {
   const narration = unitRef.narration?.trim() ?? "";
-  const cards = Children.toArray(children);
+  const answers = useReviewSelect(
+    (view) =>
+      cardsAt(
+        answersOf(view.state),
+        commit.index,
+        hunk.id,
+        commit.refs.map((r) => r.unit),
+      ),
+    sameList,
+  );
   return (
     <div data-margin-block className="flex flex-col gap-2">
-      {narration === "" && cards.length === 0 ? null : (
+      {narration === "" && answers.length === 0 ? null : (
         <MarginNote anchor="block" className="space-y-2">
           {narration === "" ? null : <AgentNote small>{narration}</AgentNote>}
-          {cards}
+          {answers.map((card) => (
+            <AnswerCard key={card.id} card={card} className="ml-0" />
+          ))}
         </MarginNote>
       )}
       {unitRef.diagram?.trim() ? (
@@ -565,7 +625,7 @@ function HunkBlock({
       <Hunk hunk={hunk} commit={commit} />
     </div>
   );
-}
+});
 
 /** The end of an unviewed commit: mark it Viewed and move on, or skip ahead without marking. */
 function EndOfCommit({

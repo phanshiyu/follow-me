@@ -12,13 +12,21 @@ import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { announce } from "../lib/announce.ts";
-import { commitKey } from "../lib/commit.ts";
+import { stableKeys } from "../lib/commit.ts";
 import { flash } from "../lib/jump.ts";
 import { useDocumentHidden } from "../lib/media.ts";
 import { saveHintSeen, useHintSeen, useSingleKeys } from "../lib/prefs.ts";
 import { navigate } from "../lib/route.ts";
-import { chromePx, PageProvider, scrollToCommit, useCurrent, usePage } from "../page.tsx";
-import { useAgent, useCoverageData, useReview } from "../store.tsx";
+import {
+  chromePx,
+  landOn,
+  PageProvider,
+  scrollToCommit,
+  useCurrent,
+  usePage,
+  usePageSelect,
+} from "../page.tsx";
+import { useAgent, useCoverageData, useReview, useReviewSelect } from "../store.tsx";
 import { AskBranch, BranchSummary } from "./Branch.tsx";
 import { ChecksPill } from "./Checks.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
@@ -82,21 +90,27 @@ function stepThread(dir: 1 | -1): string | null {
   }
   const card = cards[at];
   if (card === undefined) return null;
-  card.scrollIntoView({ block: "center" });
-  if (!card.hasAttribute("tabindex")) card.tabIndex = -1;
-  card.focus({ preventScroll: true });
-  flash(card);
+  landOn(card);
   lastThread = card;
   return `Thread ${at + 1} of ${cards.length}`;
 }
 
-function usePageKeys(
-  openStack: () => void,
-  openSheet: () => void,
-  openSubmit: () => void,
-  openPalette: () => void,
-  say: (text: string) => void,
-) {
+/**
+ * The page's keys. A component that draws nothing, so what it has to read renders only itself.
+ */
+function PageKeys({
+  openStack,
+  openSheet,
+  openSubmit,
+  openPalette,
+  say,
+}: {
+  openStack: () => void;
+  openSheet: () => void;
+  openSubmit: () => void;
+  openPalette: () => void;
+  say: (text: string) => void;
+}) {
   const { state, ended } = useReview();
   const singleKeys = useSingleKeys();
   const current = useCurrent();
@@ -217,6 +231,7 @@ function usePageKeys(
     openPalette,
     drawPick,
   ]);
+  return null;
 }
 
 /**
@@ -383,7 +398,7 @@ function Banners() {
  * "feature · v2 · follow-me" in the tab, so several open reviews tell apart; while the tab is in
  * the background it leads with the count of agent words not yet seen, and the icon gets a dot.
  */
-function useTabTitle(): void {
+function TabTitle() {
   const { state, unread } = useReview();
   const hidden = useDocumentHidden();
   const base = `${state.anchor.branch} · v${state.version} · follow-me`;
@@ -399,6 +414,7 @@ function useTabTitle(): void {
     for (const icon of document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'))
       icon.href = count > 0 ? "/favicon-unread.svg" : "/favicon.svg";
   }, [count]);
+  return null;
 }
 
 /** How long "Thread 2 of 3" stays on screen after a step. */
@@ -450,7 +466,7 @@ function usePointerPressed(): boolean {
 
 /** Once, above the first commit: how to start talking to the agent. Gone after the first pick. */
 function FirstRunHint() {
-  const { pick } = usePage();
+  const pick = usePageSelect((data) => data.pick);
   const seen = useHintSeen();
   const singleKeys = useSingleKeys();
   const pressed = usePointerPressed();
@@ -500,7 +516,7 @@ function SkipLink() {
 }
 
 /** The moment the last commit is marked Viewed, Submit pulses once to say what comes next. */
-function useAllViewedCue(): void {
+function AllViewedCue() {
   const marks = useMarks();
   const done = marks.length > 0 && marks.every((m) => m.viewed);
   const before = useRef(done);
@@ -512,10 +528,16 @@ function useAllViewedCue(): void {
     }
     before.current = done;
   }, [done, marks.length]);
+  return null;
 }
 
 function Page() {
-  const { state, reconnecting, ended } = useReview();
+  // Only what the frame itself shows, so a press renders the parts that changed and not the page.
+  const commits = useReviewSelect((view) => view.state.commits);
+  const anchor = useReviewSelect((view) => view.state.anchor);
+  const reconnecting = useReviewSelect((view) => view.reconnecting);
+  const ended = useReviewSelect((view) => view.ended);
+  const keys = useMemo(() => stableKeys(commits), [commits]);
   const marginOn = useMarginOn();
   const definitions = useDefinitions();
   const { goTo, goToPlaces, depart, departures } = definitions;
@@ -523,8 +545,6 @@ function Page() {
     () => ({ goTo, goToPlaces, depart, departures }),
     [goTo, goToPlaces, depart, departures],
   );
-  useTabTitle();
-  useAllViewedCue();
   const [stackOpen, setStackOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
@@ -532,19 +552,23 @@ function Page() {
   const openSubmit = useCallback(() => setSubmitOpen(true), []);
   const openSheet = useCallback(() => setSheetOpen(true), []);
   const [readout, say] = useReadout();
-  usePageKeys(
-    () => setStackOpen(true),
-    () => setSheetOpen(true),
-    () => setSubmitOpen(true),
-    () => setPaletteOpen(true),
-    say,
-  );
+  const openStack = useCallback(() => setStackOpen(true), []);
+  const openPalette = useCallback(() => setPaletteOpen(true), []);
   return (
     <GoToProvider value={going}>
       <RefsProvider>
         <TooltipProvider delayDuration={400}>
           <EntranceProvider>
             <div className="min-h-screen">
+              <TabTitle />
+              <AllViewedCue />
+              <PageKeys
+                openStack={openStack}
+                openSheet={openSheet}
+                openSubmit={openSubmit}
+                openPalette={openPalette}
+                say={say}
+              />
               <SkipLink />
               <Chrome>
                 <header
@@ -565,10 +589,10 @@ function Page() {
                         follow-me
                       </a>
                       <span className="meta flex min-w-0 items-baseline gap-1 text-muted-foreground max-lg:hidden">
-                        <span className="min-w-0 truncate" title={state.anchor.branch}>
-                          {state.anchor.branch}
+                        <span className="min-w-0 truncate" title={anchor.branch}>
+                          {anchor.branch}
                         </span>
-                        <span className="shrink-0">→ {state.anchor.baseRef}</span>
+                        <span className="shrink-0">→ {anchor.baseRef}</span>
                       </span>
                     </div>
                     <div className="flex min-w-0 flex-1 items-center justify-center max-sm:max-w-[150px]">
@@ -605,8 +629,8 @@ function Page() {
                     <MarginMode on={marginOn}>
                       <BranchSummary />
                       <FirstRunHint />
-                      {state.commits.map((commit) => (
-                        <CommitSection key={commitKey(commit)} commit={commit} />
+                      {commits.map((commit, i) => (
+                        <CommitSection key={keys[i]} commit={commit} />
                       ))}
                     </MarginMode>
                     <Finish onSubmit={() => setSubmitOpen(true)} />

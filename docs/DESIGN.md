@@ -297,6 +297,26 @@ every line's look is a pure function of the position (`ui/playback.js`), so seek
 re-rendering never disagree. Speech uses the browser's `speechSynthesis`; muting keeps the timing
 without audio, and a timeout bounds engines that never report the end of an utterance.
 
+### Staying quick on a large branch
+
+A branch of 50 commits and 200 files is about 10,000 rows. These keep a press under 100 ms there,
+and `ui/src/components/Work.test.tsx` counts the work:
+
+- Review and page state sit in two small stores outside React (`ui/src/lib/external.ts`). A commit,
+  file, hunk or card subscribes to its own slice, so a press renders what it changed and nothing
+  else. What is worked out from the whole branch (line numbers, line owners, threads by hunk) is
+  worked out once.
+- React keys stay with a thing while its code changes (a commit's title, a hunk's start in the base,
+  a row's base line or added words), so a new plan version patches rows in place. Words typed on
+  picked rows are filed under the same names.
+- A commit's body is `content-visibility: auto`: off screen it is not drawn, though its text is
+  still there for the browser's find. Its height is an estimate until then, so every jump goes
+  through `ui/src/lib/scroll.ts`, which corrects the landing while the page takes its real size.
+  A margin is laid out when its commit comes near.
+- Syntax colour and word marks are on the hunks within a screen and a half of the viewport only.
+
+`node scripts/bench-page.ts <dir>` times it in Chrome on such a branch and gates nothing.
+
 ### The look: Margin
 
 The page reads as a manuscript (`ui/src/index.css` holds every token). Warm paper and ink in a

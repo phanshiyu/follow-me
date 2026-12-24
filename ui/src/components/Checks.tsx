@@ -1,13 +1,14 @@
 import { TriangleAlertIcon } from "lucide-react";
 import { flash } from "../lib/jump.ts";
-import { goToFile, usePage } from "../page.tsx";
-import { useReview } from "../store.tsx";
+import { goToFile, usePageActions } from "../page.tsx";
+import { useReviewSelect } from "../store.tsx";
 import { Tip } from "./Gate.tsx";
 
 /** "does not parse" on a file's bar, in the commit where it does not. It adds no height. */
 export function FileCheck({ commit, path }: { commit: number; path: string }) {
-  const { state } = useReview();
-  const issue = state.checks?.issues.find((i) => i.commit === commit && i.path === path);
+  const issue = useReviewSelect((view) =>
+    view.state.checks?.issues.find((i) => i.commit === commit && i.path === path),
+  );
   if (issue === undefined) return null;
   return (
     <span
@@ -26,14 +27,15 @@ export function FileCheck({ commit, path }: { commit: number; path: string }) {
  * reader to the first file that does not parse.
  */
 export function ChecksPill() {
-  const { state } = useReview();
-  const { reveal } = usePage();
-  const checks = state.checks;
+  const checks = useReviewSelect((view) => view.state.checks);
+  const branch = useReviewSelect((view) => view.state.anchor.branch);
+  const mode = useReviewSelect((view) => view.state.mode);
+  const { reveal } = usePageActions();
   if (checks === null || checks === undefined) return null;
   const { issues, blocked, failure } = checks;
   const first = issues[0];
   if (first === undefined && failure === null) return null;
-  const split = `${state.anchor.branch}-split`;
+  const split = `${branch}-split`;
   const label =
     first === undefined
       ? "Split not written"
@@ -41,7 +43,7 @@ export function ChecksPill() {
   const tip =
     failure ??
     (blocked
-      ? `Your agent has to fix the plan.${state.mode === "split" ? ` ${split} is not written yet.` : ""}`
+      ? `Your agent has to fix the plan.${mode === "split" ? ` ${split} is not written yet.` : ""}`
       : "Allowed by --allow-syntax-errors.");
   const go = () => {
     if (first === undefined) return;

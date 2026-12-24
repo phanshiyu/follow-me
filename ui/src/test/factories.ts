@@ -280,3 +280,66 @@ export function aLongTalk(count: number): Reply[] {
     }),
   );
 }
+
+/**
+ * A branch of `count` commits, each writing one hunk of its own file: for counting what a press
+ * costs on a small branch and a large one.
+ */
+export function aBranch(count: number, lines = 12, overrides: Partial<State> = {}): State {
+  const units = Array.from({ length: count }, (_, i) =>
+    aHunk({
+      id: branded(`h_${String(i).padStart(12, "0")}`),
+      path: branded(`src/file-${i}.js`),
+      body: Array.from({ length: lines }, (_, k) => ({
+        op: "+" as const,
+        text: `export const value_${i}_${k} = ${k};\n`,
+        change: k,
+      })),
+      changeCount: lines,
+    }),
+  );
+  return aState({
+    units,
+    commits: units.map((unit, i) =>
+      aCommit(i, {
+        message: `Step ${i + 1}`,
+        refs: [{ unit: unit.id, select: { kind: "rest" } }],
+      }),
+    ),
+    ...overrides,
+  });
+}
+
+/**
+ * `count` commits, each one hunk with long context on both sides of lines too wide for the
+ * column, so what is drawn folds and wraps as real code does.
+ */
+export function aWideBranch(count: number): State {
+  const context = (from: number) =>
+    Array.from({ length: 20 }, (_, k) => ({ op: " " as const, text: `  step(${from + k});\n` }));
+  const units = Array.from({ length: count }, (_, i) =>
+    aHunk({
+      id: branded(`h_${String(i).padStart(12, "0")}`),
+      path: branded(`src/wide-${i}.js`),
+      body: [
+        ...context(0),
+        ...Array.from({ length: 10 }, (_, k) => ({
+          op: "+" as const,
+          text: `  export const total_${k} = ${"first + second + ".repeat(8)}last;\n`,
+          change: k,
+        })),
+        ...context(20),
+      ],
+      changeCount: 10,
+    }),
+  );
+  return aState({
+    units,
+    commits: units.map((unit, i) =>
+      aCommit(i, {
+        message: `Widen ${i + 1}`,
+        refs: [{ unit: unit.id, select: { kind: "lines", changes: [...Array(10).keys()] } }],
+      }),
+    ),
+  });
+}
