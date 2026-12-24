@@ -10,7 +10,6 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   describeSigning,
   finishPlan,
@@ -49,6 +48,7 @@ import {
   signing,
 } from "./git.ts";
 import {
+  currentServer,
   fetchCarried,
   fetchComments,
   fetchReport,
@@ -59,6 +59,7 @@ import {
   idleMs,
   listSessions,
   openBrowser,
+  packageVersion,
   pollEvents,
   portFallbackMessage,
   postChecks,
@@ -418,28 +419,6 @@ function say(line = ""): void {
 /** The step that follows; every command that moves the flow forward ends with one. */
 function next(step: string): void {
   say(`next: ${step}`);
-}
-
-/**
- * The version in the package.json above this module, which sits one directory up from src/ and
- * two up from dist/src/.
- */
-function version(): string {
-  let dir = dirname(fileURLToPath(import.meta.url));
-  for (let depth = 0; depth < 3; depth++) {
-    dir = dirname(dir);
-    let raw: unknown;
-    try {
-      raw = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-    } catch {
-      continue;
-    }
-    if (typeof raw !== "object" || raw === null) continue;
-    const name = "name" in raw ? raw.name : undefined;
-    const value = "version" in raw ? raw.version : undefined;
-    if (name === "@shiyuphan/follow-me" && typeof value === "string") return value;
-  }
-  throw new Error("cannot find the package.json of follow-me");
 }
 
 /** Paths are latin1 so bytes round-trip; show them as the UTF-8 the user typed. */
@@ -907,7 +886,7 @@ type Hosted =
 
 /** The server that already runs for this user, or one on --port that answers as ours. */
 async function runningServer(home: string, port: number | undefined): Promise<number | null> {
-  const live = await findServer(home);
+  const live = await currentServer(home);
   if (live !== null) return live.port;
   if (port !== undefined && (await probeHealth(port)) !== null) return port;
   return null;
@@ -993,14 +972,15 @@ function alreadyReviewed(session: Session, version: PlanVersion, args: Args): bo
 
 /** This session's review, of this mode or any, on the user's server when that holds its lock. */
 async function openOnServer(session: Session, mode: ReviewMode | null): Promise<Open | null> {
-  const lock = session.lockState();
-  const live = await findServer(stateDir());
-  if (live === null || lock.kind !== "held" || lock.pid !== live.pid) return null;
+  const live = await currentServer(stateDir());
+  if (live === null) return null;
   const id = sessionIdOf(session.dir);
+  // A server still restoring answers this once it has, and only then holds the lock.
   const summary = (await listSessions(live.port)).find(
     (s) => s.id === id && (mode === null || s.mode === mode),
   );
-  if (summary === undefined) return null;
+  const lock = session.lockState();
+  if (summary === undefined || lock.kind !== "held" || lock.pid !== live.pid) return null;
   rememberPort(session, live.port);
   return { port: live.port, summary };
 }
@@ -1020,7 +1000,7 @@ async function revive(session: Session): Promise<Open | null> {
   if (latest === undefined || reviewsOf(session).some((r) => r.version === latest.version)) {
     return null;
   }
-  const server = (await findServer(home)) ?? (await spawnDetached(home, record.port));
+  const server = (await currentServer(home)) ?? (await spawnDetached(home, record.port));
   const registration: Registration = {
     dir: session.dir,
     mode: reviewMode(session),
@@ -1981,6 +1961,7 @@ async function wait(cwd: string, args: Args): Promise<number> {
   }
   const hostPid = Number(process.env["CLAUDE_PID"]);
   try {
+    await currentServer(stateDir());
     const heard = await awaitNews(dir, {
       timeoutMs: seconds * 1000,
       agent,
@@ -3133,7 +3114,7 @@ export async function main(argv: readonly string[], cwd: string): Promise<number
         return 0;
       case "-v":
       case "--version":
-        say(`follow-me ${version()}`);
+        say(`follow-me ${packageVersion()}`);
         return 0;
       default:
         throw new UsageError(`unknown command "${command}"\n${SHORT_USAGE}`);

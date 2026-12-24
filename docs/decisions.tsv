@@ -161,3 +161,7 @@ ts	phase	decision	why	evidence	result
 2026-12-24T18:22:36Z	ui	A dropped server is explained in a strip laid over the page, not a banner that pushes it	a blink of the server would move the reader's line twice	ReviewPage.test reconnect	chosen
 2026-12-24T18:22:36Z	ui	The header stays 52px with 24px spine and title rows, not 60px	both targets fit and no chapter loses 8px	screenshots	chosen
 2026-12-24T18:22:36Z	ui	The index still opens by default at 1280px and wider	DECISIONS rejects the audit's proposal to close it	audit DECISIONS.md	rejected
+2026-12-24T15:47:55Z	draft	changed files are found by hashing them against the tip's blob ids, not by git status or diff	both run clean filters and the fsmonitor named in the watched repo's config	test/draft-live.test.ts hostile config case	chosen
+2026-12-24T18:06:59Z	draft	a file whose stat data matches the index is not hashed	hashing 60,000 tracked files on the first read took longer than a job is allowed	scripts/bench-draft.ts on a 60,000 file repo	chosen
+2026-12-24T18:06:59Z	draft	a path gone from disk and from the index still shows its removed lines; one still on disk shows its name only	the removed lines are the commit's own, and nothing is read from disk for them	test/draft-tree.test.ts, a file taken out of the index	chosen
+2026-12-24T18:06:59Z	server	a newer CLI replaces an older server, giving the new one the list the old one served	published servers write no session list, so only the CLI can carry it across	upgrade from the published 0.13.1 by hand, and test/draft-restart.test.ts	chosen

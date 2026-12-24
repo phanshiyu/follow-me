@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer } from "node:http";
@@ -17,6 +18,7 @@ import { type DefinitionIndex, definitionIndex, isIdentifier } from "./definitio
 import { isRepoPath } from "./diff.ts";
 import { carryConcerns, carrySession } from "./evolve.ts";
 import { refuseStateLinks } from "./links.ts";
+import { liveDrafts } from "./live.ts";
 import { isConcernId, isOfferId, isPlanVersion } from "./plan.ts";
 import { type Earlier, type ReportItem, renderReport, reportItems } from "./prompt.ts";
 import {
@@ -118,6 +120,8 @@ export type Host = {
   readonly url: string;
   register(registration: Registration): Promise<Registered>;
   sessions(): readonly HostedSummary[];
+  /** Loads the sessions given to restore; call it once this process is the user's server. */
+  restore(): void;
   /** Releases every hosted lock without writing reviews; drafts stay autosaved. */
   close(): Promise<void>;
   /** Resolves when the server stopped, by close() or after idleMs without a session. */
@@ -127,11 +131,19 @@ export type Host = {
 export type HostOptions = {
   /** 0 picks a free port. */
   readonly port: number;
+  /** follow-me's version, so a newer CLI knows to replace this server. */
+  readonly version?: string;
   /** How long the server waits for a new session after its last one ended. */
   readonly idleMs: number;
   readonly load: Loader;
   /** Where the built page lives; tests point it at a stand-in. */
   readonly uiDir?: URL;
+  /** How long reading the working tree may take before it is given up on. */
+  readonly draftJobMs?: number;
+  /** Sessions a server that died was hosting. Until restore() has loaded one, it answers 503. */
+  readonly restore?: readonly Registration[];
+  /** Told the sessions that are open whenever they change, so a later server can restore them. */
+  readonly keep?: (open: readonly Registration[]) => void;
   /** How long an agent counts as listening after its last poll ends; tests shorten it. */
   readonly agentGraceMs?: number;
   /** How long it counts after handing over to its next listener; tests shorten it. */
@@ -412,6 +424,20 @@ const ICON_INBOX =
   '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>';
 const ICON_ENDED =
   '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
+
+/** The page of a session this server is still bringing back; it asks again by itself. */
+async function startingPage(uiDir: URL, why: string | undefined): Promise<string> {
+  const card = messageCard(
+    ICON_INBOX,
+    "This review is starting again",
+    why === undefined
+      ? "The review server restarted. This page comes back by itself."
+      : `The review server restarted and could not reopen this review yet: ${escapeHtml(why)}`,
+    "",
+  );
+  const page = serverPage("Starting · follow-me", await pageStyles(uiDir), card);
+  return page.replace("<head>", '<head><meta http-equiv="refresh" content="2" />');
+}
 
 /** The page a link to a session that is not hosted gets. */
 async function endedPage(uiDir: URL): Promise<string> {
@@ -1418,6 +1444,7 @@ function sameRegistration(a: Registration, b: Registration): boolean {
 export function startServer(opts: HostOptions): Promise<Host> {
   const uiDir = opts.uiDir ?? UI_DIR;
   const registry = new Map<SessionId, HostedSession>();
+  const drafts = liveDrafts(opts.draftJobMs === undefined ? {} : { jobMs: opts.draftJobMs });
   const pending = new Map<SessionId, Promise<HostedSession>>();
   const reports = new Map<SessionId, FinishedReport>();
   let boundPort = 0;
@@ -1443,6 +1470,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
       clearTimeout(idleTimer);
       for (const session of registry.values()) session.abandon();
       registry.clear();
+      void drafts.close();
       server.close(() => markClosed());
       server.closeAllConnections();
     }
@@ -1451,11 +1479,49 @@ export function startServer(opts: HostOptions): Promise<Host> {
 
   const settle = (): void => {
     clearTimeout(idleTimer);
-    if (stopped || registry.size > 0 || pending.size > 0) return;
+    if (stopped || registry.size > 0 || pending.size > 0 || waiting.size > 0) return;
     idleTimer = setTimeout(() => void close(), opts.idleMs);
   };
 
   const sessions = (): HostedSummary[] => [...registry.values()].map((s) => s.summary());
+
+  /** Sessions of the server before this one that are not loaded yet, and those that would not. */
+  const waiting = new Map<SessionId, Registration>(
+    (opts.restore ?? []).map((r) => [sessionIdOf(r.dir), r]),
+  );
+  const failed = new Map<SessionId, { registration: Registration; reason: string }>();
+  let restored: () => void = () => {};
+  const restoring = new Promise<void>((resolve) => {
+    restored = resolve;
+  });
+  if (waiting.size === 0) restored();
+
+  const keep = (): void => {
+    if (stopped) return;
+    const open = [...registry.values()].map((s) => s.registration);
+    const unopened = [...waiting.values(), ...[...failed.values()].map((f) => f.registration)];
+    opts.keep?.([...open, ...unopened].map((r) => ({ ...r, lockToken: null })));
+  };
+
+  const restore = (): void => {
+    const all = [...waiting].map(async ([id, registration]) => {
+      try {
+        await register(registration);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        console.error(`could not restore ${registration.dir}: ${reason}`);
+        // A folder that is gone has no review to come back to.
+        if (existsSync(registration.dir)) failed.set(id, { registration, reason });
+      } finally {
+        waiting.delete(id);
+      }
+    });
+    void Promise.all(all).then(() => {
+      keep();
+      restored();
+      settle();
+    });
+  };
 
   const register = async (registration: Registration): Promise<Registered> => {
     if (stopped) throw new RegistrationError("the server is stopping");
@@ -1489,6 +1555,8 @@ export function startServer(opts: HostOptions): Promise<Host> {
       const session = await loading;
       reports.delete(id);
       registry.set(id, session);
+      failed.delete(id);
+      keep();
       return { summary: session.summary(), done: session.done };
     } finally {
       pending.delete(id);
@@ -1539,9 +1607,12 @@ export function startServer(opts: HostOptions): Promise<Host> {
       return sendHtml(res, 200, await indexPage(rows, Date.now(), uiDir));
     }
     if (method === "GET" && path === "/api/health") {
-      return sendJson(res, 200, { app: HEALTH_APP, pid: process.pid });
+      return sendJson(res, 200, { app: HEALTH_APP, pid: process.pid, version: opts.version });
     }
-    if (method === "GET" && path === "/api/sessions") return sendJson(res, 200, sessions());
+    if (method === "GET" && path === "/api/sessions") {
+      await restoring;
+      return sendJson(res, 200, sessions());
+    }
     if (method === "POST" && path === "/api/sessions") {
       const registration = parseRegistration(await readJson(req));
       if (!registration) throw new HttpError(400, "malformed registration");
@@ -1558,6 +1629,19 @@ export function startServer(opts: HostOptions): Promise<Host> {
       res.end();
       return;
     }
+    const id = isSessionId(rawId) ? rawId : null;
+    if (id !== null && (waiting.has(id) || failed.has(id))) {
+      const why = failed.get(id)?.reason;
+      // The page and its stream are told to come again; anything it sends waits for the session.
+      const asks = method !== "GET" || rest === "/api/events";
+      if (waiting.has(id) && asks) await restoring;
+      else if (method === "GET" && (rest === "/" || rest === "/report")) {
+        return sendHtml(res, 503, await startingPage(uiDir, why));
+      } else return sendJson(res, 503, { state: "starting", error: why ?? "starting" });
+      const still = failed.get(id);
+      if (still !== undefined)
+        return sendJson(res, 503, { state: "starting", error: still.reason });
+    }
     if (method === "GET" && (rest === "/" || rest === "/report")) {
       if (!isSessionId(rawId) || !registry.has(rawId)) {
         return sendHtml(res, 404, await endedPage(uiDir));
@@ -1573,7 +1657,9 @@ export function startServer(opts: HostOptions): Promise<Host> {
     }
 
     const session = hosted(rawId);
-    if (method === "GET" && rest === "/api/state") return sendJson(res, 200, session.snapshot());
+    if (method === "GET" && rest === "/api/state") {
+      return sendJson(res, 200, { ...session.snapshot(), draft: drafts.view(session.id) });
+    }
     if (method === "GET" && rest === "/api/events/stream") {
       const header = Number(req.headers["last-event-id"]);
       const resume = Number.isInteger(header) && header > 0 ? header : 0;
@@ -1601,6 +1687,13 @@ export function startServer(opts: HostOptions): Promise<Host> {
           ? session.attend()
           : () => {};
       const stopPickup = page ? session.watchPickup((ids) => frame("pickup", { ids })) : () => {};
+      // The working draft is the page's alone, so no listener wakes on a save. Someone else's
+      // branch has no draft: nothing watches or reads its working tree.
+      const { dir, mode, version } = session.registration;
+      const stopDraft =
+        page && mode === "split"
+          ? drafts.watch({ id: session.id, dir, version }, (change) => frame("draft", change))
+          : () => {};
       const unfollow = session.follow(
         since,
         (event) => res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`),
@@ -1610,6 +1703,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
         clearInterval(ping);
         stopPresence();
         stopPickup();
+        stopDraft();
         unfollow();
       });
       return;
@@ -1661,6 +1755,8 @@ export function startServer(opts: HostOptions): Promise<Host> {
         throw new HttpError(400, "expected { version, hash }");
       }
       await session.swap(version, hash);
+      drafts.move(session.id, version);
+      keep();
       return sendJson(res, 200, session.summary());
     }
     if (method === "POST" && rest === "/api/submit") {
@@ -1699,6 +1795,8 @@ export function startServer(opts: HostOptions): Promise<Host> {
       const { review, file, report } = await session.end();
       reports.set(session.id, report);
       registry.delete(session.id);
+      drafts.drop(session.id);
+      keep();
       sendJson(res, 200, { saved: file });
       res.on("close", () => {
         session.finish(review);
@@ -1723,6 +1821,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
         port: boundPort,
         url: `http://127.0.0.1:${boundPort}/`,
         register,
+        restore,
         sessions,
         close,
         closed,

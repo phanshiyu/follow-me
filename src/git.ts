@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { link, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { isFileMode, isRepoPath, isSha, neededBlobs, parseDiff, splitLines } from "./diff.ts";
 import type { ValidPlan } from "./plan.ts";
-import type { Diff, Entry, RepoPath, Sha, TextFile, TreeChange } from "./types.ts";
+import type { Diff, Entry, FileMode, RepoPath, Sha, TextFile, TreeChange } from "./types.ts";
 
 export class GitError extends Error {
   override readonly name = "GitError";
@@ -17,7 +18,12 @@ export class GitError extends Error {
   }
 }
 
-type RunOptions = { readonly input?: Buffer | string; readonly env?: Record<string, string> };
+type RunOptions = {
+  readonly input?: Buffer | string;
+  readonly env?: Record<string, string>;
+  /** Milliseconds after which git is killed; without it, it may run as long as it likes. */
+  readonly timeout?: number;
+};
 
 function git(repo: string, args: readonly string[], opts: RunOptions = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -29,6 +35,7 @@ function git(repo: string, args: readonly string[], opts: RunOptions = {}): Prom
         encoding: "buffer",
         maxBuffer: 1 << 30,
         env: { ...process.env, ...opts.env },
+        ...(opts.timeout === undefined ? {} : { timeout: opts.timeout, killSignal: "SIGKILL" }),
       },
       (error, stdout, stderr) => {
         if (error) {
@@ -44,6 +51,21 @@ function git(repo: string, args: readonly string[], opts: RunOptions = {}): Prom
       if (error.code !== "EPIPE") reject(error);
     });
     child.stdin?.end(opts.input ?? "");
+  });
+}
+
+/** A pipe where git expects a file would leave it waiting for ever. */
+const LOOK_TIMEOUT_MS = 10_000;
+
+/**
+ * A question about a repository whose working tree is being watched. None of these runs a filter or
+ * a hook; fsmonitor, which names a program, is off, and no lock is taken on the index.
+ */
+function look(repo: string, args: readonly string[], opts: RunOptions = {}): Promise<Buffer> {
+  return git(repo, ["-c", "core.fsmonitor=false", ...args], {
+    ...opts,
+    env: { GIT_OPTIONAL_LOCKS: "0", ...opts.env },
+    timeout: LOOK_TIMEOUT_MS,
   });
 }
 
@@ -574,4 +596,181 @@ export async function writeBranch(
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** A file of a commit's tree. */
+export type TreeFile = { readonly mode: FileMode; readonly blob: Sha };
+
+/** Every file in the commit's tree, by path. */
+export async function treeFiles(repo: string, commit: Sha): Promise<Map<RepoPath, TreeFile>> {
+  // Sizes are not asked for: a partial clone would download every blob it lacks to give them.
+  const out = await look(repo, ["ls-tree", "-r", "-z", "--full-tree", commit]);
+  const files = new Map<RepoPath, TreeFile>();
+  for (const record of out.toString("latin1").split("\0")) {
+    const tab = record.indexOf("\t");
+    const [mode = "", , blob = ""] = record.slice(0, tab).split(" ");
+    const path = record.slice(tab + 1);
+    if (tab === -1 || !isFileMode(mode) || !isRepoPath(path)) continue;
+    files.set(path, { mode, blob: toSha(blob, path) });
+  }
+  return files;
+}
+
+/** What a file looked like when git last found it equal to its blob. */
+export type IndexStat = {
+  /** "seconds:nanoseconds". */
+  readonly mtime: string;
+  readonly ctime: string;
+  /** The low 32 bits, which is all the index keeps of these two. */
+  readonly ino: number;
+  readonly size: number;
+};
+
+export type IndexEntry = {
+  readonly blob: Sha;
+  /** git was told not to look at the file: a sparse checkout, or assume-unchanged. */
+  readonly skip: boolean;
+  readonly stat: IndexStat;
+};
+
+/** A record of `ls-files -s -v --debug`, after the stat lines of the record before it. */
+const INDEX_ENTRY = /^([A-Za-z?]) [0-7]+ ([0-9a-f]+) [0-3]\t([\s\S]+)$/;
+const INDEX_STAT =
+  /^ {2}ctime: (\d+:\d+)\n {2}mtime: (\d+:\d+)\n {2}dev: \d+\tino: (\d+)\n[^\n]*\n {2}size: (\d+)\t[^\n]*\n/;
+
+/** Every path in the index, with what git remembers of its file. */
+export async function indexEntries(repo: string): Promise<Map<RepoPath, IndexEntry>> {
+  const out = await look(repo, ["ls-files", "-z", "-s", "-v", "--debug"]);
+  const entries = new Map<RepoPath, IndexEntry>();
+  let last: { path: RepoPath; tag: string; blob: Sha } | null = null;
+  for (const chunk of out.toString("latin1").split("\0")) {
+    const found = INDEX_STAT.exec(chunk);
+    if (last !== null) {
+      const [, ctime = "", mtime = "", ino = "", size = ""] = found ?? [];
+      entries.set(last.path, {
+        blob: last.blob,
+        // "S" is skip-worktree, and a lower case tag assume-unchanged.
+        skip: last.tag === "S" || last.tag !== last.tag.toUpperCase(),
+        stat: { ctime, mtime, ino: Number(ino), size: Number(size) },
+      });
+    }
+    const [, tag = "", blob = "", path = ""] =
+      INDEX_ENTRY.exec(chunk.slice(found?.[0].length ?? 0)) ?? [];
+    last = isRepoPath(path) ? { path, tag, blob: toSha(blob, path) } : null;
+  }
+  return entries;
+}
+
+/** Changes whenever git writes the index; null where there is none. */
+export function indexWritten(
+  gitDir: string,
+): { readonly stamp: string; readonly ns: bigint } | null {
+  const at = statSync(join(gitDir, "index"), { bigint: true, throwIfNoEntry: false });
+  if (at === undefined) return null;
+  return { stamp: `${at.size}:${at.mtimeNs}:${at.ino}`, ns: at.mtimeNs };
+}
+
+/** Paths git neither tracks nor ignores; a folder of nothing else is one entry ending in "/". */
+export async function untrackedPaths(repo: string): Promise<RepoPath[]> {
+  const args = ["ls-files", "-z", "--others", "--exclude-standard"];
+  const out = await look(repo, [...args, "--directory", "--no-empty-directory"]);
+  return [...pathList(out)];
+}
+
+/** What .gitattributes says about a path, as far as reading it back needs. */
+export type Attributes = {
+  /** A clean or smudge filter applies, so the file's bytes are not what git stores. */
+  readonly filtered: boolean;
+  readonly eol: string | null;
+  readonly text: boolean | null;
+  /** "$Id$" is expanded on checkout. */
+  readonly ident: boolean;
+};
+
+const ASKED = ["filter", "working-tree-encoding", "ident", "eol", "text"];
+
+export async function attributesOf(
+  repo: string,
+  paths: readonly RepoPath[],
+): Promise<Map<RepoPath, Attributes>> {
+  const found = new Map<RepoPath, Attributes>();
+  if (paths.length === 0) return found;
+  const input = Buffer.from(paths.map((p) => `${p}\0`).join(""), "latin1");
+  const out = await look(repo, ["check-attr", "-z", "--stdin", ...ASKED], { input });
+  const fields = out.toString("latin1").split("\0");
+  const given = (v: string): string | null => (v === "unspecified" || v === "unset" ? null : v);
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    const path = fields[i] ?? "";
+    const value = fields[i + 2] ?? "";
+    if (!isRepoPath(path)) continue;
+    const at = found.get(path) ?? { filtered: false, eol: null, text: null, ident: false };
+    const name = fields[i + 1];
+    // A filter or another encoding means the file's bytes are not what git stores.
+    if (name === "filter" || name === "working-tree-encoding") {
+      found.set(path, { ...at, filtered: at.filtered || given(value) !== null });
+    } else if (name === "eol") found.set(path, { ...at, eol: given(value) });
+    else if (name === "ident") found.set(path, { ...at, ident: value === "set" });
+    else {
+      found.set(path, { ...at, text: value === "unset" ? false : value === "set" ? true : null });
+    }
+  }
+  return found;
+}
+
+/** Whether core.autocrlf has git store LF for CRLF checkouts. */
+export async function convertsLineEndings(repo: string): Promise<boolean> {
+  const value = await gitText(repo, ["config", "--default=false", "core.autocrlf"]);
+  return value === "true" || value === "input";
+}
+
+/** Whether git minds a file's executable bit here; it does not where the file system has none. */
+export async function tracksModes(repo: string): Promise<boolean> {
+  const args = ["config", "--type=bool", "--default=true", "core.filemode"];
+  return (await gitText(repo, args)) === "true";
+}
+
+export async function gitDirOf(repo: string): Promise<string> {
+  return (await look(repo, ["rev-parse", "--absolute-git-dir"])).toString("utf8").trim();
+}
+
+/** Files git leaves in its folder while an operation waits for the user. */
+const UNDER_WAY = ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"];
+
+/**
+ * Whether the working tree still shows `branch` as it stands on `tip`, and if not why. "busy" is git
+ * in the middle of writing it.
+ */
+export type TreeState = "ok" | "busy" | "other-branch" | "operation" | "rewritten";
+
+/** What HEAD names, read from its file; asked of git only where the refs are not kept as files. */
+async function headOf(repo: string, gitDir: string): Promise<string | null> {
+  const head = readFileSync(join(gitDir, "HEAD"), "utf8").trim();
+  if (!head.startsWith("ref: ")) return null;
+  if (!head.endsWith("/.invalid")) return head.slice("ref: ".length);
+  const named = await look(repo, ["symbolic-ref", "-q", "HEAD"]);
+  return named.toString("utf8").trim();
+}
+
+/**
+ * The state of the tree from git's own files, so a save starts no process. `ancestry` also asks
+ * git whether the tip is still under HEAD, which only a change of git's own files can alter.
+ */
+export async function treeState(
+  repo: string,
+  gitDir: string,
+  branch: string,
+  tip: Sha,
+  ancestry: boolean,
+): Promise<TreeState> {
+  if (UNDER_WAY.some((name) => existsSync(join(gitDir, name)))) return "operation";
+  if (existsSync(join(gitDir, "index.lock"))) return "busy";
+  if ((await headOf(repo, gitDir)) !== `refs/heads/${branch}`) return "other-branch";
+  if (!ancestry) return "ok";
+  try {
+    await look(repo, ["merge-base", "--is-ancestor", tip, "HEAD"]);
+  } catch (error) {
+    if (error instanceof GitError && error.status === 1) return "rewritten";
+    throw error;
+  }
+  return "ok";
 }

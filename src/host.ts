@@ -6,11 +6,13 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   type NewReply,
   parseCarried,
@@ -29,6 +31,7 @@ import {
   type Loaded,
   loadDraft,
   PortInUseError,
+  parseRegistration,
   type Registration,
   RegistrationError,
   startServer,
@@ -41,6 +44,7 @@ import {
   SessionFileError,
   SessionLockedError,
   sessionComments,
+  slugOf,
 } from "./session.ts";
 import type {
   CarriedComment,
@@ -53,6 +57,9 @@ import type {
 } from "./types.ts";
 
 const RECORD = "server.json";
+/** The sessions the server is hosting, so one started after a crash can host them again. */
+const SESSIONS = "sessions.json";
+const MAX_RESTORED = 100;
 const PATH_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._~-?=&";
 const DEFAULT_IDLE_MS = 30_000;
 const START_TIMEOUT_MS = 10_000;
@@ -105,19 +112,46 @@ export function readServerRecord(dir: string): ServerRecord | null {
   return { pid, port, startedAt };
 }
 
-/** The pid of the follow-me server answering on this port, or null for anything else. */
-export async function probeHealth(port: number): Promise<number | null> {
+/**
+ * The version in the package.json above this module, which sits one directory up from src/ and
+ * two up from dist/src/.
+ */
+export function packageVersion(): string {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (let depth = 0; depth < 3; depth++) {
+    dir = dirname(dir);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    } catch {
+      continue;
+    }
+    if (!isFields(raw)) continue;
+    const { name, version } = raw;
+    if (name === "@shiyuphan/follow-me" && typeof version === "string") return version;
+  }
+  throw new Error("cannot find the package.json of follow-me");
+}
+
+/** What the follow-me server on this port says of itself, or null for anything else. */
+async function health(port: number): Promise<{ pid: number; version: string | null } | null> {
   try {
     const res = await fetch(loopbackUrl(port, "/api/health"), {
       signal: AbortSignal.timeout(1_000),
     });
     const body: unknown = await res.json();
     if (!isFields(body) || body["app"] !== HEALTH_APP) return null;
-    const pid = body["pid"];
-    return typeof pid === "number" && Number.isInteger(pid) ? pid : null;
+    const { pid, version } = body;
+    if (typeof pid !== "number" || !Number.isInteger(pid)) return null;
+    return { pid, version: typeof version === "string" ? version : null };
   } catch {
     return null;
   }
+}
+
+/** The pid of the follow-me server answering on this port, or null for anything else. */
+export async function probeHealth(port: number): Promise<number | null> {
+  return (await health(port))?.pid ?? null;
 }
 
 /** The user's server if its record names a live process that answers as ours. */
@@ -151,6 +185,34 @@ async function claimRecord(dir: string, mine: ServerRecord): Promise<ServerRecor
     rmSync(path, { force: true });
   }
   throw new Error(`could not claim ${path}`);
+}
+
+/** What a server that died was hosting; empty when there is nothing to read. */
+export function readOpenSessions(dir: string): Registration[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(join(dir, SESSIONS), "utf8"));
+  } catch {
+    return [];
+  }
+  if (!isFields(raw) || raw["schema"] !== "follow-me/sessions@1") return [];
+  const listed: unknown[] = Array.isArray(raw["sessions"]) ? raw["sessions"] : [];
+  return listed.slice(0, MAX_RESTORED).flatMap((item) => {
+    const registration = parseRegistration(item);
+    return registration === null ? [] : [registration];
+  });
+}
+
+/** Written whole and renamed into place; with none open the file goes. */
+function writeOpenSessions(dir: string, sessions: readonly Registration[]): void {
+  const path = join(dir, SESSIONS);
+  if (sessions.length === 0) {
+    rmSync(path, { force: true });
+    return;
+  }
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, `${JSON.stringify({ schema: "follow-me/sessions@1", sessions })}\n`);
+  renameSync(temp, path);
 }
 
 function removeRecord(dir: string, pid: number): void {
@@ -262,7 +324,19 @@ export async function startOrAttach(
   say: (line: string) => void,
 ): Promise<Started> {
   const requested = port ?? 0;
-  const options = { idleMs: idleMs(), load: loadHosted };
+  const jobMs = Number(process.env["FOLLOW_ME_DRAFT_JOB_MS"]);
+  // Only the server on record keeps the list: a loser of the race for it must not wipe it.
+  const mineNow = (): boolean => readServerRecord(dir)?.pid === process.pid;
+  const options = {
+    version: packageVersion(),
+    idleMs: idleMs(),
+    load: loadHosted,
+    restore: readOpenSessions(dir),
+    keep: (open: readonly Registration[]) => {
+      if (mineNow()) writeOpenSessions(dir, open);
+    },
+    ...(Number.isInteger(jobMs) && jobMs > 0 ? { draftJobMs: jobMs } : {}),
+  };
   let host: Host;
   try {
     host = await startServer({ ...options, port: requested });
@@ -278,7 +352,12 @@ export async function startOrAttach(
     await host.close();
     return { kind: "attached", port: owner.port };
   }
-  const stop = () => void host.close();
+  host.restore();
+  // Stopping is deliberate, so what was open is forgotten; a crash leaves the list behind.
+  const stop = () => {
+    if (mineNow()) writeOpenSessions(dir, []);
+    void host.close();
+  };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   void host.closed.then(() => {
@@ -644,4 +723,96 @@ export function openBrowser(url: string): void {
   const child = spawn(command, [url], { stdio: "ignore", detached: true });
   child.on("error", (error) => console.error(`could not open a browser: ${error.message}`));
   child.unref();
+}
+
+/** Whether a server of `theirs` is behind `mine`. One that says no version predates saying it. */
+export function isOlder(theirs: string | null, mine: string): boolean {
+  if (theirs === null) return true;
+  const parts = (version: string) => version.split(/[.+-]/).slice(0, 3).map(Number);
+  const [a, b] = [parts(theirs), parts(mine)];
+  const at = b.findIndex((n, i) => n !== a[i]);
+  return at !== -1 && (a[at] ?? 0) < (b[at] ?? 0);
+}
+
+/** Held, naming its process, while a server is being replaced. */
+const UPGRADE = "upgrade.lock";
+const UPGRADE_TIMEOUT_MS = 30_000;
+
+/** The process replacing the server, or 0. */
+function replacing(lock: string): number {
+  try {
+    const pid = Number(readFileSync(lock, "utf8"));
+    return Number.isInteger(pid) && pid > 0 && pid !== process.pid && isAlive(pid) ? pid : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Takes the lock, whole or not at all; one left by a dead process is cleared for the next try. */
+function claimUpgrade(lock: string): boolean {
+  const temp = `${lock}.${process.pid}.tmp`;
+  writeFileSync(temp, `${process.pid}\n`);
+  try {
+    linkSync(temp, lock);
+    return true;
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+    if (replacing(lock) === 0) rmSync(lock, { force: true });
+    return false;
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+/** A session of the old server as the new one is to be given it; null when it cannot be read. */
+async function registrationOf(summary: HostedSummary): Promise<Registration | null> {
+  try {
+    const session = await openSessionAt(join(summary.repo, ".follow-me", slugOf(summary.branch)));
+    const { mode, version } = summary;
+    const plan = session.plans().find((p) => p.version === version);
+    if (plan === undefined) return null;
+    return { dir: session.dir, mode, version, hash: plan.hash, lockToken: null };
+  } catch {
+    return null;
+  }
+}
+
+/** Stops the old server and starts this version's on its port, with the sessions it had. */
+async function replaceServer(dir: string, old: ServerRecord): Promise<ServerRecord> {
+  const open = await Promise.all((await listSessions(old.port)).map(registrationOf));
+  await stopServer(dir);
+  // Written once the old one has gone, as stopping a server makes it forget what it had.
+  writeOpenSessions(
+    dir,
+    open.flatMap((registration) => registration ?? []),
+  );
+  return spawnDetached(dir, old.port);
+}
+
+/**
+ * The user's server, replaced first when it is older than this follow-me; a newer one is left
+ * alone. While another process replaces it this waits, so that none starts a server which would
+ * answer for the old one's sessions before it has them.
+ */
+export async function currentServer(dir: string): Promise<ServerRecord | null> {
+  const lock = join(dir, UPGRADE);
+  const deadline = Date.now() + UPGRADE_TIMEOUT_MS;
+  const stale = async (): Promise<ServerRecord | null> => {
+    const live = await findServer(dir);
+    if (live === null) return null;
+    return isOlder((await health(live.port))?.version ?? null, packageVersion()) ? live : null;
+  };
+  while (Date.now() < deadline) {
+    if (replacing(lock) !== 0) await new Promise((resolve) => setTimeout(resolve, 50));
+    else if ((await stale()) === null) break;
+    else if (claimUpgrade(lock)) {
+      try {
+        const old = await stale();
+        if (old !== null) return await replaceServer(dir, old);
+      } finally {
+        rmSync(lock, { force: true });
+      }
+    }
+  }
+  return findServer(dir);
 }

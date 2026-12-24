@@ -14,7 +14,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { parseChecks, parseDraft, parseReview } from "./comments.ts";
 import { freshFiles, parseCoverage, serializeCoverage, staleFiles } from "./coverage.ts";
-import { isSha, withStoredFiles } from "./diff.ts";
+import { isPlanPath, isRowId, isSha, withStoredFiles } from "./diff.ts";
 import { type Evolution, evolvePlan } from "./evolve.ts";
 import {
   branchExists,
@@ -31,12 +31,14 @@ import {
 } from "./git.ts";
 import { refuseLinksWithin, refuseStateLinks } from "./links.ts";
 import {
+  isArray,
   isFields,
   isPlanVersion,
   parsePlanFile,
   planHash,
   serializePlanFile,
   type ValidPlan,
+  validatePlan,
 } from "./plan.ts";
 import type {
   Applied,
@@ -45,12 +47,15 @@ import type {
   Coverage,
   Diff,
   FileCoverage,
+  FileRows,
   LockToken,
   PlanFile,
   PlanVersion,
   RepoPath,
   Review,
   ReviewMode,
+  Row,
+  SavedDraft,
   SessionAnchor,
   SessionComment,
   Sha,
@@ -793,6 +798,100 @@ export async function openSessionAt(dir: string): Promise<Session> {
     throw new SessionFileError(`${dir} holds the session of branch ${anchor.branch}`);
   }
   return openSession(dirname(top), { branch: anchor.branch });
+}
+
+/** A frozen plan with the diff it was made on. */
+export type FrozenPlan = {
+  readonly root: string;
+  readonly branch: string;
+  readonly plan: ValidPlan;
+  readonly diff: Diff;
+};
+
+/**
+ * The plan frozen as `version` in the session directory `dir`, loaded on its own base and tip, so
+ * it loads however far the branch has moved on.
+ */
+export async function frozenPlan(dir: string, version: PlanVersion): Promise<FrozenPlan> {
+  const root = dirname(dirname(dir));
+  await trustState(root);
+  const anchor = readAnchorIn(dir);
+  if (anchor === null) throw new SessionFileError(`${dir} has no session.json`);
+  const path = join(dir, "plans", `v${version}.json`);
+  const file = parsePlanFile(readJson(path));
+  if (Array.isArray(file)) throw new SessionFileError(`${path} is not a plan`);
+  const loaded = await loadDiff(root, file.base, file.tip);
+  const diff = await diffWithStored(root, loaded, file.files ?? []);
+  const verdict = validatePlan(diff, serializePlanFile(file), { frozen: true });
+  if (!verdict.ok) throw new SessionFileError(`${path} does not fit its commits`);
+  return { root, branch: anchor.branch, plan: verdict.plan, diff };
+}
+
+/** Past these a saved draft is not read back: it is a cache of the working tree. */
+const MAX_SAVED_FILES = 2000;
+const MAX_SAVED_ROWS = 400_000;
+
+function draftViewPath(dir: string, version: PlanVersion): string {
+  return join(dir, "reviews", `v${version}.view.json`);
+}
+
+/** The rows saved for one file, or null when they are not rows. */
+function parseSavedRows(v: unknown, left: number): Row[] | null {
+  if (!isArray(v) || v.length > left) return null;
+  const rows: Row[] = [];
+  for (const raw of v) {
+    if (!isArray(raw)) return null;
+    const [op, id, text, commit] = raw;
+    if (!isRowId(id) || typeof text !== "string") return null;
+    if (op === " ") rows.push({ op, id, text });
+    else if (op !== "-" && op !== "+") return null;
+    else if (commit === null) rows.push({ op, id, text, commit });
+    else if (typeof commit === "number" && Number.isInteger(commit) && commit >= 0) {
+      rows.push({ op, id, text, commit });
+    } else return null;
+  }
+  return rows;
+}
+
+/** The draft rows saved for this plan version; null when there are none or they cannot be read. */
+export function readSavedDraft(dir: string, version: PlanVersion): SavedDraft | null {
+  let raw: unknown;
+  try {
+    raw = readJson(draftViewPath(dir, version));
+  } catch (error) {
+    if (error instanceof SessionFileError) return null;
+    throw error;
+  }
+  if (!isFields<"schema" | "files">(raw) || raw.schema !== "follow-me/view@1") return null;
+  const { files } = raw;
+  if (!isArray(files) || files.length > MAX_SAVED_FILES) return null;
+  const found = new Map<RepoPath, FileRows>();
+  let left = MAX_SAVED_ROWS;
+  for (const file of files) {
+    if (!isFields<"path" | "nextId" | "rows">(file)) return null;
+    const { path, nextId } = file;
+    if (typeof path !== "string" || !isPlanPath(path)) return null;
+    if (typeof nextId !== "number" || !Number.isInteger(nextId) || nextId < 0) return null;
+    const rows = parseSavedRows(file.rows, left);
+    if (rows === null) return null;
+    left -= rows.length;
+    found.set(path, { path, nextId, rows });
+  }
+  return { files: found };
+}
+
+export function writeSavedDraft(dir: string, version: PlanVersion, draft: SavedDraft): void {
+  const files = [...draft.files.values()].map((file) => ({
+    path: file.path,
+    nextId: file.nextId,
+    rows: file.rows.map((r) =>
+      r.op === " " ? [r.op, r.id, r.text] : [r.op, r.id, r.text, r.commit],
+    ),
+  }));
+  writeText(
+    draftViewPath(dir, version),
+    `${JSON.stringify({ schema: "follow-me/view@1", files })}\n`,
+  );
 }
 
 /**
