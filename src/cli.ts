@@ -993,14 +993,15 @@ function alreadyReviewed(session: Session, version: PlanVersion, args: Args): bo
 
 /** This session's review, of this mode or any, on the user's server when that holds its lock. */
 async function openOnServer(session: Session, mode: ReviewMode | null): Promise<Open | null> {
-  const lock = session.lockState();
   const live = await findServer(stateDir());
-  if (live === null || lock.kind !== "held" || lock.pid !== live.pid) return null;
+  if (live === null) return null;
   const id = sessionIdOf(session.dir);
+  // A server still restoring answers this once it has, and only then holds the lock.
   const summary = (await listSessions(live.port)).find(
     (s) => s.id === id && (mode === null || s.mode === mode),
   );
-  if (summary === undefined) return null;
+  const lock = session.lockState();
+  if (summary === undefined || lock.kind !== "held" || lock.pid !== live.pid) return null;
   rememberPort(session, live.port);
   return { port: live.port, summary };
 }

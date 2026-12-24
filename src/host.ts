@@ -6,6 +6,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -29,6 +30,7 @@ import {
   type Loaded,
   loadDraft,
   PortInUseError,
+  parseRegistration,
   type Registration,
   RegistrationError,
   startServer,
@@ -53,6 +55,9 @@ import type {
 } from "./types.ts";
 
 const RECORD = "server.json";
+/** The sessions the server is hosting, so one started after a crash can host them again. */
+const SESSIONS = "sessions.json";
+const MAX_RESTORED = 100;
 const PATH_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._~-?=&";
 const DEFAULT_IDLE_MS = 30_000;
 const START_TIMEOUT_MS = 10_000;
@@ -151,6 +156,34 @@ async function claimRecord(dir: string, mine: ServerRecord): Promise<ServerRecor
     rmSync(path, { force: true });
   }
   throw new Error(`could not claim ${path}`);
+}
+
+/** What a server that died was hosting; empty when there is nothing to read. */
+export function readOpenSessions(dir: string): Registration[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(join(dir, SESSIONS), "utf8"));
+  } catch {
+    return [];
+  }
+  if (!isFields(raw) || raw["schema"] !== "follow-me/sessions@1") return [];
+  const listed: unknown[] = Array.isArray(raw["sessions"]) ? raw["sessions"] : [];
+  return listed.slice(0, MAX_RESTORED).flatMap((item) => {
+    const registration = parseRegistration(item);
+    return registration === null ? [] : [registration];
+  });
+}
+
+/** Written whole and renamed into place; with none open the file goes. */
+function writeOpenSessions(dir: string, sessions: readonly Registration[]): void {
+  const path = join(dir, SESSIONS);
+  if (sessions.length === 0) {
+    rmSync(path, { force: true });
+    return;
+  }
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, `${JSON.stringify({ schema: "follow-me/sessions@1", sessions })}\n`);
+  renameSync(temp, path);
 }
 
 function removeRecord(dir: string, pid: number): void {
@@ -263,9 +296,15 @@ export async function startOrAttach(
 ): Promise<Started> {
   const requested = port ?? 0;
   const jobMs = Number(process.env["FOLLOW_ME_DRAFT_JOB_MS"]);
+  // Only the server on record keeps the list: a loser of the race for it must not wipe it.
+  const mineNow = (): boolean => readServerRecord(dir)?.pid === process.pid;
   const options = {
     idleMs: idleMs(),
     load: loadHosted,
+    restore: readOpenSessions(dir),
+    keep: (open: readonly Registration[]) => {
+      if (mineNow()) writeOpenSessions(dir, open);
+    },
     ...(Number.isInteger(jobMs) && jobMs > 0 ? { draftJobMs: jobMs } : {}),
   };
   let host: Host;
@@ -283,7 +322,12 @@ export async function startOrAttach(
     await host.close();
     return { kind: "attached", port: owner.port };
   }
-  const stop = () => void host.close();
+  host.restore();
+  // Stopping is deliberate, so what was open is forgotten; a crash leaves the list behind.
+  const stop = () => {
+    if (mineNow()) writeOpenSessions(dir, []);
+    void host.close();
+  };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   void host.closed.then(() => {

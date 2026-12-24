@@ -1,13 +1,13 @@
 /** A real review of a small branch, with its detached server and pages following it. */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadDiff } from "../src/git.ts";
-import type { DraftFrame, DraftState } from "../src/types.ts";
+import type { Diff, DraftFrame, DraftState } from "../src/types.ts";
 import { makeTempRepo, type TempRepo } from "./temp-repo.ts";
 
 const BIN = fileURLToPath(new URL("../bin/follow-me.ts", import.meta.url));
@@ -33,11 +33,19 @@ export type Review = {
   run(...args: string[]): { readonly code: number | null; readonly out: string };
   /** The review server's pid and port, from its record. */
   server(): { readonly pid: number; readonly port: number };
+  /** Kills the server outright and starts another on its port, as a crash and a restart would. */
+  crash(): Promise<void>;
+  /** The state folder the server keeps its records in. */
+  readonly stateDir: string;
 };
 
 export type ReviewOptions = {
   /** The paths each commit of the plan takes, in order. */
   readonly commits?: readonly (readonly string[])[];
+  /** The unit refs each commit takes, for a plan that splits a file's lines. */
+  readonly units?: (diff: Diff) => readonly (readonly string[])[];
+  /** Share another review's server: its FOLLOW_ME_HOME. */
+  readonly state?: string;
   readonly env?: Readonly<Record<string, string>>;
   /** Review it as someone who wrote none of it. */
   readonly stranger?: boolean;
@@ -98,6 +106,30 @@ async function follow(url: string, query: string): Promise<Page> {
   };
 }
 
+/** Waits until the process is no more. */
+async function gone(pid: number): Promise<void> {
+  for (let tries = 0; tries < 200; tries++) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail(`pid ${pid} did not die`);
+}
+
+/** A review server of its own process on this port, as the CLI starts one. */
+export function start(cwd: string, env: NodeJS.ProcessEnv, port: number): void {
+  const child = spawn(process.execPath, [BIN, "server", "run", "--port", String(port)], {
+    cwd,
+    env,
+    detached: true,
+    stdio: "ignore",
+  });
+  child.unref();
+}
+
 /** A branch of one commit over `base`, planned and open on the review server. */
 export async function review(
   t: TestContext,
@@ -107,10 +139,11 @@ export async function review(
 ): Promise<Review> {
   const repo = makeTempRepo();
   const home = mkdtempSync(join(tmpdir(), "follow-me-draft-"));
+  const state = options.state ?? join(home, "state");
   const env = {
     ...process.env,
     HOME: home,
-    FOLLOW_ME_HOME: join(home, "state"),
+    FOLLOW_ME_HOME: state,
     FOLLOW_ME_IDLE_MS: "600000",
     ...options.env,
   };
@@ -138,9 +171,12 @@ export async function review(
   run("extract", "--base", "main");
   const dir = join(repo.dir, ".follow-me", "feat");
   const diff = await loadDiff(repo.dir, "main", "feat");
-  const commits = (options.commits ?? [Object.keys(work)]).map((paths, i) => ({
+  const byPath = (options.commits ?? [Object.keys(work)]).map((paths) =>
+    [...diff.units.values()].filter((u) => paths.includes(u.path)).map((u) => u.id),
+  );
+  const commits = (options.units?.(diff) ?? byPath).map((units, i) => ({
     message: `commit ${i + 1}`,
-    units: [...diff.units.values()].filter((u) => paths.includes(u.path)).map((u) => u.id),
+    units,
   }));
   writeFileSync(
     join(dir, "draft.json"),
@@ -170,6 +206,13 @@ export async function review(
       const text = await (await fetch(`${url}api/state`)).text();
       return { draft: JSON.parse(text).draft, text };
     },
-    server: () => JSON.parse(readFileSync(join(home, "state", "server.json"), "utf8")),
+    stateDir: state,
+    server: () => JSON.parse(readFileSync(join(state, "server.json"), "utf8")),
+    crash: async () => {
+      const { pid, port } = JSON.parse(readFileSync(join(state, "server.json"), "utf8"));
+      process.kill(pid, "SIGKILL");
+      await gone(pid);
+      start(repo.dir, env, port);
+    },
   };
 }
