@@ -5,7 +5,16 @@
  */
 import { isRowId } from "./diff.ts";
 import { lineDiff } from "./linediff.ts";
-import type { FileRows, HunkId, Line, RepoPath, Row, RowId, TextFile } from "./types.ts";
+import type {
+  FileRows,
+  HunkId,
+  Line,
+  RepoPath,
+  Row,
+  RowId,
+  StoredHunk,
+  TextFile,
+} from "./types.ts";
 
 /** A working tree file past either limit, or holding a NUL byte, is named but never placed. */
 export const MAX_FILE_BYTES = 1_000_000;
@@ -340,4 +349,32 @@ export function unreadable(bytes: string): "too-big" | "too-long" | "binary" | n
  */
 export function storedText(disk: string, stored: string, converts: boolean): string {
   return converts && !stored.includes("\r") ? disk.replaceAll("\r\n", "\n") : disk;
+}
+
+/** Context lines around a change, as git's -U3 gives, so a hunk reads and hashes the same. */
+const CONTEXT = 3;
+
+/** The rows as hunks a plan can store: each change with its context, near ones joined. */
+export function rowHunks(rows: readonly Row[]): StoredHunk[] {
+  const spans: [number, number][] = [];
+  for (const [i, row] of rows.entries()) {
+    if (row.op === " ") continue;
+    const last = spans.at(-1);
+    if (last !== undefined && i - last[1] <= 2 * CONTEXT + 1) last[1] = i;
+    else spans.push([i, i]);
+  }
+  const hunks: StoredHunk[] = [];
+  let at = 0;
+  let oldStart = 0;
+  for (const [first, last] of spans) {
+    const from = Math.max(0, first - CONTEXT);
+    for (; at < from; at++) if (rows[at]?.op !== "+") oldStart++;
+    const body = rows.slice(from, last + CONTEXT + 1);
+    hunks.push({
+      oldStart,
+      lines: body.map((row) => `${row.op}${row.text}`),
+      ids: body.flatMap((row) => (row.op === "+" ? [row.id] : [])),
+    });
+  }
+  return hunks;
 }
