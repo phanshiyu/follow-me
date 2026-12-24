@@ -70,7 +70,7 @@ test("a new plan version shows its banner, keeps the commit in place and carries
     .toBeVisible();
   expect(Math.abs(top() - before)).toBeLessThan(2);
 
-  await page.getByRole("button", { name: "Got it" }).click();
+  await page.getByLabelText("New plan version").getByRole("button", { name: "Got it" }).click();
   await expect
     .element(page.getByRole("region", { name: "New plan version" }))
     .not.toBeInTheDocument();
@@ -151,7 +151,10 @@ test("a new version keeps the commit in place even when one above it is drawn on
 
   // Putting the notice away takes its room from above the reader, who stays put too. Pressed in
   // place: the test driver's own click scrolls the page to reach a control in the sticky header.
-  const dismiss = page.getByRole("button", { name: "Got it" }).element();
+  const dismiss = page
+    .getByLabelText("New plan version")
+    .getByRole("button", { name: "Got it" })
+    .element();
   if (!(dismiss instanceof HTMLElement)) throw new Error("Got it");
   dismiss.click();
   await expect

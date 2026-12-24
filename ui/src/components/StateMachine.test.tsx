@@ -235,7 +235,7 @@ test("the lightbox keeps the marks, and a state clicked there jumps from the pag
 
 test("hiding coverage takes the marks off the diagram", async () => {
   await withMachine();
-  await page.getByRole("button", { name: "Hide coverage" }).click();
+  await userEvent.keyboard("g");
   await expect.element(state("Idle")).toHaveAccessibleName("Idle, coverage unknown");
   expect(card().element().querySelector("text.sm-added")).toBeNull();
   await expect.element(edge("Checking", "Rejected")).toHaveAccessibleName(/coverage unknown$/);

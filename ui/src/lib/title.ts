@@ -27,6 +27,15 @@ export function chipOf(parts: Conventional): string {
 }
 
 /**
+ * A commit's title as every place but its chapter writes it: without the conventional prefix,
+ * which the chapter's kicker shows.
+ */
+export function bareTitle(message: string): string {
+  const title = message.split("\n")[0] ?? "";
+  return curly(conventional(title)?.rest ?? title);
+}
+
+/**
  * Straight apostrophes between letters set as ’, for serif titles and prose: at title size the
  * straight one stands out. Code spans in backticks are left as written.
  */

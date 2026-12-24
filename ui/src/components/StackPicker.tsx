@@ -10,23 +10,26 @@ import {
 import { cn } from "@/lib/utils";
 import { titleOf } from "../lib/commit.ts";
 import { badgesOf } from "../lib/stack.ts";
-import { curly } from "../lib/title.ts";
+import { bareTitle } from "../lib/title.ts";
 import { scrollToCommit, useCurrent, usePage } from "../page.tsx";
 import { usePlacements, useReview } from "../store.tsx";
-import { TitleText } from "./CommitSection.tsx";
 import { Tip } from "./Gate.tsx";
 import { HeadSpine } from "./Spine.tsx";
 
 /**
  * The middle of the running head: the branch's spine between Prev and Next, and under it "4 / 7 ·
- * Add a token bucket", which opens the stack menu listing every commit in full.
+ * Add a token bucket", which opens the stack menu listing every commit in full. On a phone the two
+ * arrows take both rows, so they can be pressed.
  */
 export function StackPicker({
   open,
   onOpenChange,
+  readout,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Where a step through the threads landed, said here for a moment in the title's place. */
+  readout: string | null;
 }) {
   const { state } = useReview();
   const { isViewed, resolved } = usePage();
@@ -38,50 +41,65 @@ export function StackPicker({
   const blocked =
     here !== undefined &&
     badgesOf(here, state.comments, state.concerns, resolved, placements).blockers > 0;
+  // One commit has nowhere to step to and no shape to show.
+  const single = total < 2;
+  // Past this many, a phone has no room for segments that can be told apart.
+  const crowded = total > 20;
   return (
-    <div className="flex w-full min-w-0 flex-col items-center">
-      <div className="flex w-full max-w-[400px] items-center gap-1.5">
-        <Tip tip="Previous commit (k)">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Previous commit"
-            className="text-muted-foreground"
-            disabled={current === 0}
-            onClick={() => scrollToCommit(current - 1)}
-          >
-            <ChevronLeftIcon />
-          </Button>
-        </Tip>
-        <HeadSpine className="min-w-0 flex-1" />
-        <Tip tip="Next commit (j)">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Next commit"
-            className="text-muted-foreground"
-            disabled={current >= total - 1}
-            onClick={() => scrollToCommit(current + 1)}
-          >
-            <ChevronRightIcon />
-          </Button>
-        </Tip>
-      </div>
+    <div className="grid w-full min-w-0 max-w-[400px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1.5 max-sm:max-w-none">
+      {single ? null : (
+        <>
+          <Tip tip="Previous commit (k)">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Previous commit"
+              className="col-start-1 row-start-1 text-muted-foreground max-sm:row-span-2 max-sm:size-10"
+              disabled={current === 0}
+              onClick={() => scrollToCommit(current - 1)}
+            >
+              <ChevronLeftIcon />
+            </Button>
+          </Tip>
+          <HeadSpine className={cn("col-start-2 row-start-1", crowded && "max-sm:hidden")} />
+          <Tip tip="Next commit (j)">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Next commit"
+              className="col-start-3 row-start-1 text-muted-foreground max-sm:row-span-2 max-sm:size-10"
+              disabled={current >= total - 1}
+              onClick={() => scrollToCommit(current + 1)}
+            >
+              <ChevronRightIcon />
+            </Button>
+          </Tip>
+        </>
+      )}
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
             aria-label={`Commit ${current + 1} of ${total}${here === undefined ? "" : ` · ${titleOf(here.message)}`}${blocked ? " · blocker" : ""}`}
-            className="-mt-0.5 flex h-[18px] max-w-full min-w-0 items-center gap-1 rounded-sm px-1 font-serif text-[13px] text-foreground leading-[18px] outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)] aria-expanded:text-foreground"
+            className={cn(
+              "col-span-full flex h-6 min-w-0 max-w-full items-center gap-1 justify-self-center rounded-sm px-1 font-serif text-[13px] text-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)] aria-expanded:text-foreground max-sm:col-span-1 max-sm:col-start-2",
+              crowded && "max-sm:row-span-2 max-sm:row-start-1",
+            )}
           >
-            <span className="shrink-0 text-ochre-ink italic oldstyle-nums">
-              {current + 1}&thinsp;/&thinsp;{total}
-            </span>
-            {here === undefined ? null : (
-              <span className="min-w-0 truncate text-muted-foreground max-sm:hidden">
-                <span aria-hidden> · </span>
-                {curly(titleOf(here.message))}
-              </span>
+            {readout === null ? (
+              <>
+                <span className="shrink-0 text-ochre-ink italic oldstyle-nums">
+                  {current + 1}&thinsp;/&thinsp;{total}
+                </span>
+                {here === undefined ? null : (
+                  <span className="min-w-0 truncate text-muted-foreground max-sm:hidden">
+                    <span aria-hidden> · </span>
+                    {bareTitle(here.message)}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="min-w-0 truncate tabular-nums">{readout}</span>
             )}
             <ChevronDownIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
           </button>
@@ -103,7 +121,7 @@ export function StackPicker({
                 key={commit.index}
                 className={cn(
                   "items-start gap-2.5 py-1.5",
-                  commit.index === current && "shadow-[inset_2px_0_0_var(--ochre)]",
+                  commit.index === current && "rounded-l-none shadow-[inset_2px_0_0_var(--ochre)]",
                 )}
                 onSelect={() => {
                   picked.current = true;
@@ -113,11 +131,10 @@ export function StackPicker({
                 <span className="w-5 shrink-0 text-right font-serif text-[15px] text-ochre-ink italic leading-5 oldstyle-nums">
                   {commit.index + 1}
                 </span>
-                <TitleText
-                  className="flex-1 whitespace-normal font-serif text-[15px] leading-5"
-                  title={titleOf(commit.message)}
-                />
-                <span className="flex shrink-0 items-center gap-1.5 text-xs">
+                <span className="min-w-0 flex-1 whitespace-normal font-serif text-[15px] leading-5 [overflow-wrap:anywhere]">
+                  {bareTitle(commit.message)}
+                </span>
+                <span className="flex h-5 shrink-0 items-center gap-1.5 text-xs">
                   {badges.open > 0 ? (
                     <span
                       title={`${badges.open} open thread${badges.open === 1 ? "" : "s"}`}

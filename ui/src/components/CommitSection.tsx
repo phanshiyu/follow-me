@@ -22,6 +22,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { cardsAt } from "../lib/answers.ts";
 import { api } from "../lib/api.ts";
@@ -91,39 +92,6 @@ function describeUnit(unit: Exclude<Unit, { kind: "hunk" }>): string {
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/**
- * A commit title with its conventional prefix as a quiet chip: "feat · limit" then the words. The
- * prefix stays in the text a screen reader hears, and in the tooltip.
- */
-export function TitleText({
-  title,
-  className,
-  roomy = true,
-}: {
-  title: string;
-  className?: string;
-  /** False where width is tight: the chip gives way to the words on a phone. */
-  roomy?: boolean;
-}) {
-  const parts = conventional(title);
-  if (parts === null) return <span className={className}>{curly(title)}</span>;
-  return (
-    <span className={cn("min-w-0", className)}>
-      <span
-        aria-hidden
-        className={cn(
-          "meta mr-2 inline-block align-[1px] font-sans text-muted-foreground",
-          !roomy && "max-sm:hidden",
-        )}
-      >
-        {chipOf(parts)}
-      </span>
-      <span className="sr-only">{title.slice(0, title.length - parts.rest.length)}</span>
-      {curly(parts.rest)}
-    </span>
-  );
-}
 
 /** The agent's note in its own voice: a violet rule beside its mark and its words. */
 function AgentNote({ children, small = false }: { children: string; small?: boolean }) {
@@ -361,6 +329,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
       ) || placementsOf(view.state).some((p) => p.commit === commit.index),
   );
   const resolved = useResolved();
+  const ended = useReviewSelect((view) => view.ended);
   const open = useReviewSelect(
     (view) => badgesOf(commit, view.state.comments, view.state.concerns, resolved).open,
   );
@@ -617,7 +586,9 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
               {files.map((file) => (
                 <FileBlock key={file.path} file={file} commit={commit} only={files.length === 1} />
               ))}
-              {viewed ? null : <EndOfCommit last={last} onRead={() => setViewed(commit, true)} />}
+              {viewed ? null : (
+                <EndOfCommit last={last} off={ended} onRead={() => setViewed(commit, true)} />
+              )}
             </Manuscript>
           </MarginMode>
         </div>
@@ -741,9 +712,10 @@ const HunkBlock = memo(function HunkBlock({
 });
 
 /** The end of a chapter not yet read: one way on, at the text's own edge. */
-function EndOfCommit({ last, onRead }: { last: boolean; onRead: () => void }) {
+/** Once the review has ended it keeps its room but says nothing, so no chapter moves. */
+function EndOfCommit({ last, off, onRead }: { last: boolean; off: boolean; onRead: () => void }) {
   return (
-    <div data-chapter-end className="pt-6 pb-4">
+    <div data-chapter-end className={cn("pt-6 pb-4", off && "invisible")}>
       <Button
         variant="link"
         size="sm"
@@ -755,9 +727,7 @@ function EndOfCommit({ last, onRead }: { last: boolean; onRead: () => void }) {
           {last ? "Mark read" : "Mark read & continue"}
         </span>
         {last ? null : <ArrowDownIcon aria-hidden />}
-        <kbd className="ml-1 rounded-sm border border-border px-1 font-mono text-caption text-muted-foreground">
-          v
-        </kbd>
+        <Kbd className="ml-1 text-muted-foreground">v</Kbd>
       </Button>
     </div>
   );

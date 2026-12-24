@@ -1,4 +1,5 @@
 import { EllipsisIcon } from "lucide-react";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,31 +12,55 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Kbd } from "@/components/ui/kbd";
 import { percentOf } from "../lib/coverage.ts";
 import { saveSingleKeys, saveTheme, type Theme, useSingleKeys, useTheme } from "../lib/prefs.ts";
-import { usePage } from "../page.tsx";
+import { useCoverage, usePage } from "../page.tsx";
 import { useCoverageData } from "../store.tsx";
+import { useUncoveredSteps } from "./Coverage.tsx";
+
+/** A menu item's key, at its end; the key sheet is where a screen reader hears them. */
+const Shortcut = ({ children }: { children: string }) => (
+  <span aria-hidden className="ml-auto pl-2">
+    <Kbd>{children}</Kbd>
+  </span>
+);
 
 /**
- * Coverage in the ⋯ menu on a phone, where the header has no room for its figure and toggle.
- * Hidden from sm up, where both sit in the header.
+ * The test run in the ⋯ menu: how much of the new code it ran, whether to show it, and the way to
+ * the next line it missed. Only there once a run has arrived.
  */
-function CoverageItems() {
+function CoverageItems({ onStep }: { onStep: () => void }) {
   const data = useCoverageData();
   const { coverageOn, setCoverageOn } = usePage();
+  const stale = useCoverage()?.stale.size ?? 0;
   if (data === null) return null;
+  const { branch } = data;
+  const missed = branch.total - branch.run;
   return (
-    <div className="sm:hidden">
+    <>
       <DropdownMenuLabel className="font-normal text-muted-foreground text-xs">
-        {data.branch.total === 0
+        {branch.total === 0
           ? "No changed line the tests can run"
-          : `Tests ran ${percentOf(data.branch)}% of changed lines`}
+          : `Tests ran ${percentOf(branch)}% of changed lines`}
+        {stale === 0 ? null : (
+          <span className="block font-semibold text-amber-ink">
+            Stale for {stale === 1 ? "1 file" : `${stale} files`} the branch changed since
+          </span>
+        )}
       </DropdownMenuLabel>
       <DropdownMenuCheckboxItem checked={coverageOn} onCheckedChange={setCoverageOn}>
         Show coverage
+        <Shortcut>g</Shortcut>
       </DropdownMenuCheckboxItem>
+      {coverageOn && missed > 0 ? (
+        <DropdownMenuItem onSelect={onStep}>
+          {missed} not run: go to next
+          <Shortcut>x</Shortcut>
+        </DropdownMenuItem>
+      ) : null}
       <DropdownMenuSeparator />
-    </div>
+    </>
   );
 }
 
@@ -47,11 +72,14 @@ const THEMES: readonly (readonly [Theme, string])[] = [
 
 const isTheme = (value: string): value is Theme => THEMES.some(([theme]) => theme === value);
 
-/** The header's ⋯: page settings, and on a phone what the header has no room for. */
+/** The header's ⋯: the test run's figures and the page's settings. */
 export function PageMenu({ onKeys }: { onKeys: () => void }) {
   const { notify, setNotify } = usePage();
   const theme = useTheme();
   const singleKeys = useSingleKeys();
+  const step = useUncoveredSteps();
+  // A step takes focus to its row; closing the menu must not pull it back to ⋯.
+  const stepped = useRef(false);
   const blocked = !("Notification" in window) || Notification.permission === "denied";
   return (
     <DropdownMenu>
@@ -60,8 +88,21 @@ export function PageMenu({ onKeys }: { onKeys: () => void }) {
           <EllipsisIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
-        <CoverageItems />
+      <DropdownMenuContent
+        align="end"
+        className="w-64"
+        onCloseAutoFocus={(event) => {
+          if (!stepped.current) return;
+          stepped.current = false;
+          event.preventDefault();
+          step(1);
+        }}
+      >
+        <CoverageItems
+          onStep={() => {
+            stepped.current = true;
+          }}
+        />
         <DropdownMenuCheckboxItem
           checked={notify}
           disabled={blocked}
@@ -79,7 +120,7 @@ export function PageMenu({ onKeys }: { onKeys: () => void }) {
         </DropdownMenuCheckboxItem>
         <DropdownMenuItem onSelect={onKeys}>
           Keyboard shortcuts
-          <kbd className="ml-auto font-mono text-muted-foreground text-xs">?</kbd>
+          <Shortcut>?</Shortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="font-normal text-muted-foreground text-xs">

@@ -69,7 +69,7 @@ test("hovering the reply tints its rows and badges the first, a hovered chip str
 
   await chip(1).hover();
   await expect.poll(() => tint(2, HUNK, 3)).toBe("strong");
-  await page.getByRole("button", { name: "Submit review" }).hover();
+  await page.getByRole("banner").getByRole("button", { name: "Submit review" }).hover();
   await expect.poll(() => tint(2, HUNK, 3)).toBeNull();
   expect(gutter?.dataset["refBadge"]).toBeUndefined();
 });

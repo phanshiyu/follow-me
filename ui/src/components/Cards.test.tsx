@@ -83,7 +83,7 @@ test("an undecided blocker is marked in red and named, and deciding it takes the
     .getByRole("option", { name: /^Added 4.* · blocker$/ });
   await expect.element(line).toBeVisible();
   expect(line.element().querySelector('[data-bracket="blocker"]')).not.toBeNull();
-  await expect.element(indexEntry("2 · Guard add · 1 agent concern · 1 blocker")).toBeVisible();
+  await expect.element(indexEntry("2 · Guard add · 1 concern to decide · 1 blocker")).toBeVisible();
   const red = () => document.querySelectorAll('[data-concern-mark="blocker"]').length;
   expect(red()).toBeGreaterThan(0);
 

@@ -206,8 +206,10 @@ record whose pid is dead or does not answer as ours is replaced.
 The server keeps a registry, `Map<SessionId, HostedSession>`. A `SessionId` is 12 hex of sha256
 over the session directory, so registering the same session again returns the same id and URL
 instead of a second copy; registering it with another plan version is refused until the first
-review ends. Each session is served at `/s/<id>/` with its API under `/s/<id>/api/`. `/` lists
-every session with its repo, branch, mode, version and comment count, `/api/sessions` returns
+review ends. Each session is served at `/s/<id>/` with its API under `/s/<id>/api/`. An ended
+session leaves its finished report with the server until it stops, so `GET /s/<id>/api/report`
+still answers and an open page's hand-off can show it. `/` lists every session with its repo,
+branch, mode, version, open threads and comments, leaving zeros out, `/api/sessions` returns
 the same list as JSON, and `/api/health` answers `{ "app": "follow-me", "pid" }` so a CLI can tell
 our server from another program on the port.
 
@@ -314,21 +316,37 @@ hanging in the left gutter, or leading its kicker line where the gutter is too n
 names the section and the type of a conventional title. Its Read box and ⋯ stay under the page
 header while it is read, and the bar of the file being read sticks on the same row, so the two cost
 36px between them, and while a file's bar is in that row it is the row's ground; the title is said
-once, on the page, since the header and the index already name the commit being read. A window under
+once, on the page, since the header and the index already name the commit being read. Only the
+chapter shows a conventional title's prefix, as its kicker; everywhere else writes the bare title. A window under
 500px tall lets both scroll away. A chapter ends in one row, Mark read & continue. A hunk is
 captioned code on a tinted paper with a lit rule at the gutter's edge, word marks set as a
 proofreader's (highlighter under added words, a pen stroke through removed ones), and a bracket in
 the gutter over the rows a concern (violet) or thread (ochre) names. A blocker nobody has decided is
-marked in vermilion, on its bracket, its index dot and its spine tick, and the marks' names say
-blocker. A file deleted whole is set in muted ink with no token colours. The coverage bar lies over
-the gutter's first pixels, so showing or hiding coverage moves no code. The header carries the
-branch's spine, one segment per commit. The agent's tables are set like the notes: hairline rules,
+marked in vermilion, on its bracket, its index dot and its tick on the title page's spine, and the
+marks' names say blocker. A file deleted whole is set in muted ink with no token colours. The coverage bar lies over
+the gutter's first pixels, so showing or hiding coverage moves no code. The agent's tables are set like the notes: hairline rules,
 small-caps heads, tabular figures. A body cell of prose longer than 16 characters keeps 16ch
 (`markdown.ts` marks it), so a column never crushes below a reading width, and code in a cell never
 breaks. A table or code block wider than its column scrolls sideways in its own frame and fades the
 edge with more beyond it: the `scroll-fade-x` mask on the frame's own scroll timeline, so no
 listener and no paper colour, and a frame that fits does not fade. Focused, its ring sits inside the
 frame and the mask keeps a 2px band for it, since a mask clips whatever is drawn outside.
+
+The header holds the spine (one bare segment per commit, between Prev and Next, over "4 / 7 ·
+title"), the agent's state, Submit review and ⋯. The branch joins it once the title page has
+scrolled away, and Back takes its place while a jump is open, so the spine never moves. Coverage's
+figure, its stale files and the way to the next line not run are in ⋯. A step through the threads
+says where it landed in the title's place. While the server is away a strip lies over the top of
+the page, pushing nothing down. On a phone the arrows take both rows and the spine only shows the
+place; past 20 commits it gives way to the count.
+
+The title page sets on the chapters' text column, under follow-me's mark where a chapter hangs its
+number: the branch, its size and what is open, the spine with marks, and Begin reading. The branch
+discussion, with Ask about the branch, sits in the margin. The index lists bare titles under section
+names with two marks, a violet count of the threads waiting on the reviewer and a dot for concerns,
+and the top edge of its foot fills as commits are read. One selector counts open threads (on
+commits, on the branch and left without a place) for the title page, the end card and Submit;
+concerns are counted apart.
 
 On a wide page (1280px with the index open, 1100px without) each commit with something to say beside
 its code is a text column, at most about 760px, and a margin, and every note (threads, concerns,
@@ -870,6 +888,10 @@ row, the base's for a removed one, computed from the hunk and the projected comm
 does. The split's last tree equals the tip, so the numbers are the ones a merge request shows for the
 same base. The agent, not follow-me, then posts the non-excluded items with `glab` or `gh`, after
 checking that the merge request head is the tip (see `skills/follow-me/porting.md`).
+
+The page's hand-off sits on the same text column, with copy, report.json and the command beside it.
+Ending the review leaves it read only, titled as handed back. The page reads the report the moment
+the review ends, whichever page is showing, so it outlasts the server.
 
 ## The live working draft
 

@@ -38,7 +38,7 @@ Start each later call with `. <repo>/.follow-me-verify/<run-id>/env.sh`. The man
 
 There is no `agent-browser` in this checkout. The default drive path is the page's JSON API, shown under Drive. A run that has a browser (Computer Use, a Playwright driver) opens the session URL that `review` or `walk` printed, `http://127.0.0.1:<port>/s/<id>/`, or the index at `http://127.0.0.1:<port>/`. Take a fresh snapshot after every action. Stable handles, taken from `ui/`:
 
-- Buttons named "Submit review" (in the header; "Open hand-off" once the review ended), "Ask about the branch", "Page options" (the header's ⋯), "Viewed commit N" checkboxes, "More on commit N" (each commit's ⋯), and "End review" on the hand-off page.
+- Buttons named "Submit review" (in the header and on the end card; "Open hand-off" once the review ended), "Ask about the branch" (on the title page), "Page options" (the header's ⋯), "Read commit N" checkboxes, "More on commit N" (each commit's ⋯), and "End review" on the hand-off page.
 - The commit list `nav[aria-label="Index"]` (hidden below 640px, where the header's "Commit N of M" menu lists the commits), the overview `section[aria-label="Branch"]` with its h1, and each commit as `section#commit-N`. The sessions index at `/` has the heading "Sessions".
 
 Serialize access to the desktop if you share it. Close only the tab you opened. A browser run still verifies side effects with the files and API calls under Evidence.

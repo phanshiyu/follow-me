@@ -2,6 +2,7 @@ import { afterEach, beforeEach } from "vitest";
 import { render } from "vitest-browser-react";
 import "../index.css";
 import { Handoff } from "../components/Handoff.tsx";
+import { Pages } from "../components/Pages.tsx";
 import { ReviewPage } from "../components/ReviewPage.tsx";
 import type { State } from "../lib/wire.ts";
 import { ReviewProvider } from "../store.tsx";
@@ -38,6 +39,19 @@ export async function renderReview(state: State, routes?: (server: FakeServer) =
 export async function settle(): Promise<void> {
   await document.fonts.ready;
   await new Promise((done) => setTimeout(done, 120));
+}
+
+/** Both pages, as the app mounts them, over a fake server that reports these items. */
+export async function renderPages(state: State, items: readonly unknown[]) {
+  const server = fakeServer(state);
+  current = server;
+  server.on("GET", "/api/report?format=json", () => items);
+  await render(
+    <ReviewProvider initial={state}>
+      <Pages />
+    </ReviewProvider>,
+  );
+  return { server };
 }
 
 /** The hand-off page over a fake server that reports these items. */

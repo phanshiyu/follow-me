@@ -6,12 +6,12 @@ import { navigate } from "../lib/route.ts";
 import { fromPointer, scrollToCommit } from "../page.tsx";
 import { useReview } from "../store.tsx";
 import { WriteButton } from "./Gate.tsx";
-import { useMarks } from "./Index.tsx";
+import { useMarks, useOpenThreads } from "./Index.tsx";
 
 /** A tick that draws itself once (instantly under reduced motion). */
 function DrawnCheck() {
   return (
-    <svg aria-hidden viewBox="0 0 24 24" className="mx-auto mb-1 size-8 text-add">
+    <svg aria-hidden viewBox="0 0 24 24" className="mb-1 size-8 text-add">
       <path
         d="M5 12.5l4.5 4.5L19 7.5"
         fill="none"
@@ -58,6 +58,7 @@ function useFinishHeight() {
 export function Finish({ onSubmit }: { onSubmit: () => void }) {
   const { ended } = useReview();
   const marks = useMarks();
+  const open = useOpenThreads(marks);
   const ref = useFinishHeight();
   const next = continueAt(marks);
   const done = next === null && marks.length > 0;
@@ -65,17 +66,29 @@ export function Finish({ onSubmit }: { onSubmit: () => void }) {
     <aside
       ref={ref}
       aria-label="End of the branch"
-      className="mx-auto mt-16 mb-24 max-w-[560px] border-border border-y px-6 pt-8 pb-9 text-center"
+      // On the text column's own edge, where the last chapter ends.
+      className="mt-16 mb-24 max-w-[680px] border-border border-y pt-8 pb-9"
     >
       {done ? <DrawnCheck /> : null}
-      <p className="smallcaps font-serif text-entry text-muted-foreground">Finis</p>
-      <h2 className="mt-1 font-medium font-serif text-chapter text-foreground">
+      <h2 className="font-medium font-serif text-chapter text-foreground">
         {done ? `All ${marks.length} read` : "That's the whole branch"}
       </h2>
       <p className="mt-2 font-serif text-[15px] text-muted-foreground italic">
-        {done ? leftOf(marks) : standingOf(marks)}
+        {done ? leftOf(marks, open) : standingOf(marks, open)}
       </p>
-      <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
+      <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+        {ended ? (
+          <Button
+            className="h-[30px] rounded-[4px] px-3 text-[13px]"
+            onClick={() => navigate("report")}
+          >
+            Open hand-off
+          </Button>
+        ) : (
+          <WriteButton className="h-[30px] rounded-[4px] px-3 text-[13px]" onClick={onSubmit}>
+            Submit review
+          </WriteButton>
+        )}
         {next === null ? null : (
           <Button
             variant="text"
@@ -86,18 +99,6 @@ export function Finish({ onSubmit }: { onSubmit: () => void }) {
             Next unread: commit {next + 1}
             <ArrowUpIcon aria-hidden />
           </Button>
-        )}
-        {ended ? (
-          <Button
-            className="h-[30px] rounded-[4px] px-3 text-[13px]"
-            onClick={() => navigate("report")}
-          >
-            Open hand-off
-          </Button>
-        ) : (
-          <WriteButton className="h-[30px] rounded-[4px] px-3 text-[13px]" onClick={onSubmit}>
-            Finish and submit
-          </WriteButton>
         )}
       </div>
     </aside>

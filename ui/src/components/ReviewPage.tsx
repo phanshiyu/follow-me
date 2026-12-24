@@ -1,4 +1,4 @@
-import { CircleAlertIcon, LightbulbIcon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { announce } from "../lib/announce.ts";
@@ -27,11 +28,11 @@ import {
   usePageSelect,
 } from "../page.tsx";
 import { useAgent, useCoverageData, useReview, useReviewSelect } from "../store.tsx";
-import { AskBranch, BranchSummary } from "./Branch.tsx";
+import { BranchSummary } from "./Branch.tsx";
 import { ChecksPill } from "./Checks.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { CommitSection } from "./CommitSection.tsx";
-import { CoverageRing, StaleCoverage, useUncoveredSteps } from "./Coverage.tsx";
+import { useUncoveredSteps } from "./Coverage.tsx";
 import { GoToProvider, useDefinitions } from "./Definition.tsx";
 import { useDrawPick } from "./Drawings.tsx";
 import { Finish } from "./Finish.tsx";
@@ -92,7 +93,10 @@ function stepThread(dir: 1 | -1): string | null {
   if (card === undefined) return null;
   landOn(card);
   lastThread = card;
-  return `Thread ${at + 1} of ${cards.length}`;
+  // Concerns are counted apart from threads, as the title page and the submit dialog count them.
+  const isConcern = (c: HTMLElement) => c.getAttribute("aria-label") === "Agent concern";
+  const alike = cards.filter((c) => isConcern(c) === isConcern(card));
+  return `${isConcern(card) ? "Concern" : "Thread"} ${alike.indexOf(card) + 1} of ${alike.length}`;
 }
 
 /**
@@ -274,24 +278,9 @@ function Chrome({ children }: { children: ReactNode }) {
   );
 }
 
-/** A small pill in the header while the server is away; the write controls say the same. */
-function Reconnecting() {
-  return (
-    <Tip tip="Your drafts are kept. The page carries on once follow-me answers.">
-      <span
-        role="status"
-        className="meta flex shrink-0 items-center gap-1.5 px-1 font-semibold text-amber-ink"
-      >
-        <LoaderCircleIcon aria-hidden className="size-3.5 motion-safe:animate-spin" />
-        <span className="max-sm:sr-only">Reconnecting…</span>
-      </span>
-    </Tip>
-  );
-}
-
 /**
- * Whether the agent is listening right now: a violet dot while it waits on follow-me, a hollow
- * one while it is away. Nothing when the server does not say.
+ * Whether the agent is listening right now: a violet dot while it waits on follow-me, the word
+ * "away" while it does not. Narrower pages keep the dot only. Nothing when the server does not say.
  */
 function AgentPill() {
   const agent = useAgent();
@@ -309,17 +298,17 @@ function AgentPill() {
     >
       <span
         role="status"
-        className="meta flex shrink-0 items-center gap-1.5 px-1 text-muted-foreground"
+        className={cn(
+          "meta flex shrink-0 items-center gap-1.5 px-1 text-muted-foreground",
+          !listening && "max-lg:hidden",
+        )}
       >
-        <span
-          aria-hidden
-          className={cn(
-            "size-1.5 rounded-full",
-            listening
-              ? "bg-violet-ink motion-safe:animate-pulse"
-              : "border border-muted-foreground",
-          )}
-        />
+        {listening ? (
+          <span
+            aria-hidden
+            className="size-1.5 rounded-full bg-violet-ink motion-safe:animate-pulse"
+          />
+        ) : null}
         <span className="max-lg:sr-only">
           <span className="sr-only">Agent </span>
           <span className={cn(listening && "text-violet-ink")}>
@@ -348,7 +337,8 @@ function SubmitButton({ onOpen }: { onOpen: () => void }) {
     <WriteButton
       data-submit
       size="sm"
-      className="h-[30px] rounded-[4px] px-3 text-ui"
+      // While the server is away it keeps its colour; the strip under the header says why.
+      className="h-[30px] rounded-[4px] px-3 text-ui aria-disabled:opacity-100"
       tip={`Finish and hand the review to your agent (${SUBMIT_KEYS})`}
       onClick={onOpen}
     >
@@ -362,7 +352,7 @@ function SubmitButton({ onOpen }: { onOpen: () => void }) {
  * covering it: a new plan version until the reviewer has seen it, and a failure or the end.
  */
 function Banners() {
-  const { error, ended, arrived, dismissArrived } = useReview();
+  const { error, ended, reconnecting, arrived, dismissArrived } = useReview();
   // Said once when it arrives; the bar itself is not a live region, so it is not read twice.
   useEffect(() => {
     if (arrived !== null) announce(`${arrived}. The page now shows the new version.`);
@@ -386,13 +376,68 @@ function Banners() {
           role="alert"
           className="banner-in flex min-h-8 items-center justify-center gap-2 border-border border-b bg-background px-4 py-1 text-center text-ui"
         >
-          <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-vermilion" />
+          {ended ? (
+            <CheckIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          ) : (
+            <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-vermilion" />
+          )}
           <span className="min-w-0 font-serif text-[15px] italic">
             {ended ? "This review has ended. Nothing more can be saved here." : error}
           </span>
         </div>
       )}
+      {/* The server closes the stream once the review ends; that is not a reconnect. It lies over
+          the page instead of pushing it down, so a blink of the server moves nothing. */}
+      {reconnecting && !ended ? (
+        <div
+          role="status"
+          className="banner-in absolute inset-x-0 top-full flex min-h-8 items-center justify-center gap-2 border-border border-b bg-background px-4 py-1 text-center text-ui"
+        >
+          <LoaderCircleIcon
+            aria-hidden
+            className="size-3.5 shrink-0 text-amber-ink motion-safe:animate-spin"
+          />
+          <span className="min-w-0 font-serif text-[15px] italic">
+            Reconnecting… Your drafts are kept, and can be sent once follow-me answers.
+          </span>
+        </div>
+      ) : null}
     </>
+  );
+}
+
+/** Whether the title page's heading, which names the branch, is still below the header. */
+function useTitleInView(): boolean {
+  const [inView, setInView] = useState(true);
+  useEffect(() => {
+    const title = document.querySelector('[aria-label="Branch"] h1');
+    if (title === null) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setInView(entry?.isIntersecting ?? true),
+      { rootMargin: "-52px 0px 0px 0px" },
+    );
+    observer.observe(title);
+    return () => observer.disconnect();
+  }, []);
+  return inView;
+}
+
+/** The branch and its base, once the title page that names them has scrolled away. */
+function BranchName() {
+  const anchor = useReviewSelect((view) => view.state.anchor);
+  const titleInView = useTitleInView();
+  return (
+    <span
+      className={cn(
+        "flex min-w-0 items-center gap-1 font-mono text-[13px] text-muted-foreground max-lg:hidden",
+        titleInView && "invisible",
+      )}
+    >
+      <span className="min-w-0 truncate" title={anchor.branch}>
+        {anchor.branch}
+      </span>
+      <span className="shrink-0">→ {anchor.baseRef}</span>
+    </span>
   );
 }
 
@@ -436,18 +481,6 @@ function useReadout(): [string | null, (text: string) => void] {
   return [text, say];
 }
 
-function Readout({ text }: { text: string | null }) {
-  if (text === null) return null;
-  return (
-    <div
-      aria-hidden
-      className="meta pointer-events-none fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-[4px] border border-border bg-popover px-3.5 py-2 text-foreground shadow-sheet tabular-nums motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1.5"
-    >
-      {text}
-    </div>
-  );
-}
-
 /** Whether a mouse button or finger is down anywhere on the page. */
 function usePointerPressed(): boolean {
   const [pressed, setPressed] = useState(false);
@@ -472,6 +505,7 @@ function FirstRunHint() {
   const seen = useHintSeen();
   const singleKeys = useSingleKeys();
   const pressed = usePointerPressed();
+  const ended = useReviewSelect((view) => view.ended);
   useEffect(() => {
     // Not mid-drag: the hint leaving would pull the rows up under the pointer.
     if (pick !== null && !seen && !pressed) saveHintSeen();
@@ -480,25 +514,22 @@ function FirstRunHint() {
   return (
     <aside
       aria-label="Getting started"
-      className="mb-10 flex max-w-[880px] items-center gap-3 border-border border-y py-2.5 font-serif text-[15px] text-muted-foreground italic"
+      // It keeps its room once the review has ended, when there is nothing left to do with it.
+      className={cn(
+        "mb-10 max-w-[680px] font-serif text-[15px] text-muted-foreground italic",
+        ended && "invisible",
+      )}
     >
-      <LightbulbIcon aria-hidden className="size-4 shrink-0 text-ochre" />
-      <p className="min-w-0 flex-1">
-        Click a line number or select code to ask or flag.{" "}
-        {singleKeys ? (
-          <>
-            Press{" "}
-            <kbd className="rounded-sm border border-border px-1 font-mono text-xs not-italic">
-              ?
-            </kbd>{" "}
-            for every key.
-          </>
-        ) : (
-          "Every key is listed in the ⋯ menu."
-        )}
-      </p>
+      Click a line number or select code to ask or flag.{" "}
+      {singleKeys ? (
+        <>
+          Press <Kbd>?</Kbd> for every key.
+        </>
+      ) : (
+        "Every key is listed in the ⋯ menu."
+      )}{" "}
       <Button variant="text" size="xs" className="not-italic font-sans" onClick={saveHintSeen}>
-        Hide tip
+        Got it
       </Button>
     </aside>
   );
@@ -510,7 +541,7 @@ function SkipLink() {
     <button
       type="button"
       onClick={() => scrollToCommit(0)}
-      className="fixed top-2 left-2 z-50 -translate-y-16 rounded-[4px] border border-border bg-popover px-3 py-2 font-medium text-sm shadow-sheet outline-none focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
+      className="fixed top-2 left-2 z-50 -translate-y-16 rounded-[4px] border border-border bg-popover px-3 py-2 font-medium text-sm outline-none focus:translate-y-0 focus:shadow-sheet focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
     >
       Skip to the first commit
     </button>
@@ -536,9 +567,6 @@ function AllViewedCue() {
 function Page() {
   // Only what the frame itself shows, so a press renders the parts that changed and not the page.
   const commits = useReviewSelect((view) => view.state.commits);
-  const anchor = useReviewSelect((view) => view.state.anchor);
-  const reconnecting = useReviewSelect((view) => view.reconnecting);
-  const ended = useReviewSelect((view) => view.ended);
   const keys = useMemo(() => stableKeys(commits), [commits]);
   const marginOn = useMarginOn();
   const definitions = useDefinitions();
@@ -575,14 +603,14 @@ function Page() {
               <Chrome>
                 <header
                   data-head
-                  className="h-[52px] border-transparent border-b bg-background/85 backdrop-blur-md transition-[border-color] duration-200 in-data-scrolled:border-border"
+                  className="h-[52px] border-transparent border-b bg-background transition-[border-color] duration-200 in-data-scrolled:border-border"
                 >
                   {/*
                    * The actions keep their width; the branch and the commit title truncate before they
-                   * overlap them. On a phone the spine and the actions stay: ‹ ▬▬▬ › Ask Submit ⋯.
+                   * overlap them. On a phone the spine and the actions stay: ‹ ▬▬▬ › Submit ⋯.
                    */}
                   <div className="flex h-full items-center justify-between gap-2 px-3 sm:grid sm:grid-cols-[minmax(12ch,1fr)_minmax(180px,400px)_minmax(max-content,1fr)] sm:gap-4 sm:px-5">
-                    <div className="flex min-w-0 items-baseline gap-2.5 max-sm:hidden">
+                    <div className="flex min-w-0 items-center gap-2.5 max-sm:hidden">
                       <a
                         href="/"
                         title="All sessions"
@@ -590,27 +618,19 @@ function Page() {
                       >
                         follow-me
                       </a>
-                      <span className="meta flex min-w-0 items-baseline gap-1 text-muted-foreground max-lg:hidden">
-                        <span className="min-w-0 truncate" title={anchor.branch}>
-                          {anchor.branch}
-                        </span>
-                        <span className="shrink-0">→ {anchor.baseRef}</span>
-                      </span>
+                      {/* Back takes the branch's place, so the spine stays where the pointer is. */}
+                      {definitions.back ?? <BranchName />}
                     </div>
-                    <div className="flex min-w-0 flex-1 items-center justify-center max-sm:max-w-[150px]">
-                      <StackPicker open={stackOpen} onOpenChange={setStackOpen} />
+                    <div className="flex min-w-0 flex-1 items-center justify-center">
+                      <StackPicker open={stackOpen} onOpenChange={setStackOpen} readout={readout} />
                     </div>
                     <div className="flex items-center justify-end gap-1 sm:gap-2">
-                      {definitions.back}
-                      {/* The server closes the stream once the review ends; that is not a reconnect. */}
-                      {reconnecting && !ended ? <Reconnecting /> : <AgentPill />}
+                      {definitions.back === null ? null : (
+                        <span className="sm:hidden">{definitions.back}</span>
+                      )}
+                      <AgentPill />
                       <ChecksPill />
-                      <span className="contents max-sm:hidden">
-                        <StaleCoverage />
-                        <CoverageRing />
-                      </span>
                       <UnreadMenu />
-                      <AskBranch />
                       <SubmitButton onOpen={() => setSubmitOpen(true)} />
                       <PageMenu onKeys={() => setSheetOpen(true)} />
                     </div>
@@ -642,7 +662,6 @@ function Page() {
               </div>
               {definitions.layer}
               <Notices />
-              <Readout text={readout} />
               <KeySheet open={sheetOpen} onOpenChange={setSheetOpen} />
               <SubmitDialog open={submitOpen} onOpenChange={setSubmitOpen} />
               <CommandPalette

@@ -9,7 +9,6 @@ import {
   indexOpenAtStart,
   leftOf,
   type Marks,
-  progressOf,
   standingOf,
   unreadByCommit,
 } from "./outline.ts";
@@ -37,9 +36,11 @@ test("commits group by section in document order, and a plan without sections is
 test("an entry names its number, title and every mark, counted in words", () => {
   const commit = aCommit(3, { message: "Guard add\n\nbody" });
   expect(describeEntry(commit, none)).toBe("4 · Guard add");
-  expect(describeEntry(commit, { ...none, undecided: 1 })).toBe("4 · Guard add · 1 agent concern");
+  expect(describeEntry(commit, { ...none, undecided: 1 })).toBe(
+    "4 · Guard add · 1 concern to decide",
+  );
   expect(describeEntry(commit, { ...none, undecided: 2, blockers: 1 })).toBe(
-    "4 · Guard add · 2 agent concerns · 1 blocker",
+    "4 · Guard add · 2 concerns to decide · 1 blocker",
   );
   expect(
     describeEntry(commit, {
@@ -50,30 +51,24 @@ test("an entry names its number, title and every mark, counted in words", () => 
       undecided: 2,
       blockers: 0,
     }),
-  ).toBe("4 · Guard add · read · 2 open threads · 1 unread agent reply · 2 agent concerns");
-});
-
-test("the progress line counts read commits and open threads across the branch", () => {
-  expect(progressOf([{ ...none, viewed: true }, none, none])).toBe("1 of 3 read");
-  expect(
-    progressOf([
-      { ...none, viewed: true, open: 1 },
-      { ...none, open: 1 },
-    ]),
-  ).toBe("1 of 2 read · 2 open threads");
-  expect(progressOf([{ ...none, viewed: true }])).toBe("All 1 read");
+  ).toBe("4 · Guard add · read · 2 open threads · 1 unread agent reply · 2 concerns to decide");
 });
 
 test("the standing at the end adds undecided concerns", () => {
   expect(
-    standingOf([
-      { ...none, viewed: true, open: 2 },
-      { ...none, undecided: 1 },
-    ]),
-  ).toBe("1 of 2 read · 2 open threads · 1 concern undecided");
-  expect(standingOf([{ ...none, viewed: true }])).toBe("All 1 read");
-  expect(leftOf([{ ...none, viewed: true, open: 1 }])).toBe("1 open thread");
-  expect(leftOf([{ ...none, viewed: true }])).toBe("Nothing left open. Submit when you're ready.");
+    standingOf(
+      [
+        { ...none, viewed: true },
+        { ...none, undecided: 1 },
+      ],
+      2,
+    ),
+  ).toBe("1 of 2 read · 2 open threads · 1 concern to decide");
+  expect(standingOf([{ ...none, viewed: true }], 0)).toBe("All 1 read");
+  expect(leftOf([{ ...none, viewed: true }], 1)).toBe("1 open thread");
+  expect(leftOf([{ ...none, viewed: true }], 0)).toBe(
+    "Nothing left open. Submit when you're ready.",
+  );
 });
 
 test("unread replies count on the commit their thread sits in; plan notices do not", () => {

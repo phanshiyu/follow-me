@@ -49,7 +49,7 @@ test("while reconnecting a pill says so and the write buttons say why they do no
   server.setDown(true);
   server.drop();
   await expect.element(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
-  const submit = page.getByRole("button", { name: "Submit review" });
+  const submit = page.getByRole("banner").getByRole("button", { name: "Submit review" });
   await expect.element(submit).toHaveAttribute("aria-disabled", "true");
   await submit.click({ force: true });
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
@@ -73,7 +73,9 @@ test("on a phone the index gives way to the stack, and coverage moves into ⋯",
   await expect.element(page.getByRole("navigation", { name: "Index" })).not.toBeInTheDocument();
   await expect.element(page.getByRole("banner").getByText("1 / 2", { exact: true })).toBeVisible();
   await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeInTheDocument();
-  await expect.element(page.getByRole("button", { name: "Submit review" })).toBeVisible();
+  await expect
+    .element(page.getByRole("banner").getByRole("button", { name: "Submit review" }))
+    .toBeVisible();
   await expect.element(page.getByRole("button", { name: "Coverage" })).not.toBeInTheDocument();
   expect(document.documentElement.scrollWidth).toBe(390);
 
@@ -100,8 +102,6 @@ test("the overview names the branch, shows progress per commit and carries on wh
   await expect.poll(() => bars.all().length).toBe(8);
 
   await page.getByRole("checkbox", { name: "Read commit 1" }).click();
-  const overview = page.getByRole("region", { name: "Branch" });
-  await expect.element(overview.getByText("1 of 8 read")).toBeVisible();
   window.scrollTo(0, 0);
   await page.getByRole("button", { name: "Continue: commit 2" }).click();
   await expect
@@ -142,7 +142,7 @@ test("after a plan swap, First answer goes to the carried thread the agent answe
   await expect
     .element(page.getByRole("button", { name: /^2 · .* · 1 open thread/ }).first())
     .toBeVisible();
-  await page.getByRole("button", { name: "First answer →" }).click();
+  await page.getByRole("button", { name: "First answer" }).click();
   await expect
     .poll(() => {
       const card = document.querySelector(`[data-thread-id="${question.id}"]`);
@@ -233,9 +233,9 @@ test("after the last commit a card says where the review stands, and all viewed 
   await expect.element(end.getByRole("heading", { name: "All 2 read" })).toBeVisible();
   await expect.poll(announced).toBe("All 2 commits read. Submit when you're ready.");
   await expect
-    .element(page.getByRole("region", { name: "Branch" }).getByText("All 2 read"))
+    .element(page.getByRole("region", { name: "Branch" }).getByText("Read through"))
     .toBeVisible();
-  await end.getByRole("button", { name: "Finish and submit" }).click();
+  await end.getByRole("button", { name: "Submit review" }).click();
   await expect.element(page.getByRole("dialog")).toBeVisible();
 });
 
