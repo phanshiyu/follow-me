@@ -1072,14 +1072,10 @@
 /* A commit message in the serif's voice. */
 .prose-serif {
   line-height: 1.75rem;
-  font-variant-numeric: oldstyle-nums;
+  font-variant-numeric: lining-nums;
 }
 .prose-serif > * + * {
   margin-top: 0.75rem;
-}
-.prose-serif code {
-  font-size: 0.8em;
-  font-variant-numeric: normal;
 }
 
 /* The agent's markdown, kept close to the page's own text. */
@@ -1087,6 +1083,10 @@
   line-height: 1.5rem;
   /* A long link or path breaks rather than running out of a narrow note. */
   overflow-wrap: break-word;
+}
+/* Inside the commit message the markdown keeps the message's line, not its own. */
+.prose-serif .prose-fm {
+  line-height: 1.75rem;
 }
 .prose-fm > * + * {
   margin-top: 0.5rem;
@@ -1099,42 +1099,79 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.prose-fm code {
+/*
+ * Code in a sentence: mono on a tint of the ink, which reads on paper, on a card and at night. No
+ * border and no height of its own, so a line with code is as tall as one without.
+ */
+.prose-fm code,
+:is(.voice-agent, .voice-reviewer, .prose-serif) code {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.85em;
-  background: var(--code-paper);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  padding: 0 3px;
+  font-size: round(0.875em, 1px);
+  font-variant-numeric: normal;
+  line-height: 0;
+  background: color-mix(in oklch, var(--ink) 6%, transparent);
+  border-radius: var(--radius-sm);
+  padding: 0 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 .prose-fm pre {
   overflow-x: auto;
   background: var(--muted);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 8px 10px;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
 }
 .prose-fm pre code {
+  font-size: 1em;
+  line-height: inherit;
   background: none;
+  border-radius: 0;
   padding: 0;
 }
 .prose-fm ul {
   list-style: disc;
   padding-left: 1.25rem;
 }
+/* The browser numbers the list, so one that resumes after a code block carries on. */
 .prose-fm ol {
   list-style: decimal;
-  padding-left: 1.25rem;
+  padding-left: 1.5rem;
 }
+.prose-fm ol > li::marker {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--ochre-ink);
+}
+.prose-fm ul > li::marker {
+  color: var(--ochre);
+}
+/* No rule of its own: the agent's turn already has one beside it. */
 .prose-fm blockquote {
-  border-left: 2px solid var(--border);
-  padding-left: 0.75rem;
+  padding-left: 1rem;
+  font-style: italic;
   color: var(--muted-foreground);
 }
-.prose-fm h1,
-.prose-fm h2,
-.prose-fm h3,
-.prose-fm h4 {
+.prose-fm :is(h1, h2) {
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.75rem;
+}
+.prose-fm :is(h3, h4, h5, h6) {
+  font-size: 1.0625rem;
   font-weight: 600;
+  line-height: 1.5rem;
+}
+.prose-fm :is(h1, h2):not(:first-child) {
+  margin-top: 1.25rem;
+}
+.prose-fm :is(h3, h4, h5, h6):not(:first-child) {
+  margin-top: 0.875rem;
+}
+.prose-fm :is(h1, h2) code {
+  font-size: 1.0625rem;
 }
 /*
  * A table or code block wider than its column scrolls sideways in its own frame (Markdown.tsx), so
@@ -1175,7 +1212,7 @@
  */
 .prose-fm table {
   border-collapse: collapse;
-  font-size: 0.875em;
+  font-size: round(0.875em, 1px);
   line-height: 1.4;
   font-variant-numeric: lining-nums tabular-nums;
 }
@@ -1203,6 +1240,9 @@
 .prose-fm :is(th, td):last-child {
   padding-right: 0;
 }
+.prose-fm tr:last-child td {
+  border-bottom: 0;
+}
 .prose-fm td code {
   white-space: nowrap;
 }
@@ -1212,6 +1252,12 @@
  */
 .prose-fm td[data-cell="prose"] {
   min-width: 16ch;
+}
+/* On a phone a row is as tall as its tallest cell, seen or not, so prose wraps less. */
+@media (width < 40rem) {
+  .prose-fm td[data-cell="prose"] {
+    min-width: 22ch;
+  }
 }
 
 @keyframes thread-flash {
@@ -1603,51 +1649,22 @@ body:has(.ref-bar) [data-manuscript="margin"] [data-row][data-lit] [data-gutter]
   background-image: none;
 }
 
-/* The two voices: the reviewer in the sans at 14/22, the agent in the serif at 16/25. */
+/* The two voices: the reviewer in the sans at 15/22, the agent in the serif at 15/23. */
 .voice-reviewer {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
 }
 .voice-agent {
   font-family: var(--font-serif);
-  font-size: 16px;
-  line-height: 25px;
-  font-variant-numeric: oldstyle-nums;
+  font-size: 0.9375rem;
+  line-height: 23px;
+  font-variant-numeric: lining-nums;
   color: var(--foreground);
-}
-.voice-agent :where(code),
-.voice-reviewer :where(code) {
-  font-size: 0.8em;
-  font-variant-numeric: normal;
 }
 .voice-agent .prose-fm,
 .voice-reviewer .prose-fm {
   line-height: inherit;
 }
-.prose-fm ol {
-  list-style: none;
-  counter-reset: item;
-  padding-left: 1.5rem;
-}
-.prose-fm ol > li {
-  counter-increment: item;
-  position: relative;
-}
-.prose-fm ol > li::before {
-  content: counter(item) ".";
-  position: absolute;
-  left: -1.5rem;
-  width: 1.1rem;
-  text-align: right;
-  font-family: var(--font-serif);
-  font-style: italic;
-  color: var(--ochre-ink);
-  font-variant-numeric: oldstyle-nums;
-}
-.prose-fm ul > li::marker {
-  color: var(--ochre);
-}
-
 /* A note and its rows light together; the note's edge takes the ochre. */
 [data-note][data-lit] > article:not(.border-transparent) {
   border-color: color-mix(in oklch, var(--ochre) 60%, var(--border));

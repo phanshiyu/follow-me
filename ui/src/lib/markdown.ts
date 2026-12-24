@@ -93,13 +93,32 @@ const ALLOWED_TAGS = [
   "div",
 ];
 
+/**
+ * The sanitiser, an instance of its own so its hook touches no one else's: mermaid shares the
+ * default one. Made on first use, since it needs a window and this module's parsing does not.
+ */
+let sanitiser: typeof DOMPurify | null = null;
+
+function purify(): typeof DOMPurify {
+  if (sanitiser !== null) return sanitiser;
+  sanitiser = DOMPurify(window);
+  // `start` is kept only as a number on a numbered list, so a list resumed after a block carries on.
+  sanitiser.addHook("uponSanitizeAttribute", (node, data) => {
+    if (data.attrName !== "start") return;
+    data.keepAttr = node.nodeName === "OL" && /^\d+$/.test(data.attrValue);
+  });
+  return sanitiser;
+}
+
 function render(parser: Marked, tokens: Token[], links: TokensList["links"]): string {
   const list: TokensList = Object.assign([...tokens], { links });
   const html = parser.parser(list);
-  return DOMPurify.sanitize(html, {
+  return purify().sanitize(html, {
     ALLOWED_TAGS,
-    ALLOWED_ATTR: ["href", "title", "align", "data-ref", "data-scroll", "data-cell"],
+    ALLOWED_ATTR: ["href", "title", "align", "start", "data-ref", "data-scroll", "data-cell"],
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#)/i,
+    // A number is no URI; the hook above is what checks `start`.
+    ADD_URI_SAFE_ATTR: ["start"],
   });
 }
 
