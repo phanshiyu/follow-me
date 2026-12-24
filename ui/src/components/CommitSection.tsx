@@ -56,7 +56,7 @@ import { CommitCoverage, FileCoverage, FileStale } from "./Coverage.tsx";
 import { Diagram } from "./Diagram.tsx";
 import { Drawings, useAskDrawing } from "./Drawings.tsx";
 import { boxActions, Hunk } from "./Hunk.tsx";
-import { Manuscript, MarginMode, MarginNote, useInMargin } from "./Margin.tsx";
+import { Manuscript, MarginMode, MarginNote, MarginSpan, useInMargin } from "./Margin.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Dot, Signature, ThreadCard } from "./Thread.tsx";
 
@@ -503,7 +503,9 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
                   </MarginNote>
                 )}
                 {commit.diagram?.trim() ? (
-                  <Diagram source={commit.diagram} title={`Diagram of commit ${n}`} />
+                  <MarginSpan>
+                    <Diagram source={commit.diagram} title={`Diagram of commit ${n}`} />
+                  </MarginSpan>
                 ) : null}
                 <Drawings commit={commit} unit={null} />
               </div>
@@ -619,7 +621,9 @@ const HunkBlock = memo(function HunkBlock({
         </MarginNote>
       )}
       {unitRef.diagram?.trim() ? (
-        <Diagram source={unitRef.diagram} title={`Diagram of ${hunk.path}`} />
+        <MarginSpan>
+          <Diagram source={unitRef.diagram} title={`Diagram of ${hunk.path}`} />
+        </MarginSpan>
       ) : null}
       <Drawings commit={commit} unit={hunk.id} />
       <Hunk hunk={hunk} commit={commit} />
