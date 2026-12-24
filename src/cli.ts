@@ -1756,9 +1756,17 @@ function perTestStep(session: Session): string {
   return `the state machine needs one coverage run per test: ${command(session, "coverage --reset")}, then for each test run it alone with lcov to ${dir}/<n>.info and ${alsoRun(session, one)}`;
 }
 
+/**
+ * Whether follow-me may ask for a test run itself. Running the tests runs the branch's code, so on
+ * someone else's branch it never asks; the user still can.
+ */
+function asksForTests(mode: ReviewMode): boolean {
+  return mode === "split";
+}
+
 /** Whether a reply of the hosted review carries a state map while no run has per-test detail. */
 async function mapWantsTests(session: Session, open: Open): Promise<boolean> {
-  if ((session.coverage()?.tests.size ?? 0) > 0) return false;
+  if (!asksForTests(open.summary.mode) || (session.coverage()?.tests.size ?? 0) > 0) return false;
   const said = await fetchComments(open.port, open.summary);
   return said.some(({ comments }) =>
     comments.some((c) => (c.replies ?? []).some((r) => r.map !== undefined)),
@@ -2095,7 +2103,7 @@ async function entry(cwd: string, args: Args): Promise<number> {
     const stored = reviewsOf(session).find((r) => r.version === result.summary.version);
     if (stored !== undefined) return finished(session, stored);
   }
-  if (session.coverage() === null) next(coverageStep(session));
+  if (asksForTests(mode) && session.coverage() === null) next(coverageStep(session));
   if (outcome === "fix" && wakingAgent() === null) {
     next(fixStep(session, cwd));
     return 1;
@@ -2451,7 +2459,8 @@ async function reply(cwd: string, args: Args): Promise<number> {
   });
   markOwed(session.dir, commentId, args.flags.has("interim"));
   say(`replied ${id} to ${commentId}`);
-  if (map !== undefined && (session.coverage()?.tests.size ?? 0) === 0) {
+  const untested = (session.coverage()?.tests.size ?? 0) === 0;
+  if (map !== undefined && untested && asksForTests(open.summary.mode)) {
     next(then(`${perTestStep(session)}; then ${again(session)}`));
   } else next(then(again(session)));
   return 0;

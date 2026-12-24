@@ -51,7 +51,7 @@ It calls no model and holds no token. Your agent does the thinking, and `gh` or 
 
 The same page works as a code review: a reading order, your comments in the margin, and a report for the author. It writes no branch.
 
-follow-me treats that branch as untrusted. It follows no links out of the repository, takes no state from a `.follow-me/` folder the branch committed, and runs none of the branch's code. Your agent might, though: follow-me suggests it run the tests for coverage, and a branch can carry agent instructions of its own. If you don't trust the branch, tell your agent not to run anything, and check the agent settings it adds. [More on this](SECURITY.md#reviewing-someone-elses-branch).
+follow-me treats that branch as untrusted. It follows no links out of the repository, takes no state from a `.follow-me/` folder the branch committed, runs none of the branch's code and doesn't ask your agent to run its tests. Your agent might still run something, though, and a branch can carry agent instructions of its own. If you don't trust the branch, tell your agent not to run anything, and check the agent settings it adds. [More on this](SECURITY.md#reviewing-someone-elses-branch).
 
 ## More
 
