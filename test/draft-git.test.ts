@@ -4,13 +4,14 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { isRepoPath, splitLines } from "../src/diff.ts";
+import { isRepoPath, isSha, splitLines } from "../src/diff.ts";
 import { MAX_FILE_LINES, plainRows, stepRows, storedText, unreadable } from "../src/draft.ts";
 import { type DraftPlan, draftPlan, plannedRows } from "../src/draft-plan.ts";
-import { loadDiff, writeBranch } from "../src/git.ts";
+import { loadDiff, treeFiles, writeBranch } from "../src/git.ts";
 import { serializePlanFile, type ValidPlan, validatePlan } from "../src/plan.ts";
 import { diffWithStored } from "../src/session.ts";
 import type { Diff, FileRows, RepoPath, UnitId } from "../src/types.ts";
@@ -291,4 +292,20 @@ test("a CRLF checkout of an LF file reads back as git would store it", async (t)
   const read = storedText(disk, "a\nb\n", true);
   repo.git("commit", "--quiet", "--all", "--message", "edit");
   assert.equal(read, repo.git("show", "HEAD:f"));
+});
+
+test("reading a tree asks a partial clone for none of the blobs it lacks", async (t) => {
+  const source = makeTempRepo();
+  const clone = mkdtempSync(join(tmpdir(), "follow-me-clone-"));
+  t.after(() => rmSync(clone, { recursive: true, force: true }));
+  t.after(() => source.cleanup());
+  source.commit("base", { f: "a\n", g: "b\n" });
+  source.git("config", "uploadpack.allowFilter", "true");
+  const flags = ["--quiet", "--filter=blob:none", "--no-checkout"];
+  source.git("clone", ...flags, `file://${source.dir}`, clone);
+  const tip = source.git("rev-parse", "HEAD").trim();
+  assert.ok(isSha(tip));
+  // With the remote gone, anything that would be fetched fails instead.
+  source.cleanup();
+  assert.deepEqual([...(await treeFiles(clone, tip)).keys()], ["f", "g"]);
 });
