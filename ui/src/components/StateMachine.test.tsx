@@ -113,7 +113,7 @@ function readDiagram(): number {
   return window.scrollY;
 }
 
-test("each mapped state carries its coverage as an outline, a badge and words", async () => {
+test("each mapped state carries its coverage as a badge and words", async () => {
   await withMachine();
   await expect.element(state("Idle")).toHaveAccessibleName("Idle, covered, 1 of 1 line");
   await expect
@@ -124,14 +124,7 @@ test("each mapped state carries its coverage as an outline, a badge and words", 
     .toHaveAccessibleName("Rejected, not covered, 0 of 1 line");
   await expect.element(state("Done")).toHaveAccessibleName("Done, coverage unknown");
 
-  const outlines = (name: string) => state(name).element().querySelectorAll(".sm-outline").length;
   const badge = (name: string) => state(name).element().querySelector("text.sm-added")?.textContent;
-  expect([outlines("Idle"), outlines("Checking"), outlines("Rejected"), outlines("Done")]).toEqual([
-    1, 1, 2, 0,
-  ]);
-  expect(state("Checking").element().querySelector(".sm-outline")?.getAttribute("style")).toContain(
-    "stroke-dasharray: 5 3",
-  );
   expect([badge("Idle"), badge("Rejected"), badge("Done")]).toEqual(["✓", "✕", undefined]);
   expect(state("Checking").element().querySelector("path.sm-added")).not.toBeNull();
   expect(state("Idle").element().querySelector("title")?.textContent).toBe(
@@ -149,7 +142,7 @@ test("each mapped state carries its coverage as an outline, a badge and words", 
 test("without a test run every state is plain and the legend says so", async () => {
   await withMachine("none");
   await expect.element(state("Idle")).toHaveAccessibleName("Idle, coverage unknown");
-  expect(card().element().querySelectorAll(".sm-outline")).toHaveLength(0);
+  expect(card().element().querySelector("text.sm-added")).toBeNull();
   await expect.element(card().getByText(/no test run yet/)).toBeVisible();
   expect(card().getByRole("button", { name: "Ask the agent" }).query()).toBeNull();
 }, 60_000);
@@ -226,7 +219,12 @@ test("the lightbox keeps the marks, and a state clicked there jumps from the pag
   await expect
     .element(inBox("Rejected"))
     .toHaveAccessibleName("Rejected, not covered, 0 of 1 line");
-  expect(inBox("Rejected").element().querySelectorAll(".sm-outline")).toHaveLength(2);
+  expect(
+    inBox("Rejected")
+      .element()
+      .querySelector(":scope > rect, :scope > path")
+      ?.getAttribute("style"),
+  ).toContain("stroke-dasharray: 2 3");
 
   await inBox("Idle").click();
   await expect.element(box).not.toBeInTheDocument();
@@ -239,7 +237,7 @@ test("hiding coverage takes the marks off the diagram", async () => {
   await withMachine();
   await page.getByRole("button", { name: "Hide coverage" }).click();
   await expect.element(state("Idle")).toHaveAccessibleName("Idle, coverage unknown");
-  expect(card().element().querySelectorAll(".sm-outline")).toHaveLength(0);
+  expect(card().element().querySelector("text.sm-added")).toBeNull();
   await expect.element(edge("Checking", "Rejected")).toHaveAccessibleName(/coverage unknown$/);
   expect(edgePath("Checking", "Rejected")?.getAttribute("style")).not.toContain("--cov-");
 }, 60_000);
@@ -318,13 +316,14 @@ test("an aggregate run marks edges from their lines, without test names", async 
   await expect.element(notDriven()).not.toBeInTheDocument();
 }, 60_000);
 
-test("an aggregate run says paths need per-test runs, and Ask the agent posts that as a question", async () => {
+const commitMenu = () => page.getByRole("button", { name: "More on commit 2" });
+const perTestItem = () => page.getByRole("menuitem", { name: "Ask for per-test coverage" });
+
+test("after an aggregate run the commit's menu asks for per-test coverage, once", async () => {
   const { server } = await withMachine();
   server.on("POST", "/api/comments", () => ({ id: "c_ask001" }));
-  await expect
-    .element(card().getByText("Paths and sequences need one coverage run per test."))
-    .toBeVisible();
-  await card().getByRole("button", { name: "Ask the agent" }).click();
+  await commitMenu().click();
+  await perTestItem().click();
   await expect
     .poll(() => server.calls.find((c) => c.method === "POST" && c.path === "/api/comments")?.body)
     .toEqual({
@@ -333,13 +332,14 @@ test("an aggregate run says paths need per-test runs, and Ask the agent posts th
       body: "Paths and sequences need one coverage run per test. Please run the tests one at a time with coverage and pass each run with `follow-me coverage <lcov> --test <id>`.",
       kind: "question",
     });
-  await expect.element(card().getByText("Asked the agent.")).toBeVisible();
 }, 60_000);
 
 test("with per-test runs there is nothing to ask", async () => {
   await withMachine("per-test");
   await expect.element(notDriven()).toBeVisible();
-  expect(card().getByRole("button", { name: "Ask the agent" }).query()).toBeNull();
+  await commitMenu().click();
+  await expect.element(page.getByRole("menuitem", { name: "Draw this commit" })).toBeVisible();
+  expect(perTestItem().query()).toBeNull();
 }, 60_000);
 
 const notDriven = () => card().getByRole("region", { name: /^Not driven by any one test/ });

@@ -1237,6 +1237,10 @@
 .prose-fm :is(th, td):last-child {
   padding-right: 0;
 }
+/* A state table mixes names, code and badges in one row, which line up on their baseline. */
+.prose-fm.sm-table td {
+  vertical-align: baseline;
+}
 .prose-fm tr:last-child td {
   border-bottom: 0;
 }

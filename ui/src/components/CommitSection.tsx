@@ -25,6 +25,7 @@ import { estimatedHeight } from "../lib/estimate.ts";
 import { sameList } from "../lib/external.ts";
 import { commitStats, ownersOf } from "../lib/rows.ts";
 import { badgesOf } from "../lib/stack.ts";
+import { hasPerTest } from "../lib/stateMachine.ts";
 import { chipOf, conventional } from "../lib/title.ts";
 import type { ProjectedCommit, Unit, UnitId } from "../lib/wire.ts";
 import {
@@ -58,6 +59,7 @@ import { Drawings, useAskDrawing } from "./Drawings.tsx";
 import { boxActions, Hunk } from "./Hunk.tsx";
 import { Manuscript, MarginMode, MarginNote, MarginSpan, useInMargin } from "./Margin.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { PER_TEST_ASK } from "./NotDriven.tsx";
 import { Dot, Signature, ThreadCard } from "./Thread.tsx";
 
 function describeUnit(unit: Exclude<Unit, { kind: "hunk" }>): string {
@@ -247,6 +249,23 @@ function CopyPath({ path }: { path: string }) {
   );
 }
 
+/** Whether a state machine drawn on this commit is marked from a run without per-test detail. */
+function usePerTestMissing(commit: number): boolean {
+  return useReviewSelect((view) => {
+    if (view.coverage === null || hasPerTest(view.coverage)) return false;
+    const here = [
+      ...view.state.comments.filter((c) => c.anchor.kind !== "plan" && c.anchor.commit === commit),
+      ...placementsOf(view.state)
+        .filter((p) => p.commit === commit)
+        .map((p) => p.comment),
+    ];
+    return (
+      !here.some((c) => c.body === PER_TEST_ASK) &&
+      here.some((c) => (c.replies ?? []).some((r) => (r.map?.transitions?.length ?? 0) > 0))
+    );
+  });
+}
+
 export const CommitSection = memo(function CommitSection({ commit }: { commit: ProjectedCommit }) {
   const { run } = useActions();
   const { units, owners } = useDerived();
@@ -255,6 +274,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
   const askDrawing = useAskDrawing();
   const total = useReviewSelect((view) => view.state.commits.length);
   const split = useReviewSelect((view) => view.state.mode === "split");
+  const perTestMissing = usePerTestMissing(commit.index);
   const shownUnits = commit.refs.map((r) => r.unit);
   const [box, setBox] = useState<{ anchor: "message" | "position"; kind: BoxKind } | null>(null);
   /** The reader opened this Viewed commit, so its code eases in rather than appearing at once. */
@@ -390,6 +410,15 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
             <DropdownMenuItem onSelect={() => void askDrawing(drawCommit(commit))}>
               Draw this commit
             </DropdownMenuItem>
+            {perTestMissing ? (
+              <DropdownMenuItem
+                onSelect={() =>
+                  void post("message")({ body: PER_TEST_ASK, kind: "ask", severity: null })
+                }
+              >
+                Ask for per-test coverage
+              </DropdownMenuItem>
+            ) : null}
             {split ? (
               <DropdownMenuItem onSelect={() => setBox({ anchor: "position", kind: "flag" })}>
                 Move this commit…

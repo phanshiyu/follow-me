@@ -26,7 +26,7 @@ import { usePage } from "../page.tsx";
 import { useDerived, useReview } from "../store.tsx";
 import { type Subject, useGoToPlaces } from "./Definition.tsx";
 import { Diagram } from "./Diagram.tsx";
-import { NotDriven, PerTestAsk } from "./NotDriven.tsx";
+import { NotDriven } from "./NotDriven.tsx";
 
 const SVG = "http://www.w3.org/2000/svg";
 const STATE: Subject = {
@@ -35,9 +35,11 @@ const STATE: Subject = {
   empty: "This branch does not change these lines, so the page has none to show.",
 };
 const MOVE: Subject = { ...STATE, title: "Transition", kind: "transition" };
-/** How far the outlines sit outside Mermaid's own box, and the badge's radius. */
-const PAD = 4;
-const BADGE_R = 7;
+/** How far the focus ring sits outside Mermaid's own box, and the badge's radius. */
+const RING = 6;
+const BADGE_R = 8;
+/** The gap between an edge's label and the badge above it. */
+const BADGE_LIFT = 2;
 /** The data-pick value of transition i, beside the state names states use. */
 const EDGE_PICK = /^edge:(\d+)$/;
 
@@ -57,28 +59,39 @@ const HUE: Readonly<Record<Exclude<StateMarkKind, "unknown">, string>> = {
   uncovered: "var(--cov-uncovered)",
 };
 
+/** The focus ring around a state's box, shown while it is hovered or focused. */
+function focusRing(box: DOMRect): SVGRectElement {
+  return element("rect", {
+    class: "sm-ring",
+    x: box.x - RING,
+    y: box.y - RING,
+    width: box.width + 2 * RING,
+    height: box.height + 2 * RING,
+    rx: 6 + RING,
+    style: "fill: none; pointer-events: none; stroke: var(--ring); stroke-width: 2px",
+  });
+}
+
 /**
- * The focus ring and the mark's outline around Mermaid's box: solid when covered, dashed when
- * partly, double when not covered, so the shape says it as well as the hue.
+ * A state's border dashed or dotted as well as coloured, so the shape says the mark too: solid
+ * when covered, dashed when partly, dotted when not covered.
  */
-function outlines(box: DOMRect, kind: StateMarkKind): SVGRectElement[] {
-  const rect = (grow: number, className: string, style: string) =>
-    element("rect", {
-      class: className,
-      x: box.x - grow,
-      y: box.y - grow,
-      width: box.width + 2 * grow,
-      height: box.height + 2 * grow,
-      rx: 6 + grow,
-      style: `fill: none; pointer-events: none; ${style}`,
-    });
-  const ring = rect(PAD + 4, "sm-ring", "stroke: var(--ring); stroke-width: 2px");
-  if (kind === "unknown") return [ring];
-  const line = (width: number, dash = "none") =>
-    `stroke: ${HUE[kind]}; stroke-width: ${width}px; stroke-dasharray: ${dash}`;
-  if (kind === "uncovered")
-    return [ring, rect(PAD - 1, "sm-outline", line(1.5)), rect(PAD + 2, "sm-outline", line(1.5))];
-  return [ring, rect(PAD, "sm-outline", kind === "partly" ? line(2, "5 3") : line(2))];
+const BORDER_DASH: Readonly<Record<Exclude<StateMarkKind, "unknown">, string>> = {
+  covered: "none",
+  partly: "5 3",
+  uncovered: "2 3",
+};
+
+/** Gives Mermaid's own border the mark's colour, or puts its own look back. */
+function markBorder(node: SVGGElement, kind: StateMarkKind): void {
+  const border = node.querySelector(":scope > rect, :scope > path");
+  if (!(border instanceof SVGElement)) return;
+  restyle(
+    border,
+    kind === "unknown"
+      ? ""
+      : `stroke: ${HUE[kind]} !important; stroke-width: 2px !important; stroke-dasharray: ${BORDER_DASH[kind]} !important`,
+  );
 }
 
 /** A filled circle with paper-coloured text in it: ✓, ✕ or a test count. */
@@ -97,7 +110,8 @@ function textBadge(cx: number, cy: number, hue: string, text: string): SVGGEleme
     y: cy,
     "text-anchor": "middle",
     "dominant-baseline": "central",
-    style: "fill: var(--paper); font-size: 11px; font-weight: 700; stroke: none",
+    // 13px, so it stays 12px or more at the smallest scale a diagram is shown at.
+    style: "fill: var(--paper); font-size: 13px; font-weight: 700; stroke: none",
   });
   mark.textContent = text;
   group.append(mark);
@@ -108,8 +122,8 @@ function textBadge(cx: number, cy: number, hue: string, text: string): SVGGEleme
 function badge(box: DOMRect, kind: StateMarkKind): SVGGElement | null {
   if (kind === "unknown") return null;
   const hue = HUE[kind];
-  const cx = box.x + box.width + PAD;
-  const cy = box.y - PAD;
+  const cx = box.x + box.width;
+  const cy = box.y;
   if (kind !== "partly") return textBadge(cx, cy, hue, BADGE[kind]);
   const group = element("g", { "aria-hidden": "true", style: "pointer-events: none" });
   group.append(
@@ -152,11 +166,12 @@ function decorateStates(svg: SVGSVGElement, marks: ReadonlyMap<string, StateMark
     node.setAttribute("role", "button");
     node.setAttribute("tabindex", "0");
     node.setAttribute("aria-label", `${name}, ${describeStateMark(mark)}`);
+    markBorder(node, mark.kind);
     const box = node.getBBox();
     const title = element("title", {});
     title.textContent = tooltip(name, mark);
     node.prepend(title);
-    node.append(...outlines(box, mark.kind));
+    node.append(focusRing(box));
     const shape = badge(box, mark.kind);
     if (shape !== null) node.append(shape);
   }
@@ -214,8 +229,8 @@ function drawnEdges(svg: SVGSVGElement, names: readonly string[]): DrawnEdge[] {
 }
 
 /**
- * Where an edge's badge goes, in the path's own coordinates: just right of its label when Mermaid
- * drew one, else on the middle of the line.
+ * Where an edge's badge goes, in the path's own coordinates: centred just above its label when
+ * Mermaid drew one, so it never covers the next edge's, else on the middle of the line.
  */
 function badgePlace(path: SVGPathElement, label: Element | null): { x: number; y: number } {
   const box = label?.getBoundingClientRect();
@@ -224,12 +239,12 @@ function badgePlace(path: SVGPathElement, label: Element | null): { x: number; y
     const middle = path.getPointAtLength(path.getTotalLength() / 2);
     return { x: middle.x, y: middle.y };
   }
-  const right = new DOMPoint(box.right, box.top + box.height / 2).matrixTransform(ctm.inverse());
-  return { x: right.x + BADGE_R + 2, y: right.y };
+  const top = new DOMPoint(box.left + box.width / 2, box.top).matrixTransform(ctm.inverse());
+  return { x: top.x, y: top.y - BADGE_R - BADGE_LIFT };
 }
 
-/** The edge's own look, kept so a later pass can put it back before marking it again. */
-function restyle(path: SVGPathElement, style: string): void {
+/** A part's own look, kept so a later pass can put it back before marking it again. */
+function restyle(path: SVGElement, style: string): void {
   const original = path.getAttribute("data-sm-style") ?? path.getAttribute("style") ?? "";
   path.setAttribute("data-sm-style", original);
   path.setAttribute("style", `${original}; ${style}`);
@@ -505,17 +520,27 @@ export function StateMachine({
   return (
     <div>
       <Diagram source={source} title={title} picks={picks} />
-      <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
-        <MarkBadge kind="covered" /> covered · <MarkBadge kind="partly" /> partly ·{" "}
-        <MarkBadge kind="uncovered" /> not covered · plain unknown ·{" "}
+      <p className="meta mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
+        {(["covered", "partly", "uncovered"] as const).map((kind) => (
+          <span key={kind} className="flex items-center gap-1.5">
+            <MarkBadge kind={kind} /> {MARK_WORDS[kind]}
+          </span>
+        ))}
+        <span className="flex items-center gap-1.5">
+          <EdgeSwatch kind="unknown" /> unknown
+        </span>
         {map.transitions === undefined || map.transitions.length === 0 ? null : (
           <>
-            <EdgeSwatch kind="covered" /> {perTest ? "taken, badge = tests" : "taken"} ·{" "}
-            <EdgeSwatch kind="uncovered" /> {perTest ? "no test takes it" : "not run"} ·{" "}
+            <span className="flex items-center gap-1.5">
+              <EdgeSwatch kind="covered" /> {perTest ? "taken, badge = tests" : "taken"}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <EdgeSwatch kind="uncovered" /> {perTest ? "no test takes it" : "not run"}
+            </span>
           </>
         )}
         {coverage === null ? (
-          "no test run yet"
+          <span>no test run yet</span>
         ) : (
           <span>
             from tests at <code className="font-mono">{coverage.tip.slice(0, 7)}</code>
@@ -523,7 +548,6 @@ export function StateMachine({
           </span>
         )}
       </p>
-      {coverage !== null && !perTest && edges.length > 0 ? <PerTestAsk commit={from} /> : null}
       <NotDriven
         sequences={sequences}
         shown={shown}
@@ -532,70 +556,75 @@ export function StateMachine({
         onPin={setPinned}
         commit={from}
       />
-      <table className="mt-3 w-full border-collapse text-sm">
-        <caption className="sr-only">States and moves of {title}</caption>
-        <thead className="text-left text-muted-foreground text-xs">
-          <tr>
-            <th className="py-1 pr-3 font-medium">State or move</th>
-            <th className="hidden py-1 pr-3 font-medium xl:table-cell">Code</th>
-            <th className="py-1 pr-3 font-medium">Coverage</th>
-            <th className="py-1 font-medium">Tests</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const mark = marks.get(row.key) ?? markOfPlaces(null, []);
-            const edge = edgeOf(row);
-            const kind: StateMarkKind = edge?.kind ?? mark.kind;
-            const tests = edge?.tests ?? mark.tests;
-            return (
-              <tr key={row.key} className="border-t align-top" data-row-mark={kind}>
-                <td className="py-1.5 pr-3">
-                  {row.at.length === 0 ? (
-                    <span>{row.name}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className={cn(
-                        "rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
-                        row.kind === "state" && "font-medium",
-                      )}
-                      onClick={(event) =>
-                        go(row.name, row.at, event.currentTarget, edge === null ? STATE : MOVE)
-                      }
-                    >
-                      {row.name}
-                    </button>
-                  )}
-                  {row.event === null ? null : (
-                    <span className="ml-1.5 text-muted-foreground text-xs">on {row.event}</span>
-                  )}
-                  <div className="mt-0.5 xl:hidden">{places(row)}</div>
-                </td>
-                <td className="hidden py-1.5 pr-3 xl:table-cell">{places(row)}</td>
-                <td className="whitespace-nowrap py-1.5 pr-3 text-xs">
-                  <span className="inline-flex items-center gap-1.5">
-                    <MarkBadge kind={kind} />
-                    {MARK_WORDS[kind]}
-                    {kind === "unknown" ? null : (
-                      <span className="text-muted-foreground tabular-nums">
-                        {(edge ?? mark).run}/{(edge ?? mark).total}
-                      </span>
+      {/* Set as the agent's other tables are (.prose-fm). */}
+      <div className="voice-agent prose-fm sm-table mt-3">
+        <table className="w-full">
+          <caption className="sr-only">States and moves of {title}</caption>
+          <thead>
+            <tr>
+              <th>State or move</th>
+              <th className="hidden xl:table-cell">Code</th>
+              <th>Coverage</th>
+              {perTest ? <th>Tests</th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const mark = marks.get(row.key) ?? markOfPlaces(null, []);
+              const edge = edgeOf(row);
+              const kind: StateMarkKind = edge?.kind ?? mark.kind;
+              const tests = edge?.tests ?? mark.tests;
+              return (
+                <tr key={row.key} data-row-mark={kind}>
+                  <td>
+                    {row.at.length === 0 ? (
+                      <span>{row.name}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className={cn(
+                          "rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
+                          row.kind === "state" && "font-medium",
+                        )}
+                        onClick={(event) =>
+                          go(row.name, row.at, event.currentTarget, edge === null ? STATE : MOVE)
+                        }
+                      >
+                        {row.name}
+                      </button>
                     )}
-                  </span>
-                </td>
-                <td className="py-1.5 text-xs">
-                  {edge?.kind === "uncovered" && perTest ? (
-                    <span className="text-muted-foreground">no test</span>
-                  ) : (
-                    <TestChips tests={tests} />
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                    {row.event === null ? null : (
+                      <span className="ml-1.5 text-muted-foreground text-xs">on {row.event}</span>
+                    )}
+                    <div className="mt-0.5 xl:hidden">{places(row)}</div>
+                  </td>
+                  <td className="hidden xl:table-cell">{places(row)}</td>
+                  <td className="whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MarkBadge kind={kind} />
+                      {MARK_WORDS[kind]}
+                      {kind === "unknown" ? null : (
+                        <span className="text-muted-foreground tabular-nums">
+                          {(edge ?? mark).run}/{(edge ?? mark).total}
+                        </span>
+                      )}
+                    </span>
+                  </td>
+                  {perTest ? (
+                    <td>
+                      {edge?.kind === "uncovered" ? (
+                        <span className="text-muted-foreground">no test</span>
+                      ) : (
+                        <TestChips tests={tests} />
+                      )}
+                    </td>
+                  ) : null}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
