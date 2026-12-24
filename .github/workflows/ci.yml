@@ -73,16 +73,16 @@ jobs:
           ref: ${{ env.BASE_SHA }}
           path: base
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
+      # Checks where the lock file's packages come from, then installs them.
+      - uses: ./.github/actions/setup
       # npm audit exits 1 when it finds advisories; scripts/audit.ts judges the files and fails when one did not run.
-      # It reads the lock file only, so nothing is installed.
       - name: Audit the base and this change
         run: |
           (cd base && npm audit --json > "$RUNNER_TEMP/audit-base.json" || true)
           npm audit --json > "$RUNNER_TEMP/audit-head.json" || true
           node scripts/audit.ts "$RUNNER_TEMP/audit-head.json" "$RUNNER_TEMP/audit-base.json"
+      # Every installed package carries the registry's signature, and any provenance it claims verifies.
+      - run: npm audit signatures
 
   # The published package has no dependencies of its own today (the web UI is bundled at build time), so what a user
   # installs is the package alone. This job keeps it that way, or audited if one is added.

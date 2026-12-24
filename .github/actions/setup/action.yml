@@ -12,5 +12,8 @@ runs:
       with:
         node-version: ${{ inputs.node-version }}
         cache: npm
+    # Before the install, so a lock file that names another source is never fetched.
+    - run: node scripts/lock-check.ts
+      shell: bash
     - run: npm ci
       shell: bash

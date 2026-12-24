@@ -11,5 +11,8 @@ runs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ inputs.node-version }}
+    # Before the install, so a lock file that names another source is never fetched.
+    - run: node scripts/lock-check.ts
+      shell: bash
     - run: npm ci
       shell: bash

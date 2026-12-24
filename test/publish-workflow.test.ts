@@ -192,6 +192,24 @@ test("npm waits seven days before it picks a version, and runs no install script
   }
 });
 
+test("every install checks the lock file's sources first, and CI and releases check signatures", () => {
+  for (const [name, text] of Object.entries(actions)) {
+    assert.match(
+      text,
+      /- run: node scripts\/lock-check\.ts\n {6}shell: bash\n {4}- run: npm ci\n/,
+      name,
+    );
+  }
+  // An install anywhere else would skip that check.
+  for (const [file, text] of Object.entries(workflows)) {
+    assert.doesNotMatch(text, /\bnpm ci\b/, file);
+  }
+  const ci = jobsOf(workflows["ci.yml"] ?? "");
+  for (const text of [ci["audit"] ?? "", job("build")]) {
+    assert.match(text, /- run: npm audit signatures\n/);
+  }
+});
+
 /** The decide job's script, as the runner would run it. */
 function decideScript(): string {
   const match = job("decide").match(

@@ -111,6 +111,7 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           [ "$tag" = "$version" ] || { echo "tag v$tag but package.json says $version"; exit 1; }
       - uses: ./.github/actions/setup-uncached
+      - run: npm audit signatures
       - run: git config --global user.email ci@example.com && git config --global user.name ci
       - run: npm run lint
       - run: npm run typecheck
