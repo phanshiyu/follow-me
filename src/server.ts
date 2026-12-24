@@ -19,7 +19,13 @@ import { carryConcerns, carrySession } from "./evolve.ts";
 import { refuseStateLinks } from "./links.ts";
 import { isConcernId, isOfferId, isPlanVersion } from "./plan.ts";
 import { type Earlier, renderReport, reportItems } from "./prompt.ts";
-import { coverageAt, isLockToken, readCoverageIn, SessionFileError } from "./session.ts";
+import {
+  coverageAt,
+  isLockToken,
+  readChecksIn,
+  readCoverageIn,
+  SessionFileError,
+} from "./session.ts";
 import type {
   AgentPresence,
   Anchor,
@@ -27,6 +33,7 @@ import type {
   CarriedComment,
   CarriedConcern,
   CarriedRef,
+  CheckResult,
   Comment,
   CommentId,
   ConcernDecision,
@@ -866,6 +873,21 @@ function hostSession(
     return coverage;
   };
 
+  /** What became of the open version's checks, as the CLI last recorded them. */
+  const checksOf = (): CheckResult | null => {
+    let checks: ReturnType<typeof readChecksIn>;
+    try {
+      checks = readChecksIn(view.registration.dir, view.loaded.state.version);
+    } catch (error) {
+      // A damaged record must not take the page down with it.
+      if (error instanceof SessionFileError) return null;
+      throw error;
+    }
+    if (checks?.state !== "done" || checks.hash !== view.loaded.state.planHash) return null;
+    const { issues, blocked, failure } = checks;
+    return { issues, blocked, failure };
+  };
+
   const hasWork = (): boolean =>
     view.comments.size > 0 ||
     view.decisions.size > 0 ||
@@ -899,6 +921,7 @@ function hostSession(
       seq: events.length,
       previous: previousOf(view),
       carried: carriedOf(view),
+      checks: checksOf(),
       agent: presence,
     }),
     agent: (): AgentPresence => presence,
@@ -961,6 +984,14 @@ function hostSession(
       const coverage = coverageFile();
       const stale = await staleFiles(view.loaded.repo, coverage, view.loaded.state.anchor.tip);
       return { ...serializeCoverage(coverage), stale };
+    },
+    /** The CLI finished the open version's checks; the page hears what they found. */
+    checksDone: (): CheckResult => {
+      open();
+      const result = checksOf();
+      if (result === null) throw new HttpError(404, "no finished checks for the open version");
+      emit({ type: "checks", version: view.loaded.state.version, ...result });
+      return result;
     },
     /** The agent wrote coverage.json; the page hears it as one event and reloads its marks. */
     coverageTaken: (): { readonly tip: string; readonly takenAt: string } => {
@@ -1491,6 +1522,9 @@ export function startServer(opts: HostOptions): Promise<Host> {
     }
     if (method === "GET" && rest === "/api/coverage") {
       return sendJson(res, 200, await session.coverage());
+    }
+    if (method === "POST" && rest === "/api/checks") {
+      return sendJson(res, 200, session.checksDone());
     }
     if (method === "POST" && rest === "/api/coverage") {
       return sendJson(res, 200, session.coverageTaken());

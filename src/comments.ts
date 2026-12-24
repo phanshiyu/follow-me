@@ -17,6 +17,8 @@ import type {
   CarriedComment,
   CarriedConcern,
   CarriedRef,
+  CheckResult,
+  Checks,
   CodeRef,
   Comment,
   CommentId,
@@ -36,6 +38,7 @@ import type {
   ServerEvent,
   StateMap,
   StateTransition,
+  SyntaxIssue,
 } from "./types.ts";
 
 /**
@@ -685,6 +688,46 @@ export function parseDraft(v: unknown): ReviewDraft | string {
   };
 }
 
+function parseSyntaxIssue(v: unknown): SyntaxIssue | string {
+  if (!isFields<"commit" | "path" | "message">(v)) return "not an object";
+  const { commit, path, message } = v;
+  if (typeof commit !== "number" || !Number.isInteger(commit) || commit < 0) {
+    return "commit is not an index";
+  }
+  if (typeof path !== "string" || !isRepoPath(path)) return "path is not a repo path";
+  return typeof message === "string" ? { commit, path, message } : "message is not a string";
+}
+
+function parseCheckResult(v: unknown): CheckResult | string {
+  if (!isFields<"issues" | "blocked" | "failure">(v)) return "not an object";
+  const { blocked, failure } = v;
+  if (typeof blocked !== "boolean") return "blocked is not a boolean";
+  if (failure !== null && typeof failure !== "string") return "failure is not a string";
+  const issues = parseList(v.issues, parseSyntaxIssue, "issues");
+  return typeof issues === "string" ? issues : { issues, blocked, failure };
+}
+
+/** What checks/v<version>.json holds. */
+export function parseChecks(v: unknown): Checks | string {
+  if (!isFields<"schema" | "version" | "hash" | "mode" | "state" | "pid" | "started">(v))
+    return "not an object";
+  const { schema, version, hash, mode, state, pid, started = null } = v;
+  if (schema !== "follow-me/checks@1") return "not follow-me/checks@1";
+  if (!isPlanVersion(version) || typeof hash !== "string") return "no plan version and hash";
+  if (mode !== "split" && mode !== "walk") return "no mode";
+  const head = { schema, version, hash, mode } as const;
+  if (state === "running") {
+    if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) {
+      return "pid is not a process id";
+    }
+    if (started !== null && typeof started !== "string") return "started is not a time";
+    return { ...head, state, pid, started };
+  }
+  if (state !== "done") return "unknown state";
+  const result = parseCheckResult(v);
+  return typeof result === "string" ? result : { ...head, state, ...result };
+}
+
 type EventFields =
   | "seq"
   | "type"
@@ -704,7 +747,10 @@ type EventFields =
   | "tip"
   | "takenAt"
   | "offer"
-  | "review";
+  | "review"
+  | "issues"
+  | "blocked"
+  | "failure";
 
 export function parseEvent(v: unknown): ServerEvent | string {
   if (!isFields<EventFields>(v)) return "not an object";
@@ -749,6 +795,13 @@ export function parseEvent(v: unknown): ServerEvent | string {
       const carried = parseList(v.carried, parseCarried, "carried");
       if (typeof carried === "string") return carried;
       return { seq, type: v.type, version: v.version, hash: v.hash, carried };
+    }
+    case "checks": {
+      if (!isPlanVersion(v.version)) return "malformed checks event";
+      const result = parseCheckResult(v);
+      return typeof result === "string"
+        ? result
+        : { seq, type: v.type, version: v.version, ...result };
     }
     case "coverage":
       if (typeof v.tip !== "string" || !isSha(v.tip) || typeof v.takenAt !== "string") {

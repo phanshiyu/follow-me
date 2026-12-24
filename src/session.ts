@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { parseDraft, parseReview } from "./comments.ts";
+import { parseChecks, parseDraft, parseReview } from "./comments.ts";
 import { freshFiles, parseCoverage, serializeCoverage, staleFiles } from "./coverage.ts";
 import { isSha } from "./diff.ts";
 import { type Evolution, evolvePlan } from "./evolve.ts";
@@ -39,6 +39,7 @@ import {
 import type {
   Applied,
   CarriedRef,
+  Checks,
   Coverage,
   Diff,
   FileCoverage,
@@ -246,6 +247,9 @@ export type Session = {
   /** Writes plans/vN.json unless the latest plan has the same hash. */
   freeze(plan: ValidPlan): PlanVersion;
   applied(): Applied | null;
+  /** checks/vN.json: what became of that version's syntax checks and split, or null. */
+  checks(version: PlanVersion): Checks | null;
+  writeChecks(checks: Checks): void;
   /** coverage.json, the agent's last test run at the tip, or null before the first. */
   coverage(): Coverage | null;
   writeCoverage(coverage: Coverage): void;
@@ -325,6 +329,20 @@ function parseApplied(v: unknown): Applied | null {
   if (hash !== null && typeof hash !== "string") return null;
   if (signed !== null && typeof signed !== "boolean") return null;
   return { schema, version, branch, head, hash, signed };
+}
+
+function checksPath(dir: string, version: PlanVersion): string {
+  return join(dir, "checks", `v${version}.json`);
+}
+
+/** The checks record of one plan version of the session in `dir`, or null when there is none. */
+export function readChecksIn(dir: string, version: PlanVersion): Checks | null {
+  const path = checksPath(dir, version);
+  const raw = readJson(path);
+  if (raw === undefined) return null;
+  const checks = parseChecks(raw);
+  if (typeof checks === "string") throw new SessionFileError(`${path}: ${checks}`);
+  return checks;
 }
 
 function coveragePath(dir: string): string {
@@ -471,6 +489,8 @@ function makeSession(root: string, dir: string, anchor: SessionAnchor, diff: Dif
       writeJson(join(plansDir, `v${version}.json`), serializePlanFile(plan.file));
       return version;
     },
+    checks: (version) => readChecksIn(dir, version),
+    writeChecks: (checks) => writeJson(checksPath(dir, checks.version), checks),
     coverage: () => readCoverageIn(dir),
     writeCoverage: (coverage) => writeJson(coveragePath(dir), serializeCoverage(coverage)),
     clearCoverage: () => {
