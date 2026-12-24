@@ -895,8 +895,9 @@ the review ends, whichever page is showing, so it outlasts the server.
 
 ## The live working draft
 
-Being built in steps. During a review of the author's own branch the page will show the working tree:
-a save appears in the commit it belongs to, marked as draft, with no commit, plan or check first.
+Being built in steps. During a review of the author's own branch the page shows the working tree:
+a save appears in the commit it belongs to, marked as draft, with no commit, plan or check first. The
+server sends it to pages; the page does not draw it yet.
 
 **Why a plan has to store lines.** git's diff of base and tip cannot always say what the page shows.
 Take base `A B C D`, where commit 1 deletes B, commit 2 deletes C, and both lines are then put back
@@ -926,4 +927,34 @@ byte, is shown by name only, and stored rows are parsed with limits and checked 
 
 Contracts: `docs/architecture.mmd` (CLI and server) and `docs/architecture-ui.mmd` (page), both linted
 by `npm run arch`.
+
+**Reading the tree.** `live.ts` watches while a page is open on the author's own branch and hands the
+changed paths to one worker thread, `live-worker.ts`. Events are only hints: they are grouped (60 ms of
+quiet, 250 ms at most) and each file is read again. macOS and Windows watch the whole tree and sweep
+every 30 s; elsewhere a sweep every 3 s finds changes. A file whose stat data matches the index, and
+whose index blob is the tip's, is unchanged without being read. Any other is hashed and compared with
+the blob id in the tip's tree, so no git command compares the working tree and no clean filter runs.
+Only a path in the index is ever read. Files git is told to skip (sparse checkout, assume-unchanged)
+are left alone. A file is opened so that no link is followed on the way to it: `O_NOFOLLOW_ANY` on
+macOS, and on Linux by checking where the open file is. It is read only if it is a plain file.
+
+Some files show by name only: untracked ones, including a path taken out of the index while the tip
+still has it; links, pipes, binary and large files; files under a git filter; files named like secrets;
+and changes no line can carry, such as an empty file. A changed executable bit is named too. A file
+that cannot be read or placed is named, and the others go on. The draft pauses on another branch,
+during a merge or rebase, and when the branch was rewritten. A job past 30 s is dropped with its
+worker and the draft pauses.
+
+**What a page gets.** A named `draft` event on page streams only, outside the event log, and `draft`
+in `api/state`: the changed files as units of the draft's diff, with which commit takes which lines,
+what each commit says, and the names. `rev` and `prevRev` let a page see a gap. The rows are saved in
+`reviews/vN.view.json` so line ids and placements outlast a restart.
+
+**Restarts.** The server keeps `sessions.json` beside `server.json` while it runs. After a crash the
+next server answers `503 starting` for those sessions until each is loaded, never 404, and tries no
+load before it owns the record. A deliberate stop removes the list.
+
+**Upgrades.** The server reports its version. A newer CLI that finds an older one lists its sessions,
+stops it, writes that list and starts its own on the same port, under `upgrade.lock` so that no other
+call starts a server without the list meanwhile. A newer server is left running.
 
