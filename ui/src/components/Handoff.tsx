@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { announce } from "../lib/announce.ts";
-import { api, sessionPrefix } from "../lib/api.ts";
+import { api } from "../lib/api.ts";
 import {
   changedOf,
   isIncluded,
@@ -183,13 +183,24 @@ function ItemCard({
   );
 }
 
+function download(name: string, items: readonly ReportItem[]): void {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(items, null, 2)], { type: "application/json" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 /**
  * The hand-off to the merge request: every item with its place on the original branch, which ones
  * to carry over, and the ways to carry them (copy, report.json, or the command for the agent).
  */
-export function Handoff() {
+export function Handoff({ finished = null }: { finished?: readonly ReportItem[] | null }) {
   const { state, run, ended } = useReview();
-  const [items, setItems] = useState<readonly ReportItem[] | null>(null);
+  const [loaded, setItems] = useState<readonly ReportItem[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [handedBack, setHandedBack] = useState(false);
@@ -202,6 +213,8 @@ export function Handoff() {
       );
   }, []);
 
+  const items = finished ?? loaded;
+  const over = ended || handedBack;
   const sources = (items ?? []).map((item) => sourceOf(item, state));
   const included = (items ?? []).filter((item, i) =>
     isIncluded(item, overrides, sources[i]?.id ?? null),
@@ -238,7 +251,7 @@ export function Handoff() {
           <span className="meta min-w-0 truncate text-muted-foreground">
             {state.anchor.branch} → {state.anchor.baseRef} · plan v{state.version} · hand-off
           </span>
-          {ended || handedBack ? null : (
+          {over ? null : (
             <Button
               variant="text"
               size="sm"
@@ -268,11 +281,21 @@ export function Handoff() {
               </span>
               <span className="ml-auto" />
               <CopyButton text={markdownOf(included)} label="Copy all as markdown" />
-              <Button variant="text" size="xs" asChild>
-                <a href={`${sessionPrefix}/api/report?format=json`} download="report.json">
-                  <DownloadIcon />
-                  report.json
-                </a>
+              <Button
+                variant="text"
+                size="xs"
+                onClick={() =>
+                  download(
+                    "report.json",
+                    items.map((item, i) => ({
+                      ...item,
+                      excluded: !isIncluded(item, overrides, sources[i]?.id ?? null),
+                    })),
+                  )
+                }
+              >
+                <DownloadIcon />
+                report.json
               </Button>
             </div>
           )}
@@ -294,7 +317,7 @@ export function Handoff() {
             </span>
           </div>
         </section>
-        {failure === null ? null : (
+        {failure === null || items !== null ? null : (
           <p role="alert" className="font-serif text-[15px] text-vermilion italic">
             The report did not load: {failure}
           </p>
@@ -330,7 +353,7 @@ export function Handoff() {
                   key={source?.id ?? `item-${i}`}
                   item={item}
                   lines={quoteOf(source?.comment ?? null, state)}
-                  toggleable={source !== null}
+                  toggleable={!over && source !== null}
                   included={isIncluded(item, overrides, source?.id ?? null)}
                   onInclude={(on) => source !== null && void toggle(source.id, on)}
                 />
@@ -340,7 +363,7 @@ export function Handoff() {
         ))}
         {/* The way out stays in reach however long the list is. */}
         <section className="sticky bottom-0 -mx-6 flex items-center gap-3 border-border border-t bg-background/90 px-6 py-3 text-sm backdrop-blur-md max-sm:-mx-4 max-sm:px-4">
-          {ended || handedBack ? (
+          {over ? (
             <p className="font-serif text-[15px] text-muted-foreground italic">
               The review is handed back. Your agent reads it with{" "}
               <code className="font-mono">{COMMAND}</code>.

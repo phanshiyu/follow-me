@@ -18,7 +18,7 @@ import { isRepoPath } from "./diff.ts";
 import { carryConcerns, carrySession } from "./evolve.ts";
 import { refuseStateLinks } from "./links.ts";
 import { isConcernId, isOfferId, isPlanVersion } from "./plan.ts";
-import { type Earlier, renderReport, reportItems } from "./prompt.ts";
+import { type Earlier, type ReportItem, renderReport, reportItems } from "./prompt.ts";
 import {
   coverageAt,
   isLockToken,
@@ -287,6 +287,11 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(body));
+}
+
+function sendMarkdown(res: ServerResponse, markdown: string): void {
+  res.writeHead(200, { "content-type": "text/markdown; charset=utf-8" });
+  res.end(markdown);
 }
 
 /** An integer query parameter within [min, max], else the default when absent; bad is a 400. */
@@ -1313,14 +1318,19 @@ function hostSession(
       }
     },
     /** Writes reviews/vN.json and vN.md exactly once and releases the session's lock. */
-    end: async (): Promise<{ review: Review; file: string }> => {
+    end: async (): Promise<{ review: Review; file: string; report: FinishedReport }> => {
       open();
       ending = true;
       const finished = review();
       const file = await writeReview(finished);
+      const { commits } = view.loaded.state;
+      const handedOver = {
+        items: reportItems(finished, commits, unitsOf(), await reportOptions()),
+        markdown: await report(finished),
+      };
       view.loaded.release();
       emit({ type: "ended", review: file });
-      return { review: finished, file };
+      return { review: finished, file, report: handedOver };
     },
     finish: (finished: Review | null) => {
       clearTimeout(away);
@@ -1369,6 +1379,9 @@ function continued(view: View, next: Loaded): Earlier {
 
 type HostedSession = ReturnType<typeof hostSession>;
 
+/** What an ended session's hand-off page still reads, kept until the server stops. */
+type FinishedReport = { readonly items: readonly ReportItem[]; readonly markdown: string };
+
 function sameRegistration(a: Registration, b: Registration): boolean {
   return a.dir === b.dir && a.mode === b.mode && a.version === b.version && a.hash === b.hash;
 }
@@ -1382,6 +1395,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
   const uiDir = opts.uiDir ?? UI_DIR;
   const registry = new Map<SessionId, HostedSession>();
   const pending = new Map<SessionId, Promise<HostedSession>>();
+  const reports = new Map<SessionId, FinishedReport>();
   let boundPort = 0;
   let idleTimer: NodeJS.Timeout | undefined;
   let stopped = false;
@@ -1449,6 +1463,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
     pending.set(id, loading);
     try {
       const session = await loading;
+      reports.delete(id);
       registry.set(id, session);
       return { summary: session.summary(), done: session.done };
     } finally {
@@ -1525,6 +1540,12 @@ export function startServer(opts: HostOptions): Promise<Host> {
       }
       const page = await readUi(uiDir, "index.html");
       return page === null ? sendHtml(res, 503, NOT_BUILT) : sendHtml(res, 200, page.toString());
+    }
+
+    const kept = isSessionId(rawId) && !registry.has(rawId) ? reports.get(rawId) : undefined;
+    if (kept !== undefined && method === "GET" && rest === "/api/report") {
+      if (url.searchParams.get("format") === "json") return sendJson(res, 200, kept.items);
+      return sendMarkdown(res, kept.markdown);
     }
 
     const session = hosted(rawId);
@@ -1606,9 +1627,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
       return sendJson(res, 200, await session.reportItems());
     }
     if (method === "GET" && rest === "/api/report") {
-      res.writeHead(200, { "content-type": "text/markdown; charset=utf-8" });
-      res.end(await session.report());
-      return;
+      return sendMarkdown(res, await session.report());
     }
     if (method === "POST" && rest === "/api/version") {
       const body = await readJson(req);
@@ -1653,7 +1672,8 @@ export function startServer(opts: HostOptions): Promise<Host> {
       return sendJson(res, 200, { deleted: target });
     }
     if (method === "POST" && rest === "/api/end") {
-      const { review, file } = await session.end();
+      const { review, file, report } = await session.end();
+      reports.set(session.id, report);
       registry.delete(session.id);
       sendJson(res, 200, { saved: file });
       res.on("close", () => {

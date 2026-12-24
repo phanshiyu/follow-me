@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { page } from "vitest/browser";
 import { aComment, aReportItem, aState } from "../test/factories.ts";
-import { renderHandoff } from "../test/render.tsx";
+import { renderHandoff, renderPages } from "../test/render.tsx";
 
 const flag = aComment({ kind: undefined, body: "Guard both arguments in one call." });
 const question = aComment({ id: JSON.parse('"c_qqqqqq"'), body: "Why check a before b?" });
@@ -89,4 +89,18 @@ test("an excluded item says so in words and stays readable; a quote shows its di
   const flagged = page.getByRole("article", { name: "Flag src/lib.js:4-5 (new)" });
   const row = flagged.getByText("  assertNumber(a);").element().parentElement;
   expect(row?.textContent).toBe("+  assertNumber(a);");
+});
+
+test("the report still shows when the hand-off opens after the review ended and the server went", async () => {
+  const { server } = await renderPages(aState({ comments: [flag, question] }), items);
+  server.push({ type: "ended", review: "/tmp/v1.json" });
+  await expect.poll(() => server.calls.some((c) => c.path.startsWith("/api/report"))).toBe(true);
+  server.setDown(true);
+  await page.getByRole("banner").getByRole("button", { name: "Open hand-off" }).click();
+  await expect
+    .element(page.getByRole("article", { name: "Flag src/lib.js:4-5 (new)" }))
+    .toBeVisible();
+  await expect.element(page.getByRole("checkbox")).not.toBeInTheDocument();
+  await expect.element(page.getByText("The report did not load")).not.toBeInTheDocument();
+  history.replaceState(null, "", "/");
 });

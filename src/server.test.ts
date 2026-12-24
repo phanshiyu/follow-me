@@ -183,6 +183,7 @@ test("a review session autosaves a draft and ends by writing the Review", async 
   const edited = {
     id,
     ...newComment("why drop old1 here?"),
+    severity: "major",
     createdAt: "2026-01-01T00:00:00.000Z",
   };
   const put = await fetch(new URL(`api/comments/${id}`, run.url), {
@@ -229,6 +230,12 @@ test("a review session autosaves a draft and ends by writing the Review", async 
   await assert.rejects(stat(join(run.dir, "v3.draft.json")), { code: "ENOENT" });
   assert.equal((await fetch(new URL("api/state", run.url))).status, 404);
   assert.deepEqual(run.host.sessions(), []);
+  // The hand-off page opens after the end, so the finished report stays readable.
+  const items = await fetch(new URL("api/report?format=json", run.url));
+  assert.equal(items.status, 200);
+  assert.match(JSON.stringify(await items.json()), /why drop old1 here\?/);
+  const markdown = await fetch(new URL("api/report", run.url));
+  assert.match(await markdown.text(), /why drop old1 here\?/);
 });
 
 test("a malformed comment gets 400 and leaves the draft unchanged", async (t) => {
