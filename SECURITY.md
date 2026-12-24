@@ -34,6 +34,8 @@ A hijacked or malicious package version is usually found and pulled within days,
 - No dependency's install script runs, on a contributor's machine, in CI or in the release build (`ignore-scripts=true`). Only `fsevents` has one in the lock file, and it ships the binary the script would build. The setting also skips `pre` and `post` scripts and `prepublishOnly`; releases run their gates as their own workflow steps.
 - Browsers are downloaded only by asking: the UI tests drive the installed Chrome, and `npx playwright install chromium` fetches Playwright's own build.
 
+A change to the libraries the web page bundles, or to anything they pull in, gets a comment on its pull request (`scripts/deps-report.ts`; a fork's shows it in the job summary instead): what was added, removed or updated, who published it, new maintainers and new publishers. A package installed under another name is looked up and listed under its own. CI fails when a new version has an install script its predecessor lacked, or has lost the provenance its predecessor had, or when the same version now has another address or hash, so Renovate does not merge it. Read the report, and merge by hand only if the change is expected. It also fails when the registry cannot be asked. The job keeps one comment, which it finds by a hidden marker and updates when the change is taken back.
+
 To take a security fix that is younger than seven days by hand, name the one package:
 
 ```sh

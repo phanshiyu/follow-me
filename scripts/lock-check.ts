@@ -22,8 +22,8 @@ const DEPENDENCY_TABLES = [
 ];
 // Strict, so that nothing in the address built from them is read as anything else: no "..", "%",
 // "\\", "?" or "#".
-const NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/i;
-const VERSION =
+export const NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/i;
+export const VERSION =
   /^\d+\.\d+\.\d+(?:-[0-9a-z-]+(?:\.[0-9a-z-]+)*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i;
 
 type Fields = Record<string, unknown>;

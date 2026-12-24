@@ -62,6 +62,8 @@
       "description": "Packages the built web UI bundles into the published tarball; keep in step with scripts/bundled-changed.ts",
       "matchPackageNames": [
         "@fontsource-variable/geist",
+        "@fontsource-variable/geist-mono",
+        "@fontsource-variable/newsreader",
         "class-variance-authority",
         "cn",
         "dompurify",

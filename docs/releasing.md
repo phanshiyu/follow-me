@@ -44,7 +44,7 @@ published, so the workflow publishes for them. The full list is `BUNDLED` in
 2. **A weekly release picks up bundled updates.** Every Monday (and on demand from the
    Actions tab, "Run workflow") the workflow compares the lockfile now with the lockfile at
    the latest `v*` tag. If any bundled library, or anything it depends on, is at a
-   different version, it releases a patch. Otherwise it does nothing.
+   different version, or comes from another tarball, it releases a patch. Otherwise it does nothing.
 3. **A manual tag, as before.** For a minor or major release, or any time you want to
    decide yourself:
 
