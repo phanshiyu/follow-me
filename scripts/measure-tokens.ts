@@ -4,11 +4,16 @@
  * per step, on two inputs: the test fixture and a real branch (this repo's 20 commits before a
  * pinned tip, so runs stay comparable while the repo moves on). Tokens are estimated as bytes / 4.
  *
+ * The session is a Claude Code one, which listens with `follow-me wait`; --plain measures the loop
+ * other harnesses run.
+ *
  * usage: node scripts/measure-tokens.ts [--out <dir>] [--bin <follow-me.ts>] [--skill <SKILL.md>]
+ *        [--plain]
  *   --out keeps each step's text as <dir>/<input>/<nn>-<step>.txt
  *   --bin and --skill measure another build, such as a worktree of an older commit
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -33,6 +38,7 @@ function option(name: string): string | undefined {
 
 const BIN = resolve(option("bin") ?? join(ROOT, "bin", "follow-me.ts"));
 const SKILL = resolve(option("skill") ?? join(ROOT, "skills", "follow-me", "SKILL.md"));
+const PLAIN = process.argv.includes("--plain");
 
 function git(dir: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
@@ -106,6 +112,20 @@ function draftFor(diff: Diff, concernOn: TextHunk, responses: readonly unknown[]
   return `${JSON.stringify(plan, null, 2)}\n`;
 }
 
+/** The listener, whose one line is what wakes the agent. */
+function listener(dir: string, env: Env): () => Promise<string> {
+  const child = spawn(BIN, ["wait"], { cwd: dir, env });
+  let out = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    out += chunk;
+  });
+  const exited = once(child, "exit");
+  return async () => {
+    await exited;
+    return out;
+  };
+}
+
 /** A hunk of a script file with an added row ending in ";" and a context row. */
 function pickFlag(diff: Diff): { hunk: TextHunk; row: number } {
   for (const hunk of hunks(diff)) {
@@ -145,6 +165,10 @@ async function session(input: string, dir: string): Promise<Run> {
     HOME: home,
     FOLLOW_ME_HOME: join(work, "state"),
     FOLLOW_ME_IDLE_MS: "200",
+    CLAUDECODE: PLAIN ? "" : "1",
+    CLAUDE_CODE_SESSION_ID: "measure-agent-0001",
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "",
+    CLAUDE_PID: String(process.pid),
   };
   const steps: Step[] = [];
   const take = (step: string, out: string) => {
@@ -210,9 +234,13 @@ async function session(input: string, dir: string): Promise<Run> {
     );
     const id = async (body: unknown) =>
       text(record(await api(url, "api/comments", "POST", body))["id"]);
+    const woken = PLAIN ? null : listener(dir, env);
+    // Let it attach, so the comments arrive while it waits.
+    if (woken !== null) await new Promise((resolve) => setTimeout(resolve, 1_000));
     const flagId = await id(flagBody);
     const contextId = await id(contextBody);
     const questionId = await id(questionBody);
+    if (woken !== null) take("wake", await woken());
     take("batch: 2 comments, 1 question", fm("--wait", "0"));
 
     take(

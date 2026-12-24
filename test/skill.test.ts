@@ -172,3 +172,20 @@ test("the skill has the agent draw where a picture helps, offer only when unsure
   // A request left for the re-plan is answered in the draft.
   assert.ok(section("Writing the draft").includes("a diagram request is answered by one"));
 });
+
+test("the skill has Claude Code listen in the background and carries the Stop guard", () => {
+  const front = SKILL.split("---\n")[1] ?? "";
+  assert.ok(front.includes('command: "command -v follow-me >/dev/null && follow-me hook; true"'));
+  const listening = SKILL.replace(/\s+/g, " ");
+  assert.ok(
+    listening.includes(
+      "run the `follow-me wait` command given with `run_in_background: true`, `timeout: 7200000`",
+    ),
+  );
+  assert.ok(listening.includes("When it wakes you, run what it names"));
+  // The fixing agent never reads the page, and the final reply waits for its commit.
+  assert.ok(listening.includes("never runs `follow-me`. Do not reply that it is done until"));
+  assert.ok(listening.includes('an earlier "on it" takes `--interim`'));
+  assert.ok(listening.includes("start the listener again, then deal with what came in"));
+  assert.ok(listening.includes("Hand a code change to a background subagent"));
+});

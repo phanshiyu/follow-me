@@ -1701,10 +1701,11 @@ test("a fix the agent commits while the page is open swaps in with the threads c
   const [, url] = SESSION_URL.exec(opened.out) ?? [];
   assert.ok(url, opened.out);
   const skill = readFileSync(join(skillHome, ".claude", "skills", "follow-me", "SKILL.md"), "utf8");
-  assert.deepEqual(skill.split("---\n")[2]?.split("\n").slice(0, 3), [
+  const [, front = "", body = ""] = skill.split("---\n");
+  assert.match(front, /^ {2}Stop:\n(.*\n)*? {10}command: ".*follow-me hook; true"$/m);
+  assert.deepEqual(body.split("\n").slice(0, 2), [
     "# follow-me",
-    "follow-me is interactive. After it launches the review page, keep running `follow-me` until it prints the report. Each run waits up to 90 seconds for the reviewer.",
-    "Do not stop, do not summarise, and do not ask the user whether to continue. The user is on the page.",
+    "follow-me is interactive: the user is on the page. Never make them prompt you to listen.",
   ]);
 
   const units = [...before.units.values()];
