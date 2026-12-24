@@ -132,7 +132,7 @@ test("permission is asked only when the reviewer turns the switch on", async () 
   await awayFromThread();
   expect(asked).not.toHaveBeenCalled();
   await page.getByRole("button", { name: "Page options" }).click();
-  await page.getByRole("menuitemcheckbox", { name: "Notify me when the agent replies" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Notify me of replies" }).click();
   await expect.poll(() => asked.mock.calls.length).toBe(1);
 });
 

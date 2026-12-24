@@ -67,7 +67,7 @@ export function PageMenu({ onKeys }: { onKeys: () => void }) {
           disabled={blocked}
           onCheckedChange={(on) => void setNotify(on)}
         >
-          Notify me when the agent replies
+          Notify me of replies
         </DropdownMenuCheckboxItem>
         {blocked ? (
           <p className="px-2 pb-1.5 text-muted-foreground text-xs">

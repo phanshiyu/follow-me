@@ -700,7 +700,6 @@
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
-  --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--accent-foreground);
@@ -740,8 +739,8 @@
   --ink: oklch(0.24 0.02 60);
   --ink-muted: oklch(0.48 0.02 60);
   --hairline: oklch(0.88 0.015 80);
-  /* A rule that must be seen, such as a control's edge: 3:1 on paper. */
-  --rule: oklch(0.66 0.02 70);
+  /* A rule that must be seen, such as a control's edge: 3:1 on paper and sheet. */
+  --rule: oklch(0.645 0.02 70);
   /* Ochre for big numerals and rules; ochre-ink where it sets small text. */
   --ochre: oklch(0.62 0.12 70);
   --ochre-ink: oklch(0.5 0.11 65);
@@ -774,7 +773,6 @@
   --accent-foreground: var(--ink);
   --destructive: var(--vermilion);
   --border: var(--hairline);
-  --input: oklch(0.8 0.02 75);
   --ring: var(--ochre);
   --chart-1: var(--ochre);
   --chart-2: var(--violet-ink);
@@ -797,7 +795,7 @@
   --ink: oklch(0.92 0.015 85);
   --ink-muted: oklch(0.68 0.015 80);
   --hairline: oklch(0.3 0.01 60);
-  --rule: oklch(0.5 0.015 70);
+  --rule: oklch(0.52 0.015 70);
   --ochre: oklch(0.74 0.11 75);
   --ochre-ink: oklch(0.76 0.11 75);
   --violet-ink: oklch(0.75 0.12 295);
@@ -813,7 +811,6 @@
   --secondary: oklch(0.24 0.012 60);
   --muted: oklch(0.24 0.012 60);
   --accent: oklch(0.26 0.012 60);
-  --input: oklch(0.42 0.012 60);
   --sheet-shadow:
     0 1px 0 oklch(1 0 0 / 0.04) inset, 0 16px 40px -12px oklch(0 0 0 / 0.6),
     0 2px 8px -2px oklch(0 0 0 / 0.4);
