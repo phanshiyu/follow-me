@@ -134,6 +134,8 @@ export type HostOptions = {
   readonly uiDir?: URL;
   /** How long an agent counts as listening after its last poll ends; tests shorten it. */
   readonly agentGraceMs?: number;
+  /** How long it counts after handing over to its next listener; tests shorten it. */
+  readonly handoffMs?: number;
 };
 
 /** The requested port is taken; host.ts decides whether that is our server or a stranger. */
@@ -656,6 +658,8 @@ const MAX_POLL_MS = 60_000;
 const STREAM_PING_MS = 15_000;
 /** How long an agent counts as listening after its last poll ends, to bridge its next poll. */
 const AGENT_GRACE_MS = 3_000;
+/** The same for a listener that ended with news: the agent is waking up to start the next one. */
+const HANDOFF_MS = 30_000;
 
 /** One hosted review: its comments, its event log, its autosave chain, and how it ends. */
 function hostSession(
@@ -665,6 +669,7 @@ function hostSession(
   draft: ReviewDraft,
   load: Loader,
   graceMs: number,
+  handoffMs: number,
 ) {
   const openedAt = Date.now();
   let view = viewOf(registration, loaded, draft);
@@ -692,6 +697,8 @@ function hostSession(
   let presence: AgentPresence = { listening: false, since: new Date(openedAt).toISOString() };
   let away: NodeJS.Timeout | undefined;
   const watchers = new Set<(presence: AgentPresence) => void>();
+  // A handoff keeps the agent present at least until this time.
+  let heldUntil = 0;
   const setListening = (listening: boolean): void => {
     if (presence.listening === listening) return;
     presence = { listening, since: new Date().toISOString() };
@@ -709,12 +716,19 @@ function hostSession(
       agents -= 1;
       if (agents > 0) return;
       clearTimeout(away);
-      away = setTimeout(() => {
-        if (agents === 0) setListening(false);
-      }, graceMs);
+      away = setTimeout(
+        () => {
+          if (agents === 0) setListening(false);
+        },
+        Math.max(graceMs, heldUntil - Date.now()),
+      );
       // The grace timer alone must not keep the process alive once the review ends.
       away.unref();
     };
+  };
+  const handoff = (): void => {
+    heldUntil = Date.now() + handoffMs;
+    attend()();
   };
 
   const waitForEvents = (since: number, timeoutMs: number, signal: AbortSignal) =>
@@ -941,6 +955,7 @@ function hostSession(
       return () => watchers.delete(watcher);
     },
     attend,
+    handoff,
     /** Events after `since`, now and as they happen, until unfollowed or the review ends. */
     latest: () => events.length,
     follow: (since: number, send: (event: ServerEvent) => void, stop: () => void) => {
@@ -1385,6 +1400,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
           await loadDraft(loaded.reviewsDir, loaded.state.version),
           opts.load,
           opts.agentGraceMs ?? AGENT_GRACE_MS,
+          opts.handoffMs ?? HANDOFF_MS,
         ),
       );
     pending.set(id, loading);
@@ -1513,6 +1529,10 @@ export function startServer(opts: HostOptions): Promise<Host> {
       const since = queryInt(url, "since", 0, Number.MAX_SAFE_INTEGER, 0);
       const timeout = queryInt(url, "timeout", 0, MAX_POLL_MS, DEFAULT_POLL_MS);
       return sendJson(res, 200, await session.poll(since, timeout, abort.signal));
+    }
+    if (method === "POST" && rest === "/api/handoff") {
+      session.handoff();
+      return sendJson(res, 200, {});
     }
     if (method === "GET" && rest === "/api/definition") {
       const name = url.searchParams.get("name") ?? "";
