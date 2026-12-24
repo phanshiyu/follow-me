@@ -43,15 +43,19 @@ type Lookups = {
   readonly numbers: ReadonlyMap<UnitId, readonly LineNumber[]>;
 };
 
+type Names = ReadonlyMap<UnitId, readonly string[]>;
+
 /** The rows a ref in the agent's words points at, which a hunk must not fold away. */
 export const refRowsByHunk = memoBy(
-  ({ state }: { readonly state: State; readonly lookups: Lookups }) => [
-    state.comments,
-    state.anchor.tip,
-    state.commits,
-    state.units,
-  ],
-  ({ state, lookups }): ReadonlyMap<string, readonly number[]> => {
+  ({
+    state,
+    names,
+  }: {
+    readonly state: State;
+    readonly lookups: Lookups;
+    readonly names: Names;
+  }) => [state.comments, state.anchor.tip, state.commits, state.units, names],
+  ({ state, lookups, names }): ReadonlyMap<string, readonly number[]> => {
     const rows = new Map<string, number[]>();
     for (const comment of state.comments) {
       const refs = [
@@ -60,7 +64,15 @@ export const refRowsByHunk = memoBy(
       ];
       for (const ref of refs) {
         const { units, owners, numbers } = lookups;
-        const placed = placeRef(ref, state.anchor.tip, state.commits, units, owners, numbers);
+        const placed = placeRef(
+          ref,
+          state.anchor.tip,
+          state.commits,
+          units,
+          owners,
+          numbers,
+          names,
+        );
         if (placed.kind !== "on") continue;
         for (const t of placed.targets) {
           const key = hunkAt(t.commit, t.unit);

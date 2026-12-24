@@ -18,6 +18,8 @@ export type FakeServer = {
   presence(listening: boolean, rested?: boolean): void;
   /** Sends a `pickup` frame naming these threads to every stream that asked for presence. */
   pickup(ids: readonly string[]): void;
+  /** Sends a `draft` frame to every open stream that asked for presence. */
+  draft(frame: unknown): void;
   /** The URLs of the streams opened so far. */
   readonly streams: string[];
   /** While down, every request fails as it does when nothing is listening. */
@@ -73,6 +75,14 @@ export function fakeServer(state: State): FakeServer {
       for (const source of FakeEventSource.open) {
         if (source.url.includes("presence=1")) {
           source.dispatchEvent(new MessageEvent("pickup", { data }));
+        }
+      }
+    },
+    draft: (frame) => {
+      const data = JSON.stringify(frame);
+      for (const source of FakeEventSource.open) {
+        if (source.url.includes("presence=1")) {
+          source.dispatchEvent(new MessageEvent("draft", { data }));
         }
       }
     },

@@ -75,6 +75,12 @@ const COMPONENTS: Record<string, readonly (() => Promise<unknown>)[]> = {
 
 let core: Promise<Prism> | null = null;
 const loading = new Map<string, Promise<Prism | null>>();
+const loaded = new Map<string, Prism>();
+
+/** Prism once a language's grammar is in, for code that has to be coloured as it is drawn. */
+export function prismLoaded(language: string): Prism | null {
+  return loaded.get(language) ?? null;
+}
 
 function loadCore(): Promise<Prism> {
   core ??= import("prismjs/components/prism-core").then((m) => m.default);
@@ -91,6 +97,7 @@ export function prismFor(language: string): Promise<Prism | null> {
       try {
         const prism = await loadCore();
         for (const part of parts) await part();
+        loaded.set(language, prism);
         return prism;
       } catch {
         return null;

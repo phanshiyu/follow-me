@@ -43,3 +43,18 @@ export function saveDraft(key: string, text: string): void {
 export function clearDraft(key: string): void {
   saveDraft(key, "");
 }
+
+/** Every box's unsent words in this tab, by its key. */
+export function listDrafts(): { readonly key: string; readonly text: string }[] {
+  try {
+    const mine = DRAFT("");
+    return Object.keys(sessionStorage).flatMap((name) => {
+      if (!name.startsWith(mine)) return [];
+      const key = name.slice(mine.length);
+      const text = loadDraft(key);
+      return text === null ? [] : [{ key, text }];
+    });
+  } catch {
+    return [];
+  }
+}

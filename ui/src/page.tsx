@@ -3,6 +3,7 @@ import { announce } from "./lib/announce.ts";
 import { commitKey } from "./lib/commit.ts";
 import type { BoxKind } from "./lib/compose.ts";
 import type { PageCoverage } from "./lib/coverage.ts";
+import { type CarriedPick, carryPick } from "./lib/draft.ts";
 import { createStore, memoBy, type Store, useSelect } from "./lib/external.ts";
 import type { Spot } from "./lib/history.ts";
 import { flash } from "./lib/jump.ts";
@@ -10,12 +11,12 @@ import { indexOpenAtStart } from "./lib/outline.ts";
 import { glideSettled, scrollSettled, scrollToMiddle } from "./lib/scroll.ts";
 import type { Pick } from "./lib/selection.ts";
 import { loadSet, saveSet } from "./lib/storage.ts";
-import type { ProjectedCommit, UnitId } from "./lib/wire.ts";
+import type { ProjectedCommit } from "./lib/wire.ts";
 
 /** Rows picked in one hunk of one commit. Only one pick exists on the page at a time. */
-export type PagePick = Pick & { readonly commit: number; readonly unit: UnitId };
+export type PagePick = Pick & CarriedPick;
 
-import { useCoverageData, useReviewNow, useReviewSelect } from "./store.tsx";
+import { useActions, useCoverageData, useReviewNow, useReviewSelect } from "./store.tsx";
 
 /** What this browser holds about the page: marks, the pick, what is shown. */
 export type PageData = {
@@ -27,6 +28,8 @@ export type PageData = {
   readonly notify: boolean;
   readonly indexOpen: boolean;
   readonly coverageOn: boolean;
+  /** The reply and edit boxes open on threads, "reply|c_x": a thread that moves keeps its box. */
+  readonly boxes: ReadonlySet<string>;
   /** "3" for a commit, "3|src/a.ts" for one of its files. */
   readonly revealed: ReadonlySet<string>;
 };
@@ -38,6 +41,7 @@ export type PageActions = {
   setLocallyResolved(id: string, resolved: boolean): void;
   setPick(pick: PagePick | null): void;
   setBox(box: BoxKind | null, body?: string): void;
+  setOpenBox(key: string, open: boolean): void;
   /** Turning it on asks the browser for permission, once, here and nowhere else. */
   setNotify(on: boolean): Promise<void>;
   setIndexOpen(open: boolean): void;
@@ -343,6 +347,7 @@ function createPages(commits: () => readonly ProjectedCommit[]): Pages {
     local: loadSet("resolved"),
     pick: null,
     box: null,
+    boxes: new Set(),
     notify:
       loadSet("prefs").has("notify") &&
       "Notification" in window &&
@@ -385,6 +390,12 @@ function createPages(commits: () => readonly ProjectedCommit[]): Pages {
     },
     setPick: (pick) => set(pick === null ? { pick, box: null } : { pick }),
     setBox: (kind, body) => set({ box: kind === null ? null : { kind, body: body ?? null } }),
+    setOpenBox: (key, open) => {
+      const next = new Set(store.get().boxes);
+      if (open) next.add(key);
+      else next.delete(key);
+      set({ boxes: next });
+    },
     setNotify: async (on) => {
       const granted =
         on && "Notification" in window && (await Notification.requestPermission()) === "granted";
@@ -422,5 +433,18 @@ export function PageProvider({ children }: { children: ReactNode }) {
   const review = useReviewNow();
   const [pages] = useState(() => createPages(() => review().state.commits));
   useCurrentCommit(pages.current);
+  const { onShown } = useActions();
+  // Before the page draws a save, so the pick and its box are on their rows in the same frame.
+  useEffect(
+    () =>
+      onShown((before, after) =>
+        pages.store.set((data) => {
+          if (data.pick === null) return data;
+          const pick = carryPick(data.pick, before, after);
+          return pick === data.pick ? data : { ...data, pick };
+        }),
+      ),
+    [onShown, pages],
+  );
   return <PageContext value={pages}>{children}</PageContext>;
 }

@@ -1771,3 +1771,52 @@ body:has(.ref-bar) [data-manuscript="margin"] [data-row][data-lit] [data-gutter]
     linear-gradient(var(--background) 0 0) center / 1.5px 0.5rem no-repeat,
     var(--foreground);
 }
+
+/*
+ * === the working draft ===
+ * A row saved and in no commit yet keeps its sign and gets a dotted rule at the gutter's edge in
+ * place of the solid one. Its chip is dashed for the same reason: not final.
+ */
+.draft-gutter::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 2px;
+  background: repeating-linear-gradient(to bottom, var(--ochre) 0 3px, transparent 3px 5px);
+}
+.draft-chip {
+  flex-shrink: 0;
+  border: 1px dashed var(--ochre);
+  border-radius: 4px;
+  padding: 0 6px;
+  color: var(--ochre-ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+/* A row a save just changed: a swipe that fades. With reduced motion, the dotted rule says it. */
+.draft-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in oklch, var(--ochre) 24%, transparent);
+  animation: draft-flash 1.8s ease-out forwards;
+}
+@keyframes draft-flash {
+  from {
+    opacity: 1;
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .draft-flash {
+    display: none;
+  }
+}
+/* === end the working draft === */

@@ -1,6 +1,7 @@
 import { WorkflowIcon, XIcon } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { followable } from "../lib/anchorRows.ts";
 import { announce } from "../lib/announce.ts";
 import { api } from "../lib/api.ts";
 import {
@@ -16,7 +17,14 @@ import { sameList } from "../lib/external.ts";
 import { ownersOf } from "../lib/rows.ts";
 import type { NewComment, Offer, OfferId, ProjectedCommit, UnitId } from "../lib/wire.ts";
 import { useCurrent, usePageActions, usePageSelect, useWriteGate } from "../page.tsx";
-import { derivedOf, placementsOf, useActions, useDerived, useReviewSelect } from "../store.tsx";
+import {
+  derivedOf,
+  placementsOf,
+  useActions,
+  useDerived,
+  useReviewNow,
+  useReviewSelect,
+} from "../store.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { MarginSpan } from "./Margin.tsx";
 import { Card, Text, ThreadCard, TurnHead, WaitingLine } from "./Thread.tsx";
@@ -28,17 +36,20 @@ import { Card, Text, ThreadCard, TurnHead, WaitingLine } from "./Thread.tsx";
 export function useAskDrawing(): (request: NewComment) => Promise<boolean> {
   const { run } = useActions();
   const { canWrite, reason } = useWriteGate();
+  const now = useReviewNow();
   return useCallback(
     async (request: NewComment) => {
       if (!canWrite) {
         announce(reason ?? "Nothing can be saved right now.");
         return false;
       }
-      const ok = await run(() => api.comment(request));
+      const { anchor } = request;
+      const rows = anchor.kind === "hunk" ? now().shown.rows.get(anchor.unit) : undefined;
+      const ok = await run(() => api.comment({ ...request, anchor: followable(anchor, rows) }));
       if (ok) announce("Asked the agent for a diagram");
       return ok;
     },
-    [canWrite, reason, run],
+    [canWrite, reason, run, now],
   );
 }
 

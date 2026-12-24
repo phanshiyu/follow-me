@@ -60,6 +60,7 @@ const keys = new WeakMap<ProjectedCommit, string>();
 
 /** A key that changes whenever the commit's units or line selections change. */
 export function commitKey(commit: ProjectedCommit): string {
+  if (commit.viewKey !== undefined) return commit.viewKey;
   const known = keys.get(commit);
   if (known !== undefined) return known;
   const key = JSON.stringify(commit.refs.map((r) => [r.unit, r.select]));

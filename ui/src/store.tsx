@@ -13,12 +13,21 @@ import { ApiError, api, sessionPrefix } from "./lib/api.ts";
 import { arrival, type Placement, placeCarried } from "./lib/carried.ts";
 import { stableKeys, titleOf } from "./lib/commit.ts";
 import { type Coverage, type PageCoverage, pageCoverage } from "./lib/coverage.ts";
+import {
+  applyFrame,
+  compose,
+  draftOf,
+  nextSlice,
+  type PageDraft,
+  type Shown,
+} from "./lib/draft.ts";
 import { createStore, memoBy, type Store, useSelect } from "./lib/external.ts";
+import { filesOnScreen, holdPlace } from "./lib/hold.ts";
 import { applyEvent } from "./lib/live.ts";
 import { type LineNumber, lineNumbers, ownership } from "./lib/rows.ts";
 import { scrollSettled } from "./lib/scroll.ts";
 import { type Notice, noticeOf, unreadOf } from "./lib/unread.ts";
-import type { AgentPresence, ServerEvent, State, Unit, UnitId } from "./lib/wire.ts";
+import type { AgentPresence, DraftFrame, ServerEvent, State, Unit, UnitId } from "./lib/wire.ts";
 
 /** A write that failed where no one claimed it: shown as an error toast with Retry. */
 export type Failure = {
@@ -30,7 +39,10 @@ export type Failure = {
 
 /** What the page holds about the review, replaced piece by piece as events arrive. */
 type Data = {
-  readonly state: State;
+  /** The plan with the draft in it; the plan alone is shown.base. */
+  readonly shown: Shown;
+  /** follow-me was updated under this tab, so its script is older than the server. */
+  readonly upgraded: boolean;
   readonly ended: boolean;
   readonly failures: readonly Failure[];
   readonly reconnecting: boolean;
@@ -45,6 +57,8 @@ type Data = {
 /** The review as components read it. */
 export type ReviewView = {
   readonly state: State;
+  readonly shown: Shown;
+  readonly upgraded: boolean;
   readonly ended: boolean;
   /**
    * A failure that belongs to the page rather than to one action. Writes report where they
@@ -83,9 +97,18 @@ export type ReviewActions = {
   refresh(arrived?: string): Promise<void>;
   dismissArrived(): void;
   markSeen(keys: readonly string[]): void;
+  /** Takes one draft frame off the stream, reading everything again when one was missed. */
+  draft(frame: DraftFrame): void;
+  /** Hears each change of what is shown before the page draws it, to carry a pick across. */
+  onShown(listener: (before: Shown, after: Shown) => void): () => void;
 };
 
-type Review = { readonly store: Store<Data>; readonly actions: ReviewActions };
+type Review = {
+  readonly store: Store<Data>;
+  readonly actions: ReviewActions;
+  /** Puts the reader back where they were, once the page has drawn what is now shown. */
+  readonly drawn: (shown: Shown) => void;
+};
 
 const ReviewContext = createContext<Review | null>(null);
 
@@ -103,12 +126,17 @@ const unreadFor = memoBy(
 const viewOf = memoBy(
   (data: Data) => [data],
   (data): ReviewView => ({
-    state: data.state,
+    state: data.shown.state,
+    shown: data.shown,
+    upgraded: data.upgraded,
     ended: data.ended,
     error: null,
     reconnecting: data.reconnecting,
     failures: data.failures,
-    arrived: data.arrived === null ? null : arrival(data.state.version, data.state.carried ?? []),
+    arrived:
+      data.arrived === null
+        ? null
+        : arrival(data.shown.state.version, data.shown.state.carried ?? []),
     events: data.events,
     unread: unreadFor(data),
     coverage: data.coverage,
@@ -233,8 +261,11 @@ function restoreTop(state: State, at: { title: string; offset: number }): void {
  */
 export function ReviewProvider({ initial, children }: { initial: State; children: ReactNode }) {
   const [review] = useState((): Review => createReview(initial));
-  const { store, actions } = review;
-  const version = useSelect(store, (data) => data.state.version);
+  const { store, actions, drawn } = review;
+  // Its children are the same element whatever it reads, so only the effect below runs.
+  const shown = useSelect(store, (data) => data.shown);
+  useLayoutEffect(() => drawn(shown), [shown, drawn]);
+  const version = useSelect(store, (data) => data.shown.state.version);
   const ended = useSelect(store, (data) => data.ended);
   const keep = useRef<{ title: string; offset: number } | null>(null);
 
@@ -259,8 +290,13 @@ export function ReviewProvider({ initial, children }: { initial: State; children
     const connect = () => {
       // presence=1 asks for `agent` frames, which also tells the server this follower is a page.
       source = new EventSource(
-        `${sessionPrefix}/api/events/stream?since=${store.get().state.seq}&presence=1`,
+        `${sessionPrefix}/api/events/stream?since=${store.get().shown.base.seq}&presence=1`,
       );
+      source.addEventListener("draft", (message) => {
+        if (!(message instanceof MessageEvent) || typeof message.data !== "string") return;
+        const frame: DraftFrame = JSON.parse(message.data);
+        actions.draft(frame);
+      });
       source.addEventListener("agent", (message) => {
         if (!(message instanceof MessageEvent) || typeof message.data !== "string") return;
         const presence = presenceOf(message.data);
@@ -275,10 +311,10 @@ export function ReviewProvider({ initial, children }: { initial: State; children
         const event: ServerEvent = JSON.parse(message.data);
         store.set((data) => ({
           ...data,
-          state: applyEvent(data.state, event),
+          shown: compose(applyEvent(data.shown.base, event), data.shown.draft, data.shown),
           events: noticeOf(event) === null ? data.events : [...data.events, event],
         }));
-        const shown = store.get().state;
+        const shown = store.get().shown.state;
         if (event.type === "version") {
           keep.current = topCommit(shown);
           void actions.refresh(`v${event.version}`);
@@ -289,7 +325,11 @@ export function ReviewProvider({ initial, children }: { initial: State; children
         if (event.type === "coverage" || event.type === "version") loadCoverage();
         if (event.type === "ended") set({ ended: true });
       };
-      source.onopen = () => set({ reconnecting: false });
+      source.onopen = () => {
+        // A server that came back may be another follow-me's, and its draft starts over.
+        if (store.get().reconnecting) void actions.refresh().catch(() => undefined);
+        set({ reconnecting: false });
+      };
       source.onerror = () => {
         if (stopped) return;
         set({ reconnecting: true });
@@ -327,15 +367,22 @@ export function ReviewProvider({ initial, children }: { initial: State; children
   useLayoutEffect(() => {
     const at = keep.current;
     keep.current = null;
-    if (at !== null) restoreTop(store.get().state, at);
+    if (at !== null) restoreTop(store.get().shown.state, at);
   }, [version]);
 
   return <ReviewContext value={review}>{children}</ReviewContext>;
 }
 
+/** The plan of a state, with the draft it carried laid over it. */
+function shownOf(state: State, draft: PageDraft | null, before: Shown | null): Shown {
+  const { draft: _draft, ...base } = state;
+  return compose(base, draft, before);
+}
+
 function createReview(initial: State): Review {
   const store = createStore<Data>({
-    state: initial,
+    shown: shownOf(initial, initial.draft ? draftOf(initial.draft) : null, null),
+    upgraded: false,
     ended: false,
     failures: [],
     reconnecting: false,
@@ -373,18 +420,85 @@ function createReview(initial: State): Review {
       return false;
     }
   };
+  const listeners = new Set<(before: Shown, after: Shown) => void>();
+  let held: (() => void) | null = null;
+  /** The draft as the server last told it, while some of it is still to be drawn. */
+  let target: PageDraft | null = null;
+  /** Whether a draw is on its way. */
+  let drawing = false;
+  /**
+   * Draws towards the latest draft, a slice at a time. Working out what changed and drawing it
+   * are each a task of their own, so a press gets in between and neither holds the page long.
+   */
+  const step = () => {
+    const goal = target;
+    if (goal === null) {
+      drawing = false;
+      return;
+    }
+    const from = store.get().shown;
+    const slice = nextSlice(from, goal, filesOnScreen);
+    const next = compose(from.base, slice, from);
+    setTimeout(() => {
+      // A newer plan may have been drawn since, which leaves nothing of this to do.
+      if (target !== null) {
+        const now = store.get().shown;
+        show(from === now ? next : compose(now.base, slice, now));
+        if (target === goal && slice === goal) target = null;
+      }
+      setTimeout(step, 0);
+    }, 0);
+  };
+  /** Puts a new plan or draft on the page without moving the reader. */
+  const show = (next: Shown, patch: Partial<Data> = {}) => {
+    const before = store.get().shown;
+    held ??= holdPlace();
+    for (const listener of listeners) listener(before, next);
+    store.set((data) => ({ ...data, ...patch, shown: next }));
+  };
+  // In the next frame's callback: before it is painted, and in a task of its own, since
+  // measuring lays the page out.
+  const drawn = (shown: Shown) => {
+    // The first draw of a page, and one already overtaken, have no place to put back.
+    if (held === null || shown !== store.get().shown) return;
+    requestAnimationFrame(() => {
+      held?.();
+      held = null;
+    });
+  };
   const actions: ReviewActions = {
     run,
     dismissFailure,
+    onShown: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    draft: (frame) => {
+      const draft = applyFrame(target ?? store.get().shown.draft, frame);
+      if (draft === null) {
+        void actions.refresh().catch(() => undefined);
+        return;
+      }
+      target = draft;
+      if (drawing) return;
+      drawing = true;
+      setTimeout(step, 0);
+    },
     // One change for the state and its banner, so what keeps the reader's place sees both.
     refresh: async (arrived) => {
       const fresh = await api.state();
-      set(() => ({
-        state: fresh,
+      // What was read is newer than a draft still being drawn.
+      target = null;
+      const { shown } = store.get();
+      // A server just back has no draft yet; what was last seen stays until it says.
+      const samePlan = fresh.planHash === shown.base.planHash;
+      const draft = fresh.draft ? draftOf(fresh.draft) : samePlan ? shown.draft : null;
+      show(shownOf(fresh, draft, shown), {
+        upgraded: store.get().upgraded || (initial.app !== undefined && fresh.app !== initial.app),
         agent: fresh.agent ?? null,
         pickedUp: new Set(fresh.pickedUp),
         ...(arrived === undefined ? {} : { arrived }),
-      }));
+      });
     },
     dismissArrived: () => set(() => ({ arrived: null })),
     markSeen: (keys) =>
@@ -394,7 +508,7 @@ function createReview(initial: State): Review {
           : { ...data, seen: new Set([...data.seen, ...keys]) },
       ),
   };
-  return { store, actions };
+  return { store, actions, drawn };
 }
 
 export type Derived = {
@@ -430,7 +544,7 @@ export function useDerived(): Derived {
   return useReviewSelect((view) => derivedOf(view.state));
 }
 
-const coverageDataOf = memoBy(
+export const coverageDataOf = memoBy(
   (view: ReviewView) => [view.coverage, view.state.commits, view.state.units],
   ({ coverage, state }): PageCoverage | null => {
     if (coverage === null) return null;
