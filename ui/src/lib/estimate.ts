@@ -15,9 +15,11 @@ const CAPTION = 44;
 const FILE = 52;
 /** The space between a file's hunks, and between the blocks of a commit. */
 const PART = 4;
+const LATER = 16;
 const BLOCK = 16;
-/** The end-of-commit mark, and a note that sits in the text column. */
-const END = 174;
+/** The room over a commit's body, the chapter's one-row end, and a note in the text column. */
+const TOP = 20;
+const END = 72;
 const NOTE = 43;
 /** A character of the code face, and what a row spends beside its code: numbers, sign, padding. */
 const CHARACTER = 7.8;
@@ -68,15 +70,19 @@ export function estimatedHeight(
       ? Number.POSITIVE_INFINITY
       : Math.max(20, Math.floor((width - BESIDE) / CHARACTER));
   const body = bodyOf(commit.message);
-  let height = END + BLOCK;
+  let height = TOP + END;
   if (body !== "") height += BLOCK + PROSE_LINE * Math.ceil(body.length / PROSE_MEASURE);
   if (!margin && noteOf(commit) !== null) height += NOTE;
-  for (const file of files) {
-    height += FILE;
+  const bare = files.map((file) => file.parts.every((part) => part.unit.kind !== "hunk"));
+  files.forEach((file, i) => {
+    // A file with nothing to read is its bar alone, and two such files stack with no gap.
+    height += bare[i] === true && bare[i + 1] === true ? FILE - BLOCK : FILE;
+    let hunks = 0;
     for (const { unit } of file.parts) {
-      height +=
-        PART + (unit.kind === "hunk" ? hunkHeight(unit, commit.index, owners, columns) : 36);
+      if (unit.kind !== "hunk") continue;
+      height += PART + (hunks > 0 ? LATER : 0) + hunkHeight(unit, commit.index, owners, columns);
+      hunks += 1;
     }
-  }
+  });
   return height;
 }

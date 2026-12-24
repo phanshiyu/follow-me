@@ -734,7 +734,6 @@
  * WCAG 2.2 AA.
  */
 :root {
-  --running-h: 2.25rem;
   --paper: oklch(0.985 0.008 85);
   --ink: oklch(0.24 0.02 60);
   --ink-muted: oklch(0.48 0.02 60);
@@ -1625,6 +1624,18 @@ body:has([data-manuscript="margin"]) .toast-stack > article {
   display: flow-root;
 }
 [data-manuscript="margin"] [data-span="margin"] {
+  margin-right: calc(-1 * (var(--margin-w) + var(--margin-gap)));
+}
+/*
+ * A file's bar in the running head's row is that row's ground. The head is painted over the whole
+ * of the commit's body, so it gives up its own ground and hairline, or it would cover the bar.
+ */
+section:has([data-file-head][data-stuck]) > [data-running-head] {
+  background: transparent;
+  border-color: transparent;
+}
+/* A file's bar stuck under the header covers the margin too, so nothing slides past beside it. */
+[data-manuscript="margin"] [data-file-head][data-stuck] {
   margin-right: calc(-1 * (var(--margin-w) + var(--margin-gap)));
 }
 /*

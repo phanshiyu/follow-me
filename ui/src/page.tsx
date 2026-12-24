@@ -160,7 +160,7 @@ export function useCoverage(): PageCoverage | null {
 /** The page header bar's own height. Banners under it add to the chrome; see chromePx. */
 export const HEADER_PX = 52;
 
-/** A chapter's running head, which sticks under the chrome. */
+/** The one row that stays under the chrome: a chapter's controls and its file's bar. */
 export const RUNNING_HEAD_PX = 36;
 
 /**
@@ -205,8 +205,9 @@ function headingOf(index: number): HTMLElement | null {
 
 /** A short highlight on the chapter's numeral, so the eye finds where a jump landed. */
 function markArrival(index: number): void {
-  const badge = document.querySelector(`#commit-${index + 1} [data-folio]`);
-  if (badge !== null) flash(badge, "commit-arrive");
+  // The number sits in the gutter or in the kicker line by the page's width; one of the two shows.
+  for (const badge of document.querySelectorAll(`#commit-${index + 1} [data-folio]`))
+    flash(badge, "commit-arrive");
 }
 
 /** How far a smooth scroll may travel before a jump teleports instead: three screens. */
@@ -268,8 +269,8 @@ export function goToFile(commit: number, path: string): void {
     scrollToCommit(commit);
     return;
   }
-  // The chapter's running head and the file heading stick under the page chrome; land below them.
-  scrollSettled(rows, () => rows.getBoundingClientRect().top - chromePx() - RUNNING_HEAD_PX - 48);
+  // The file's bar sticks under the page chrome; land below it.
+  scrollSettled(rows, () => rows.getBoundingClientRect().top - chromePx() - RUNNING_HEAD_PX - 12);
   rows.querySelector<HTMLElement>('[role="option"][tabindex="0"]')?.focus({ preventScroll: true });
   flash(rows, "row-flash");
 }
