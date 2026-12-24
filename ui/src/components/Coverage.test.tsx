@@ -70,6 +70,20 @@ test("Coverage and g hide every mark and figure, and the choice outlasts a reloa
   await expect.element(row(2, /^Added 5: .* · not covered$/)).toBeVisible();
 });
 
+test("showing coverage moves no code: its bar lies over the gutter", async () => {
+  await withCoverage();
+  const code = () =>
+    row(2, /^Added 5/)
+      .element()
+      .querySelector("[data-code]")
+      ?.getBoundingClientRect().left;
+  await expect.poll(() => markOf(2, /^Added 5/)).toBe("uncovered");
+  const shown = code();
+  await userEvent.keyboard("g");
+  await expect.poll(() => markOf(2, /^Added 5/)).toBeNull();
+  expect(code()).toBe(shown);
+});
+
 /** One hunk adding three lines to `path`, of which the run missed only the second. */
 function aFile(id: string, path: string): TextHunk {
   return aHunk({

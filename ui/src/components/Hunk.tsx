@@ -558,7 +558,6 @@ export function Hunk({
           aria-label={`Rows of ${hunk.path}`}
           data-path={hunk.path}
           data-code-x={whole === null ? "2" : "1"}
-          data-cov={coverage === null ? undefined : ""}
           onMouseUp={onCodeUp}
         >
           {shownRows.map((row) => {
@@ -635,7 +634,6 @@ export function Hunk({
                   aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${line.text.trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}${blocked.has(row.line) ? " · blocker" : ""}`}
                   tabIndex={row.line === tabStop ? 0 : -1}
                   data-row={row.line}
-                  data-uncovered={mark?.kind === "uncovered" && op === "+" ? "" : undefined}
                   onKeyDown={(event) => onRowKey(event, row.line)}
                   onFocus={() => setFocus(row.line)}
                   onMouseDown={(event) => {
@@ -656,7 +654,7 @@ export function Hunk({
                     <span
                       data-coverage={mark?.kind}
                       data-stale={mark?.stale || undefined}
-                      className={cn("relative w-2 shrink-0 select-none", gutter)}
+                      className="absolute inset-y-0 left-0 z-10 w-2 select-none"
                     >
                       {mark === undefined ? null : (
                         <button
@@ -678,7 +676,8 @@ export function Hunk({
                       gutter,
                     )}
                   >
-                    <span className="flex w-6 items-center justify-center max-sm:hidden">
+                    {/* To the cell's right, clear of the coverage bar that holds the first 8px. */}
+                    <span className="flex w-6 items-center justify-end max-sm:hidden">
                       <span
                         aria-hidden
                         className="hidden size-4 items-center justify-center rounded-sm bg-foreground text-background group-hover:flex group-focus-visible:flex"

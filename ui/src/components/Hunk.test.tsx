@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { aCommit, aCoverage, aHunk, aState } from "../test/factories.ts";
+import { aCommit, aHunk, aState } from "../test/factories.ts";
 import { renderReview } from "../test/render.tsx";
 
 const guards = () => page.getByRole("listbox", { name: "Rows of src/lib.js" }).nth(1);
@@ -238,17 +238,6 @@ test("on a phone a row shows one number column and its code scrolls instead of w
   } finally {
     await page.viewport(1280, 900);
   }
-});
-
-test("an added line the tests never ran washes its gutter; a covered one does not", async () => {
-  await renderReview(aState(), (server) => server.on("GET", "/api/coverage", () => aCoverage()));
-  await expect.element(row(/^Added 5: .* · not covered$/)).toBeVisible();
-  const wash = (name: RegExp) => {
-    const gutter = row(name).element().querySelector("[data-gutter]");
-    return gutter === null ? "" : getComputedStyle(gutter).backgroundImage;
-  };
-  expect(wash(/^Added 5/)).toContain("gradient");
-  expect(wash(/^Context 6/)).toBe("none");
 });
 
 test("a long hunk renders its first 80 rows and the rest on request", async () => {

@@ -855,22 +855,19 @@
 
 /*
  * === stream A: E30 === where the code starts inside a hunk, so the bar under a pick, the comment
- * box and the fold rows line up with it: coverage 8px, the + cell 24px, numbers 40px each, op 20px.
+ * box and the fold rows line up with it: the + cell 24px, numbers 40px each, op 20px. The coverage
+ * bar lies over the gutter's first 8px and takes no room, so showing coverage moves nothing.
  */
 [data-code-x] {
-  --cov-w: 0px;
-  --code-x: calc(124px + var(--cov-w));
+  --code-x: 124px;
 }
 [data-code-x="1"] {
-  --code-x: calc(84px + var(--cov-w));
-}
-[data-code-x][data-cov] {
-  --cov-w: 8px;
+  --code-x: 84px;
 }
 /* A phone shows one number column, 36px, and no + cell. */
 @media (width < 40rem) {
   [data-code-x] {
-    --code-x: calc(56px + var(--cov-w));
+    --code-x: 56px;
   }
 }
 
@@ -1030,7 +1027,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 3px;
+  left: 8px;
   width: 6px;
   border-left: 2px solid var(--bracket);
   pointer-events: none;
@@ -1311,9 +1308,10 @@
 }
 
 /*
- * Coverage marks, a 3px bar at the left of the gutter. Each kind differs in shape as well as hue,
- * so it reads for colour-blind readers and in dark mode: covered is solid, partly covered fills
- * only the upper half, not covered is a dashed bar. Every hue keeps 3:1 against its gutter.
+ * Coverage marks, a 2px bar at the gutter's left edge. Each kind differs in shape as well as tone,
+ * so it reads for colour-blind readers and in dark mode: covered is faint and solid, partly covered
+ * is solid above and faint below, not covered is a dashed bar in muted ink. Red is left to blockers,
+ * errors and removed lines.
  */
 :root {
   --cov-covered: oklch(0.55 0.12 158);
@@ -1329,7 +1327,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 4px;
+  left: 0;
   width: 2px;
   transition: width 80ms;
 }
@@ -1338,8 +1336,10 @@
   background: color-mix(in oklch, var(--cov-covered) 30%, transparent);
 }
 [data-coverage="partly"] .cov-bar {
-  bottom: 50%;
-  background: var(--cov-partly);
+  background: linear-gradient(
+    var(--cov-partly) 50%,
+    color-mix(in oklch, var(--cov-partly) 35%, transparent) 50%
+  );
 }
 /* A file changed since the run: the same shape, hatched, because the line may have moved. */
 [data-stale] .cov-bar {
@@ -1351,15 +1351,6 @@
 }
 [data-coverage] > button:hover > .cov-bar {
   width: 4px;
-}
-
-/* === stream A: E66 === an added line the tests never ran washes its gutter red, over its tint. */
-[data-uncovered] [data-gutter],
-[data-uncovered] [data-coverage] {
-  background-image: linear-gradient(
-    color-mix(in oklch, var(--cov-uncovered) 6%, transparent),
-    color-mix(in oklch, var(--cov-uncovered) 6%, transparent)
-  );
 }
 
 /*
