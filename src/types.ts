@@ -785,7 +785,11 @@ export type NameOnly =
   /** A change no line of the plan can hold: an empty file, or one the plan has whole. */
   | "not-shown"
   /** The executable bit differs from the tip's; the file's lines may be drafted too. */
-  | "mode";
+  | "mode"
+  /** Taken out of git and kept on disk; its removal is drafted where its lines can be shown. */
+  | "removed"
+  /** A submodule checked out at another commit. */
+  | "submodule";
 /** A hunk of the draft's diff, with what tells its lines apart across saves. */
 export type DraftHunk = TextHunk & {
   /** A row id per body line, which stays with the line while it is edited. */
@@ -833,13 +837,57 @@ export type DraftChange = DraftView & { readonly gone: readonly RepoPath[] };
 export type DraftFrame = DraftChange & {
   readonly rev: number;
   readonly prevRev: number;
+  /** Counts the changes of files, names and commits; a frame that only places comments keeps it. */
+  readonly content: number;
   readonly places?: Readonly<Record<string, CommentPlace>>;
 };
 /** The whole draft view, as api/state carries it. */
 export type DraftState = DraftView & {
   readonly rev: number;
+  readonly content: number;
   /** By comment id, those that moved. */
   readonly places?: Readonly<Record<string, CommentPlace>>;
+};
+/** What the reader chose before finishing: committing the draft as the page shows it. */
+export type FinishRequest = {
+  /** The draft content the reader looked at. */
+  readonly content: number;
+  /** Files named only that are committed although their lines are not shown. */
+  readonly include: readonly RepoPath[];
+  /** Files named only that stay out of the commits. */
+  readonly leaveOut: readonly RepoPath[];
+  /** Where the lines no commit has go: a commit of the plan, or a new one with this message. */
+  readonly loose: { readonly into: number } | { readonly message: string } | null;
+};
+/** How far a finish has come. A failed one has changed nothing it does not say. */
+export type FinishStatus =
+  | { readonly state: "working"; readonly step: string }
+  | {
+      readonly state: "done";
+      readonly branch: string;
+      /** The commit added to the branch, or null when it already held the draft. */
+      readonly commit: Sha | null;
+      readonly split: string;
+      readonly commits: number;
+      /** The plan version the page shows for them. */
+      readonly version: PlanVersion;
+    }
+  | {
+      readonly state: "failed";
+      readonly reason: string;
+      /** The branch has its commit and only the split is left to write. */
+      readonly split?: true;
+    };
+/** The draft as one read of the tree found it, which a finish works from and nothing changes. */
+export type DraftSnapshot = {
+  readonly draft: DraftState;
+  readonly rows: ReadonlyMap<RepoPath, FileRows>;
+  /** Drafted files that are no longer to be in git. */
+  readonly gone: readonly RepoPath[];
+  /** What each file named only looked like, to tell a save made since. */
+  readonly stamps: ReadonlyMap<RepoPath, string>;
+  /** The commit each changed submodule is at. */
+  readonly links: ReadonlyMap<RepoPath, Sha>;
 };
 /** The rows of the drafted files as last shown, kept so line ids outlast a restart. */
 export type SavedDraft = { readonly files: ReadonlyMap<RepoPath, FileRows> };

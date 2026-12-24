@@ -71,6 +71,8 @@ const WHY: Readonly<Record<DraftName["why"], string>> = {
   unreadable: "could not be read",
   "not-shown": "no lines to show",
   mode: "executable bit changed",
+  removed: "removed from git, kept on disk",
+  submodule: "submodule at another commit",
 };
 
 /** Files of the working tree that are named and never shown. */

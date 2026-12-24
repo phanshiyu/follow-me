@@ -7,11 +7,12 @@
 import { dirname, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import type { CloseRequest, ScanReply, ScanRequest } from "./live-worker.ts";
+import type { CloseRequest, Copy, ScanReply, ScanRequest } from "./live-worker.ts";
 import type {
   DraftChange,
   DraftFile,
   DraftFrame,
+  DraftSnapshot,
   DraftState,
   PlanVersion,
   RepoPath,
@@ -49,9 +50,16 @@ export type Drafts = {
   nudge(id: SessionId): void;
   /** The session now shows another plan version, so its draft starts over. */
   move(id: SessionId, version: PlanVersion): void;
+  /**
+   * Reads the whole tree again and answers with a copy of the draft as that read found it, or null
+   * when there is none or a file was still being written.
+   */
+  settle(id: SessionId): Promise<DraftSnapshot | null>;
   drop(id: SessionId): void;
   close(): Promise<void>;
 };
+
+type Settling = (snapshot: DraftSnapshot | null) => void;
 
 type Live = {
   readonly dir: string;
@@ -64,6 +72,10 @@ type Live = {
   readonly files: Map<RepoPath, DraftFile>;
   state: DraftState | null;
   rev: number;
+  /** As DraftState.content; it outlasts a move to another plan. */
+  content: number;
+  /** Who waits for the next whole read of the tree. */
+  settling: Settling[];
   linger: NodeJS.Timeout | undefined;
   /** Set while there is something to look at again, which `again` holds. */
   retry: NodeJS.Timeout | undefined;
@@ -74,6 +86,7 @@ type Running = {
   readonly id: SessionId;
   readonly job: number;
   readonly deadline: NodeJS.Timeout;
+  readonly settling: readonly Settling[];
 };
 
 export function liveDrafts(options: { readonly jobMs?: number } = {}): Drafts {
@@ -83,14 +96,16 @@ export function liveDrafts(options: { readonly jobMs?: number } = {}): Drafts {
   let jobs = 0;
   let closed = false;
 
-  const tell = (live: Live, change: DraftChange): void => {
+  const tell = (live: Live, change: DraftChange, news = true): void => {
     for (const file of change.files) live.files.set(file.path, file);
     for (const path of change.gone) live.files.delete(path);
     const files = [...live.files.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
     live.rev += 1;
+    if (news) live.content += 1;
     const { gone: _gone, ...view } = change;
-    live.state = { ...view, files, rev: live.rev };
-    const frame = { ...change, rev: live.rev, prevRev: live.rev - 1 };
+    const { rev, content } = live;
+    live.state = { ...view, files, rev, content };
+    const frame = { ...change, rev, content, prevRev: rev - 1 };
     for (const send of live.pages) send(frame);
   };
 
@@ -161,6 +176,11 @@ export function liveDrafts(options: { readonly jobMs?: number } = {}): Drafts {
         if (reply.retry !== null) lookAgain(done.id, live, reply.retry.paths);
       }
     }
+    if (done.settling.length > 0) {
+      const copy = reply?.ok === true && reply.retry === null ? reply.snapshot : undefined;
+      const snapshot = live === undefined || copy === undefined ? null : snapshotOf(live, copy);
+      for (const resolve of done.settling) resolve(snapshot);
+    }
     dispatch();
   };
 
@@ -193,7 +213,7 @@ export function liveDrafts(options: { readonly jobMs?: number } = {}): Drafts {
         discard();
         finish(null, "the worker took too long");
       }, options.jobMs ?? JOB_MS);
-      running = { id, job: jobs, deadline };
+      running = { id, job: jobs, deadline, settling: live.settling.splice(0) };
       const request: ScanRequest = {
         type: "scan",
         job: jobs,
@@ -201,6 +221,7 @@ export function liveDrafts(options: { readonly jobMs?: number } = {}): Drafts {
         dir: live.dir,
         version: live.version,
         paths: listed(pending),
+        snapshot: running.settling.length > 0,
       };
       worker ??= start();
       worker.postMessage(request);
@@ -216,6 +237,18 @@ export function liveDrafts(options: { readonly jobMs?: number } = {}): Drafts {
     if (live === undefined) return;
     live.pending = joined(live.pending, paths);
     dispatch();
+  };
+
+  const giveUp = (waiting: readonly Settling[]): void => {
+    for (const resolve of waiting) resolve(null);
+  };
+
+  /** The worker's copy under the numbers the pages were told it by. */
+  const snapshotOf = (live: Live, copied: Copy): DraftSnapshot | null => {
+    const { view, ...copy } = copied;
+    if (view === null) return null;
+    const { rev, content } = live;
+    return { ...copy, draft: { ...view, rev, content } };
   };
 
   const unfollow = (live: Live): void => {
@@ -249,6 +282,9 @@ export function liveDrafts(options: { readonly jobMs?: number } = {}): Drafts {
         files: new Map(),
         state: null,
         rev: 0,
+        // Never a number an earlier server used for another draft.
+        content: Date.now(),
+        settling: [],
         linger: undefined,
         retry: undefined,
         again: null,
@@ -271,8 +307,8 @@ export function liveDrafts(options: { readonly jobMs?: number } = {}): Drafts {
     nudge: (id) => {
       const live = sessions.get(id);
       if (live?.state === null || live === undefined) return;
-      const { rev: _rev, places: _places, files: _files, ...view } = live.state;
-      tell(live, { ...view, files: [], gone: [] });
+      const { rev: _rev, content: _content, places: _places, files: _files, ...view } = live.state;
+      tell(live, { ...view, files: [], gone: [] }, false);
     },
     move: (id, version) => {
       const live = sessions.get(id);
@@ -282,11 +318,19 @@ export function liveDrafts(options: { readonly jobMs?: number } = {}): Drafts {
       live.state = null;
       if (live.pages.size > 0) enqueue(id, null);
     },
+    settle: (id) =>
+      new Promise((resolve) => {
+        const live = sessions.get(id);
+        if (live === undefined || closed) return resolve(null);
+        live.settling.push(resolve);
+        enqueue(id, null);
+      }),
     drop: (id) => {
       const live = sessions.get(id);
       if (live === undefined) return;
       clearTimeout(live.linger);
       unfollow(live);
+      giveUp(live.settling.splice(0));
       sessions.delete(id);
       const request: CloseRequest = { type: "close", key: id };
       worker?.postMessage(request);
@@ -296,9 +340,13 @@ export function liveDrafts(options: { readonly jobMs?: number } = {}): Drafts {
       for (const live of sessions.values()) {
         clearTimeout(live.linger);
         unfollow(live);
+        giveUp(live.settling.splice(0));
       }
       sessions.clear();
-      if (running !== null) clearTimeout(running.deadline);
+      if (running !== null) {
+        clearTimeout(running.deadline);
+        giveUp(running.settling);
+      }
       running = null;
       const old = worker;
       worker = null;

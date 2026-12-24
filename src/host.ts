@@ -43,8 +43,10 @@ import {
   isAlive,
   keepLineage,
   openSessionAt,
+  type Session,
   SessionFileError,
   SessionLockedError,
+  type StoredPlan,
   sessionComments,
   slugOf,
   withLineage,
@@ -234,18 +236,30 @@ function removeRecord(dir: string, pid: number): void {
   if (readServerRecord(dir)?.pid === pid) rmSync(join(dir, RECORD), { force: true });
 }
 
+/**
+ * The plan a session is to show when asked for `asked`: the newest one when `asked` is for commits
+ * the session has left, as after a finish that was cut off before its page moved.
+ */
+function current(session: Session, asked: StoredPlan): StoredPlan {
+  const latest = session.plans().at(-1);
+  const left = asked.file.tip !== session.anchor.tip;
+  return left && latest?.file.tip === session.anchor.tip ? latest : asked;
+}
+
 async function loadHosted(
   registration: Registration,
   held: Loaded["release"] | null,
 ): Promise<Loaded> {
-  const { dir, mode, version, hash, lockToken } = registration;
+  const { dir, mode, version: wanted, hash, lockToken } = registration;
   try {
     const session = await openSessionAt(dir);
     const branch = session.anchor.branch;
-    const stored = session.plans().find((p) => p.version === version);
-    if (stored === undefined || stored.hash !== hash) {
-      throw new RegistrationError(`${branch} has no plan v${version} with hash ${hash}`);
+    const asked = session.plans().find((p) => p.version === wanted);
+    if (asked === undefined || asked.hash !== hash) {
+      throw new RegistrationError(`${branch} has no plan v${wanted} with hash ${hash}`);
     }
+    const stored = current(session, asked);
+    const { version } = stored;
     // Each mode has its own slot, so a walk can follow the author's review of the same plan.
     const reviewed = mode === "walk" ? session.walkReviews() : session.reviews();
     if (reviewed.some((r) => r.version === version)) {

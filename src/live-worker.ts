@@ -25,6 +25,7 @@ import {
   type IndexEntry,
   indexEntries,
   indexWritten,
+  submoduleHead,
   type TreeFile,
   type TreeState,
   tracksModes,
@@ -41,12 +42,14 @@ import type {
   DraftCommit,
   DraftFile,
   DraftName,
+  DraftSnapshot,
   DraftView,
   FileRows,
   NameOnly,
   PlanVersion,
   ProjectedCommit,
   RepoPath,
+  Sha,
   TextFile,
   TextHunk,
   Unit,
@@ -72,9 +75,13 @@ export type ScanRequest = {
   readonly version: PlanVersion;
   /** The paths that may have changed, or null when anything may have. */
   readonly paths: readonly RepoPath[] | null;
+  /** Answer with a copy of the draft too, for a finish to work from. */
+  readonly snapshot: boolean;
 };
 /** null paths is the whole tree. */
 export type Retry = { readonly paths: readonly RepoPath[] | null };
+/** A DraftSnapshot as the worker knows it, without the numbers pages are told a view by. */
+export type Copy = Omit<DraftSnapshot, "draft"> & { readonly view: DraftView | null };
 export type ScanReply =
   | {
       readonly job: number;
@@ -86,6 +93,7 @@ export type ScanReply =
       readonly fresh: boolean;
       /** What to look at again shortly, something having been in the middle of a write. */
       readonly retry: Retry | null;
+      readonly snapshot?: Copy;
     }
   | { readonly job: number; readonly ok: false; readonly message: string };
 
@@ -141,6 +149,10 @@ type State = {
   readonly names: Map<RepoPath, NameOnly>;
   /** Files whose executable bit differs from the tip's. */
   readonly modes: Set<RepoPath>;
+  /** Files the tip has that were taken out of git and are still on disk. */
+  readonly removed: Set<RepoPath>;
+  /** Submodules checked out at another commit than the tip's, by that commit. */
+  readonly links: Map<RepoPath, Sha>;
   /** What holding() said when the view was last placed. */
   placed: string;
   /** .gitattributes as last asked; a full read asks again. */
@@ -186,6 +198,8 @@ async function open(dir: string, version: PlanVersion): Promise<State> {
     gone: new Set(),
     names: new Map(),
     modes: new Set(),
+    removed: new Set(),
+    links: new Map(),
     placed: "",
     attributes: new Map(),
     busySince: null,
@@ -211,6 +225,7 @@ function name(state: State, path: RepoPath, why: NameOnly): void {
 function unsee(state: State, path: RepoPath): void {
   forget(state, path);
   state.modes.delete(path);
+  state.removed.delete(path);
   state.stamps.delete(path);
 }
 
@@ -339,6 +354,7 @@ function inspect(
   const before = state.stamps.get(path);
   if (before === stamp) return null;
   state.stamps.set(path, stamp);
+  state.removed.delete(path);
   if (seen.kind === "absent") {
     state.modes.delete(path);
     if (tree === undefined) forget(state, path);
@@ -346,10 +362,16 @@ function inspect(
     else deleted.push(path);
     return null;
   }
-  // Out of the index, what is there is the user's own, whatever the tip once had: a name only.
+  // Out of the index, what is there is the user's own, whatever the tip once had: its contents are
+  // never read. What the tip had is drafted as removed, from the tip's own lines.
   if (entry === undefined) {
     state.modes.delete(path);
-    name(state, path, "untracked");
+    if (tree === undefined) name(state, path, "untracked");
+    else {
+      state.removed.add(path);
+      if (SECRET.test(path)) forget(state, path);
+      else deleted.push(path);
+    }
     return null;
   }
   markMode(state, path, seen);
@@ -448,12 +470,13 @@ function place(state: State, path: RepoPath, text: string | null): void {
 }
 
 /** Reads one file that differs and places it; "again" when it was in the middle of a write. */
-function readOne(state: State, { path, seen, first }: Differs): "again" | null {
+function readOne(state: State, { path, seen }: Differs): "again" | null {
   const { root } = state.frozen;
   const attr = state.attributes.get(path);
   if (attr?.filtered === true) {
-    // Its bytes never match what git stores, so only a change made while watching shows.
-    if (!first) name(state, path, "filtered");
+    // Its bytes never match what git stores, so a file git has not seen change since is only told
+    // apart by its stat: one that differs there is named.
+    name(state, path, "filtered");
     return null;
   }
   if (seen.size > MAX_FILE_BYTES) {
@@ -649,6 +672,8 @@ function holding(state: State): string {
     [...state.gone],
     [...state.names],
     [...state.modes],
+    [...state.removed],
+    [...state.links],
     state.untracked,
   ]);
 }
@@ -656,6 +681,8 @@ function holding(state: State): string {
 function namesOf(state: State): Pick<DraftView, "names" | "more"> {
   const only = new Map(state.names);
   for (const path of state.untracked) if (!only.has(path)) only.set(path, "untracked");
+  for (const path of state.removed) only.set(path, "removed");
+  for (const path of state.links.keys()) only.set(path, "submodule");
   const all: DraftName[] = [
     ...[...only].map(([path, why]) => ({ path, why })),
     ...[...state.modes].filter((p) => !only.has(p)).map((path) => ({ path, why: "mode" as const })),
@@ -684,6 +711,33 @@ function changeOf(state: State, view: DraftView): DraftChange | null {
   return { ...view, files, gone };
 }
 
+/** Which submodules are checked out at another commit than the tip has. */
+async function submodules(state: State): Promise<void> {
+  state.links.clear();
+  for (const [path, { mode, blob }] of state.tree) {
+    if (mode !== "160000") continue;
+    const at = await submoduleHead(state.frozen.root, path);
+    if (at !== null && at !== blob) state.links.set(path, at);
+  }
+}
+
+/** A copy of what a finish works from, as this read left it. */
+function snapshotOf(state: State): Copy {
+  const named = [...(state.view?.names ?? [])];
+  return {
+    view: state.view,
+    rows: new Map(state.rows),
+    gone: [...state.gone],
+    stamps: new Map(
+      named.flatMap(({ path }): [RepoPath, string][] => {
+        const seen = guarded(state, path, () => lookAt(state.frozen.root, path));
+        return seen === null || seen.kind === "absent" ? [] : [[path, seen.stamp]];
+      }),
+    ),
+    links: new Map(state.links),
+  };
+}
+
 async function scan(state: State, paths: readonly RepoPath[] | null) {
   const { frozen } = state;
   const full = paths === null || !state.swept;
@@ -703,6 +757,7 @@ async function scan(state: State, paths: readonly RepoPath[] | null) {
     state.view = view;
     return { change: changeOf(state, view), retry: null };
   }
+  if (full) await submodules(state);
   const deleted: RepoPath[] = [];
   const differs: Differs[] = [];
   const folders: Folders = new Map();
@@ -747,7 +802,9 @@ async function handle(request: ScanRequest): Promise<ScanReply> {
       states.set(key, state);
     }
     const fresh = !state.told;
-    return { job, ok: true, fresh, gitDir: state.gitDir, ...(await scan(state, paths)) };
+    const scanned = await scan(state, paths);
+    const snapshot = request.snapshot ? { snapshot: snapshotOf(state) } : {};
+    return { job, ok: true, fresh, gitDir: state.gitDir, ...scanned, ...snapshot };
   } catch (error) {
     // Start over next time, from the saved rows.
     states.delete(key);

@@ -17,6 +17,7 @@ import { type CoverageJson, serializeCoverage, staleFiles } from "./coverage.ts"
 import { type DefinitionIndex, definitionIndex, isIdentifier } from "./definition.ts";
 import { isRepoPath } from "./diff.ts";
 import { carryConcerns, carrySession, tipLineAt } from "./evolve.ts";
+import { FinishRefusedError, finishDraft, finishSplit } from "./finish.ts";
 import { refuseStateLinks } from "./links.ts";
 import { liveDrafts } from "./live.ts";
 import { isConcernId, isOfferId, isPlanVersion } from "./plan.ts";
@@ -46,6 +47,8 @@ import type {
   DraftCommit,
   DraftState,
   Excluded,
+  FinishRequest,
+  FinishStatus,
   HostedSummary,
   LockToken,
   OfferId,
@@ -55,6 +58,7 @@ import type {
   ProjectedCommit,
   Reply,
   ReplyId,
+  RepoPath,
   Review,
   ReviewDraft,
   ReviewMode,
@@ -224,6 +228,36 @@ export function parseRegistration(raw: unknown): Registration | null {
   if (!isPlanVersion(version) || typeof hash !== "string" || hash === "") return null;
   if (lockToken !== null && !isLockToken(lockToken)) return null;
   return { dir, mode, version, hash, lockToken };
+}
+
+/** Past these a request to finish is not one a page made. */
+const MAX_ANSWERED = 1_000;
+const MAX_MESSAGE = 10_000;
+
+function parsePaths(value: unknown): readonly RepoPath[] | null {
+  if (!Array.isArray(value) || value.length > MAX_ANSWERED) return null;
+  const paths = value.filter((p): p is RepoPath => typeof p === "string" && isRepoPath(p));
+  return paths.length === value.length ? paths : null;
+}
+
+/** The commit or new message for loose lines, null for no answer, undefined for neither. */
+function parseLoose(value: unknown): FinishRequest["loose"] | undefined {
+  if (value === null) return null;
+  if (!isRecord(value)) return undefined;
+  const { into, message } = value;
+  if (typeof into === "number" && Number.isInteger(into) && into >= 0) return { into };
+  if (typeof message === "string" && message.length <= MAX_MESSAGE) return { message };
+  return undefined;
+}
+
+function parseFinishRequest(raw: unknown): FinishRequest | null {
+  if (!isRecord(raw)) return null;
+  const { content } = raw;
+  const include = parsePaths(raw["include"]);
+  const leaveOut = parsePaths(raw["leaveOut"]);
+  const loose = parseLoose(raw["loose"]);
+  if (typeof content !== "number" || include === null || leaveOut === null) return null;
+  return loose === undefined ? null : { content, include, leaveOut, loose };
 }
 
 function draftPath(reviewsDir: string, version: PlanVersion): string {
@@ -843,6 +877,16 @@ function hostSession(
       signal.addEventListener("abort", wake);
     });
 
+  // The finish under way, and how the last one stood; pages hear of it, the event log does not.
+  let finishing = false;
+  let finished: FinishStatus | null = null;
+  const finishWatchers = new Set<(status: FinishStatus) => void>();
+  const tellFinish = (status: FinishStatus): void => {
+    finished = status;
+    activeAt = Date.now();
+    for (const watcher of [...finishWatchers]) watcher(status);
+  };
+
   let ending = false;
   let swapping = false;
   const open = (): void => {
@@ -1166,6 +1210,34 @@ function hostSession(
       pickedUp: [...picked],
     }),
     agent: (): AgentPresence => presence,
+    finishing: (): boolean => finishing,
+    finishStatus: (): FinishStatus | null => finished,
+    /** Calls `watcher` with how the finish stands and on every change, until the returned stop. */
+    watchFinish: (watcher: (status: FinishStatus) => void): (() => void) => {
+      finishWatchers.add(watcher);
+      if (finished !== null) watcher(finished);
+      return () => finishWatchers.delete(watcher);
+    },
+    /** Runs one finish in the background, telling the pages each step and how it ended. */
+    startFinish: (work: (say: (step: string) => void) => Promise<FinishStatus>): void => {
+      open();
+      if (view.registration.mode !== "split") {
+        throw new HttpError(409, "only a review of your own branch can be committed");
+      }
+      if (finishing) throw new HttpError(409, "the draft is already being committed");
+      finishing = true;
+      tellFinish({ state: "working", step: "Reading the working tree" });
+      const ended = (status: FinishStatus): void => {
+        finishing = false;
+        tellFinish(status);
+      };
+      void work((step) => tellFinish({ state: "working", step })).then(ended, (error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error);
+        if (!(error instanceof FinishRefusedError)) console.error("finish:", error);
+        const split = error instanceof FinishRefusedError && error.split;
+        ended({ state: "failed", reason, ...(split ? { split: true } : {}) });
+      });
+    },
     /** What the session index shows beside the summary. */
     activity: () => {
       const said = [...view.comments.values(), ...(view.earlier ?? []).map((c) => c.comment)];
@@ -1540,6 +1612,7 @@ function hostSession(
     /** Writes reviews/vN.json and vN.md exactly once and releases the session's lock. */
     end: async (): Promise<{ review: Review; file: string; report: FinishedReport }> => {
       open();
+      if (finishing) throw new HttpError(409, "the draft is being committed; try again shortly");
       ending = true;
       const finished = review();
       const file = await writeReview(finished);
@@ -1709,20 +1782,19 @@ export function startServer(opts: HostOptions): Promise<Host> {
       return { summary: existing.summary(), done: existing.done };
     }
     clearTimeout(idleTimer);
-    const loading = opts
-      .load(registration, null)
-      .then(async (loaded) =>
-        hostSession(
-          id,
-          registration,
-          loaded,
-          await loadDraft(loaded.reviewsDir, loaded.state.version),
-          opts.load,
-          opts.agentGraceMs ?? AGENT_GRACE_MS,
-          opts.handoffMs ?? HANDOFF_MS,
-          () => drafts.view(id),
-        ),
-      );
+    const loading = opts.load(registration, null).then(async (loaded) =>
+      hostSession(
+        id,
+        // The loader may show a newer plan than asked for, after a finish that was cut off.
+        { ...registration, version: loaded.state.version, hash: loaded.state.planHash },
+        loaded,
+        await loadDraft(loaded.reviewsDir, loaded.state.version),
+        opts.load,
+        opts.agentGraceMs ?? AGENT_GRACE_MS,
+        opts.handoffMs ?? HANDOFF_MS,
+        () => drafts.view(id),
+      ),
+    );
     pending.set(id, loading);
     try {
       const session = await loading;
@@ -1742,6 +1814,16 @@ export function startServer(opts: HostOptions): Promise<Host> {
     if (!session) throw new HttpError(404, "no such session; it ended or never existed");
     return session;
   };
+
+  /** How a finish of this session says where it is and moves its page. */
+  const finishSteps = (session: HostedSession, say: (step: string) => void) => ({
+    say,
+    show: async (next: PlanVersion, hash: string): Promise<void> => {
+      await session.swap(next, hash);
+      drafts.move(session.id, next);
+      keep();
+    },
+  });
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const host = req.headers.host ?? "";
@@ -1835,6 +1917,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
       return sendJson(res, 200, {
         ...session.snapshot(),
         app: opts.version,
+        finish: session.finishStatus(),
         draft: draft === null ? null : { ...draft, places: session.places() },
       });
     }
@@ -1865,6 +1948,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
           ? session.attend()
           : () => {};
       const stopPickup = page ? session.watchPickup((ids) => frame("pickup", { ids })) : () => {};
+      const stopFinish = page ? session.watchFinish((status) => frame("finish", status)) : () => {};
       // The working draft is the page's alone, so no listener wakes on a save. Someone else's
       // branch has no draft: nothing watches or reads its working tree.
       const { dir, mode, version } = session.registration;
@@ -1883,6 +1967,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
         clearInterval(ping);
         stopPresence();
         stopPickup();
+        stopFinish();
         stopDraft();
         unfollow();
       });
@@ -1934,10 +2019,41 @@ export function startServer(opts: HostOptions): Promise<Host> {
       if (!isPlanVersion(version) || typeof hash !== "string" || hash === "") {
         throw new HttpError(400, "expected { version, hash }");
       }
+      if (session.finishing()) {
+        throw new HttpError(409, "the draft is being committed; try again shortly");
+      }
       await session.swap(version, hash);
       drafts.move(session.id, version);
       keep();
       return sendJson(res, 200, session.summary());
+    }
+    if (method === "POST" && rest === "/api/finish") {
+      const request = parseFinishRequest(await readJson(req));
+      if (request === null) {
+        throw new HttpError(400, "expected { content, include, leaveOut, loose }");
+      }
+      session.startFinish(async (say) => {
+        // Taken once, here: everything after works from this copy.
+        const snapshot = await drafts.settle(session.id);
+        if (snapshot === null) {
+          throw new FinishRefusedError("the working tree is still being written; try again");
+        }
+        if (snapshot.draft.content !== request.content) {
+          throw new FinishRefusedError(
+            "the draft changed after you looked; look again, then finish",
+          );
+        }
+        const { dir, version } = session.registration;
+        return finishDraft({ dir, version, snapshot, request }, finishSteps(session, say));
+      });
+      return sendJson(res, 202, {});
+    }
+    if (method === "POST" && rest === "/api/split") {
+      session.startFinish((say) => {
+        const { dir, version } = session.registration;
+        return finishSplit(dir, version, finishSteps(session, say));
+      });
+      return sendJson(res, 202, {});
     }
     if (method === "POST" && rest === "/api/submit") {
       return sendJson(res, 200, session.submit());
