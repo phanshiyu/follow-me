@@ -50,6 +50,8 @@ flowchart LR
   %% map agent: src/prompt.ts
   %% map checks: src/checks.ts, src/syntax.ts, src/syntax-worker.ts
   %% map session: src/session.ts, src/comments.ts
+  %% map worktree: src/worktree.ts
+  %% packages worktree: node:crypto, node:fs
   %% map evidence: src/coverage.ts, src/definition.ts, src/refs.ts
   %% map git: src/git.ts
   %% map domain: src/diff.ts, src/linediff.ts, src/draft.ts, src/draft-plan.ts, src/plan.ts, src/evolve.ts, src/naive.ts, src/plain.ts
@@ -109,10 +111,8 @@ flowchart LR
   evidence --> git
   evidence --> domain
   evidence --> types
-  worktree -.-> git
-  worktree -.-> links
-  worktree -.-> domain
-  worktree -.-> types
+  worktree --> domain
+  worktree --> types
   git --> domain
   git --> types
   domain --> types
@@ -125,7 +125,7 @@ flowchart LR
   tests -.->|test| live
   tests -->|test| session
   tests -->|test| evidence
-  tests -.->|test| worktree
+  tests -->|test| worktree
   tests -->|test| git
   tests -->|test| domain
   tests -->|test| types
