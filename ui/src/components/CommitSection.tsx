@@ -361,6 +361,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
       ) || placementsOf(view.state).some((p) => p.commit === commit.index),
   );
   const resolved = useResolved();
+  const ended = useReviewSelect((view) => view.ended);
   const open = useReviewSelect(
     (view) => badgesOf(commit, view.state.comments, view.state.concerns, resolved).open,
   );
@@ -617,7 +618,9 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
               {files.map((file) => (
                 <FileBlock key={file.path} file={file} commit={commit} only={files.length === 1} />
               ))}
-              {viewed ? null : <EndOfCommit last={last} onRead={() => setViewed(commit, true)} />}
+              {viewed ? null : (
+                <EndOfCommit last={last} off={ended} onRead={() => setViewed(commit, true)} />
+              )}
             </Manuscript>
           </MarginMode>
         </div>
@@ -741,9 +744,10 @@ const HunkBlock = memo(function HunkBlock({
 });
 
 /** The end of a chapter not yet read: one way on, at the text's own edge. */
-function EndOfCommit({ last, onRead }: { last: boolean; onRead: () => void }) {
+/** Once the review has ended it keeps its room but says nothing, so no chapter moves. */
+function EndOfCommit({ last, off, onRead }: { last: boolean; off: boolean; onRead: () => void }) {
   return (
-    <div data-chapter-end className="pt-6 pb-4">
+    <div data-chapter-end className={cn("pt-6 pb-4", off && "invisible")}>
       <Button
         variant="link"
         size="sm"

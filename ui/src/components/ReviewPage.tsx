@@ -1,4 +1,4 @@
-import { CircleAlertIcon, LightbulbIcon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { announce } from "../lib/announce.ts";
@@ -386,7 +387,11 @@ function Banners() {
           role="alert"
           className="banner-in flex min-h-8 items-center justify-center gap-2 border-border border-b bg-background px-4 py-1 text-center text-ui"
         >
-          <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-vermilion" />
+          {ended ? (
+            <CheckIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          ) : (
+            <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-vermilion" />
+          )}
           <span className="min-w-0 font-serif text-[15px] italic">
             {ended ? "This review has ended. Nothing more can be saved here." : error}
           </span>
@@ -472,6 +477,7 @@ function FirstRunHint() {
   const seen = useHintSeen();
   const singleKeys = useSingleKeys();
   const pressed = usePointerPressed();
+  const ended = useReviewSelect((view) => view.ended);
   useEffect(() => {
     // Not mid-drag: the hint leaving would pull the rows up under the pointer.
     if (pick !== null && !seen && !pressed) saveHintSeen();
@@ -480,25 +486,22 @@ function FirstRunHint() {
   return (
     <aside
       aria-label="Getting started"
-      className="mb-10 flex max-w-[880px] items-center gap-3 border-border border-y py-2.5 font-serif text-[15px] text-muted-foreground italic"
+      // It keeps its room once the review has ended, when there is nothing left to do with it.
+      className={cn(
+        "mb-10 max-w-[680px] font-serif text-[15px] text-muted-foreground italic",
+        ended && "invisible",
+      )}
     >
-      <LightbulbIcon aria-hidden className="size-4 shrink-0 text-ochre" />
-      <p className="min-w-0 flex-1">
-        Click a line number or select code to ask or flag.{" "}
-        {singleKeys ? (
-          <>
-            Press{" "}
-            <kbd className="rounded-sm border border-border px-1 font-mono text-xs not-italic">
-              ?
-            </kbd>{" "}
-            for every key.
-          </>
-        ) : (
-          "Every key is listed in the ⋯ menu."
-        )}
-      </p>
+      Click a line number or select code to ask or flag.{" "}
+      {singleKeys ? (
+        <>
+          Press <Kbd>?</Kbd> for every key.
+        </>
+      ) : (
+        "Every key is listed in the ⋯ menu."
+      )}{" "}
       <Button variant="text" size="xs" className="not-italic font-sans" onClick={saveHintSeen}>
-        Hide tip
+        Got it
       </Button>
     </aside>
   );
@@ -510,7 +513,7 @@ function SkipLink() {
     <button
       type="button"
       onClick={() => scrollToCommit(0)}
-      className="fixed top-2 left-2 z-50 -translate-y-16 rounded-[4px] border border-border bg-popover px-3 py-2 font-medium text-sm shadow-sheet outline-none focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
+      className="fixed top-2 left-2 z-50 -translate-y-16 rounded-[4px] border border-border bg-popover px-3 py-2 font-medium text-sm outline-none focus:translate-y-0 focus:shadow-sheet focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] focus-visible:outline-offset-2"
     >
       Skip to the first commit
     </button>
