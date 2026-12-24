@@ -1544,6 +1544,20 @@
 body:has(.ref-bar) .toast-stack {
   bottom: 4rem;
 }
+/*
+ * With notes in the margin, the right-hand corner is where they are, so toasts move to the left,
+ * over the index, and are no wider than it.
+ */
+body:has([data-manuscript="margin"]) .toast-stack {
+  right: auto;
+  left: 0.5rem;
+  align-items: flex-start;
+}
+body:has([data-manuscript="margin"]) .toast-stack > article {
+  width: 15.5rem;
+  --tw-enter-translate-x: -0.5rem;
+  --tw-exit-translate-x: -0.5rem;
+}
 
 /* A note or turn that arrives while the page is open fades in and rises 6px over 180ms. */
 @keyframes rise-in {
