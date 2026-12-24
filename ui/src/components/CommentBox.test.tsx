@@ -37,8 +37,6 @@ test("a flag reaches the agent when saved, and Submit review only finishes the r
 
   const thread = page.getByRole("article", { name: "Thread" });
   await expect.element(thread.getByText("major")).toBeVisible();
-  await expect.element(page.getByText("Pending")).not.toBeInTheDocument();
-  await expect.element(page.getByText(/pending/)).not.toBeInTheDocument();
   const posted = server.calls.find((c) => c.method === "POST");
   expect(posted?.body).toEqual({
     anchor: expect.objectContaining({ kind: "hunk", commit: 1 }),

@@ -443,19 +443,19 @@ test("one server hosts two sessions, lists them, and saves each review in its ow
   await new Promise((resolve) => setTimeout(resolve, 50));
   const index = await (await fetch(host.url)).text();
   await listening;
-  const rows = [...index.matchAll(/<a class="fm-row" href="([^"]+)">/g)].map((m) => m[1]);
-  assert.deepEqual(rows, [`/s/${sessionIdOf(one)}/`, `/s/${sessionIdOf(two)}/`]);
-  assert.ok(
-    index.includes(
-      `<span class="fm-repo">${basename(two)}</span> <span class="fm-branch">feature</span> <span class="fm-chip">plan v3</span>`,
-    ),
+  // One link per session, read as the text a person sees, whatever markup carries it.
+  const links = [...index.matchAll(/<a [^>]*href="(\/s\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
+  assert.deepEqual(
+    links.map((m) => m[1]),
+    [`/s/${sessionIdOf(one)}/`, `/s/${sessionIdOf(two)}/`],
   );
-  assert.ok(
-    index.includes('<span class="fm-meta">2 open threads · 2 comments · opened just now</span>'),
+  const [busy, idle] = links.map((m) => (m[2] ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " "));
+  assert.match(busy ?? "", /active just now .*0 open threads · 1 comment · .*Agent listening/);
+  assert.match(
+    idle ?? "",
+    new RegExp(`${basename(two)} feature plan v3 .*2 open threads · 2 comments · opened just now`),
   );
-  assert.match(index, /0 open threads · 1 comment · opened just now<span class="fm-agent">/);
-  assert.match(index, /<span class="fm-when">active just now<\/span>/);
-
+  assert.doesNotMatch(idle ?? "", /Agent listening/);
   await Promise.all([post(urlOf(first), "api/end", {}), post(urlOf(second), "api/end", {})]);
   const [a, b] = await Promise.all([first.done, second.done]);
   assert.deepEqual(

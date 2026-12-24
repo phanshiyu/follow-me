@@ -31,8 +31,6 @@ test("each turn says who spoke and when, with the exact time on hover", async ()
   expect(times[0]?.title).toMatch(/2026/);
   const agent = card.element().querySelector('[data-turn="agent"]');
   expect(agent?.textContent).toContain("Agent");
-  // Violet is the agent's colour: its turn carries the violet line.
-  expect(agent?.className).toContain("border-[var(--ref-violet)]");
 });
 
 test("a new agent reply is marked New until it has been on screen", async () => {

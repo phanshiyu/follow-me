@@ -109,19 +109,21 @@ test("keyboard focus draws a 2px outline in the focus colour on rows and buttons
   expect(style.outlineStyle).toBe("solid");
   expect(style.outlineWidth).toBe("2px");
   expect(style.outlineOffset).toBe("-2px");
-  const focus = getComputedStyle(document.documentElement).getPropertyValue("--focus").trim();
-  expect(focus).toBe("oklch(0.46 0.14 258)");
+  // The token, as the browser resolves it, so the test names no colour of its own.
+  const probe = document.createElement("span");
+  probe.style.color = "var(--focus)";
+  document.body.append(probe);
+  expect(style.outlineColor).toBe(getComputedStyle(probe).color);
+  probe.remove();
 });
 
-test("line numbers use the gutter ink, and a changed row lights the gutter's inner edge", async () => {
-  await renderReview(aState());
-  const gutter = row(/^Added 4/)
-    .element()
-    .querySelector<HTMLElement>("[data-gutter]");
-  if (gutter === null) throw new Error("a row has a gutter");
-  expect(gutter.className).toContain("text-[var(--gutter-fg)]");
-  expect(gutter.className).toContain("shadow-[inset_-2px_0_0_var(--add)]");
-  expect(row(/^Added 4/).element().className).toContain("bg-[var(--diff-add-code)]");
+test("added and removed rows are tinted differently from context", async () => {
+  await renderReview(aReplacement());
+  const rows = page.getByRole("listbox", { name: "Rows of src/lib.js" });
+  const background = (name: RegExp) =>
+    getComputedStyle(rows.getByRole("option", { name }).first().element()).backgroundColor;
+  const tints = [/^Context/, /^Added/, /^Removed/].map(background);
+  expect(new Set(tints).size).toBe(3);
 });
 
 /** One commit that replaces a content type in place. */

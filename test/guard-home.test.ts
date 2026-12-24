@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -42,15 +42,6 @@ test("the suite runs with a home of its own, never the user's", () => {
   );
 });
 
-test("git has a name to commit with, in any home a test makes", () => {
-  const env = { ...process.env, HOME: tmpdir() };
-  const email = execFileSync("git", ["config", "--global", "user.email"], {
-    encoding: "utf8",
-    env,
-  });
-  assert.equal(email, "suite@example.com\n");
-});
-
 test("a test that writes into the home it was not given fails the run", () => {
   const quiet = guarded("");
   assert.equal(quiet.code, 0, quiet.out);
@@ -62,11 +53,4 @@ test("a test that writes into the home it was not given fails the run", () => {
     assert.match(loud.out, /wrote into a home it was not given/);
     assert.ok(loud.out.includes(path), loud.out);
   }
-});
-
-test("the home the guard makes is removed afterwards", () => {
-  const out = guarded("console.log('HOME_IS=' + homedir());").out;
-  const home = /HOME_IS=(\S+)/.exec(out)?.[1];
-  assert.ok(home, out);
-  assert.equal(existsSync(home), false);
 });

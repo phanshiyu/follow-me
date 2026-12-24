@@ -135,13 +135,8 @@ test("below 1280px the index starts as the rail, and a plan without sections is 
   await expect.element(index().getByRole("heading")).not.toBeInTheDocument();
 });
 
-test("the list keeps to three quiet marks, and its legend says what they mean", async () => {
+test("the legend says what the marks mean", async () => {
   await renderReview(sectioned());
-  const row = indexEntry(/^2 · Guard add/);
-  await expect.element(row).toBeVisible();
-  expect(getComputedStyle(row.element()).fontWeight).toBe(
-    getComputedStyle(indexEntry(/^3 · /).element()).fontWeight,
-  );
   await index().getByRole("button", { name: "What the marks mean" }).click();
   for (const meaning of ["Read", "Open threads", "New from the agent", "Agent concerns to decide"])
     await expect

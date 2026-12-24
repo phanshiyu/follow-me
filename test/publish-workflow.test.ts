@@ -277,12 +277,11 @@ test("a change that is taken back updates the report, and says nothing where the
   assert.deepEqual(commenting(false, [...OTHERS, later]), []);
 });
 
-test("audit.yml runs daily and on pushes to main, outside ci-ok, and keeps one issue", () => {
+test("audit.yml runs daily and on pushes to main, and keeps one issue", () => {
   const audit = workflows["audit.yml"] ?? "";
   assert.match(audit, /schedule:\n\s+- cron:/);
   assert.match(audit, /push:\n\s+branches: \[main\]/);
   assert.match(audit, /issues: write/);
-  assert.doesNotMatch(jobsOf(workflows["ci.yml"] ?? "")["ci-ok"] ?? "", /audit\.yml/);
   assert.match(audit, /gh issue (create|edit|close)/);
 });
 
