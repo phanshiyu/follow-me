@@ -13,7 +13,7 @@ const GROUPS: readonly Group[] = [
     keys: [
       [`${MOD} K`, "Go to a commit, file, thread or action"],
       ["j  k", "Next or previous commit"],
-      ["n", "Next unviewed commit"],
+      ["n", "Next unread commit"],
       ["s", "All commits, or the index when it is open"],
       ["[", "Show or hide the index"],
       ["↑ ↓", "Commits in the index, rows in a hunk"],
@@ -52,7 +52,7 @@ const GROUPS: readonly Group[] = [
   {
     title: "Review",
     keys: [
-      ["v", "Mark the commit at the top viewed"],
+      ["v", "Mark the commit at the top read"],
       [`${MOD} ⇧ ↵`, "Submit review"],
       ["?", "This sheet"],
     ],

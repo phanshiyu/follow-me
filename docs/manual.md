@@ -91,7 +91,7 @@ An unfinished review is saved as you go and comes back when you open the page ag
 | - | - |
 | Cmd/Ctrl+K | Go to a commit, file, thread or action |
 | `j` `k` | Next or previous commit |
-| `n` | Next commit you have not viewed |
+| `n` | Next commit you have not read |
 | `[` | Show or hide the index |
 | Space, Shift+arrows | Pick rows |
 | `a` `f` `d` | Ask, flag or ask for a drawing |
@@ -99,7 +99,7 @@ An unfinished review is saved as you go and comes back when you open the page ag
 | `.` `,` | Step through the agent's walkthrough |
 | `x` `X` | Next or previous line the tests did not run |
 | `g` | Show or hide coverage |
-| `v` | Mark the commit viewed |
+| `v` | Mark the commit read |
 | Cmd/Ctrl+Shift+Enter | Submit review |
 
 ## Handing off

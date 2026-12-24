@@ -39,11 +39,11 @@ test("the stack lists every commit with its full title and jumps to the one pick
 test("s opens the stack, and a viewed commit shows its tick there", async () => {
   await renderReview(eightCommits());
   await userEvent.keyboard("[[");
-  await page.getByRole("checkbox", { name: "Viewed commit 2" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 2" }).click();
   await expect.element(page.getByRole("heading", { name: "Guard add" })).toBeVisible();
   await expect.element(page.getByText("src/lib.js").nth(1)).not.toBeInTheDocument();
   await userEvent.keyboard("s");
   await expect
-    .element(page.getByRole("menuitem", { name: /Guard add/ }).getByLabelText("Viewed"))
+    .element(page.getByRole("menuitem", { name: /Guard add/ }).getByLabelText("Read"))
     .toBeVisible();
 });

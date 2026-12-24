@@ -362,15 +362,15 @@ function createPages(commits: () => readonly ProjectedCommit[]): Pages {
     setViewed: (commit, on) => {
       toggle(commitKey(commit), on);
       if (!on) {
-        announce(`Commit ${commit.index + 1} marked not viewed.`);
+        announce(`Commit ${commit.index + 1} marked not read.`);
         return;
       }
       const all = commits();
       const next = all.find((c) => c.index > commit.index && !isViewedIn(store.get(), c));
       announce(
         next === undefined
-          ? `Viewed. Commit ${commit.index + 1} of ${all.length}.`
-          : `Viewed. Next: commit ${next.index + 1} of ${all.length}.`,
+          ? `Read. Commit ${commit.index + 1} of ${all.length}.`
+          : `Read. Next: commit ${next.index + 1} of ${all.length}.`,
       );
       if (next !== undefined) requestAnimationFrame(() => scrollToCommit(next.index));
     },

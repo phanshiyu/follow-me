@@ -131,7 +131,7 @@ test("opening the index narrows the page below the breakpoint and brings notes i
 test("when an earlier commit folds away as Viewed, notes below stay level with their rows", async () => {
   await renderReview(aState({ comments: [aComment()] }));
   await expect.poll(() => noteOf("c_aaaaaa").dataset["placed"]).toBe("");
-  await page.getByRole("checkbox", { name: "Viewed commit 1" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 1" }).click();
   await settled();
   await settled();
   expect(Math.abs(box(noteOf("c_aaaaaa")).top - box(rowAt(3)).top)).toBeLessThan(1.5);

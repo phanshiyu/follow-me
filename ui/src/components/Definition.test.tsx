@@ -75,7 +75,7 @@ test("a plain click on a name neither looks it up nor jumps", async () => {
 
 test("Cmd-click jumps into a commit collapsed by Viewed, and Alt+Left and the chip come back", async () => {
   await answer([inGuard]);
-  await page.getByRole("checkbox", { name: "Viewed commit 6" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 6" }).click();
   await goToCommit(/^2 · Guard add/);
   usage().element().scrollIntoView({ block: "center" });
   const before = window.scrollY;
@@ -86,7 +86,7 @@ test("Cmd-click jumps into a commit collapsed by Viewed, and Alt+Left and the ch
     .getByRole("option", { name: /^Added 1: export function assertNumber/ });
   await expect.element(target).toBeInViewport();
   await expect.element(target).toHaveClass(/row-flash/);
-  await expect.element(page.getByRole("checkbox", { name: "Viewed commit 6" })).toBeChecked();
+  await expect.element(page.getByRole("checkbox", { name: "Read commit 6" })).toBeChecked();
   await expect.element(indexEntry(/^6 /)).toHaveAttribute("aria-current", "location");
   const chip = page.getByRole("button", { name: "Back to commit 2" });
   await expect.element(chip).toBeVisible();

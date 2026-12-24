@@ -368,9 +368,9 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
           className="ml-auto"
           checked={viewed}
           onChange={(on) => setViewed(commit, on)}
-          name={`Viewed commit ${n}`}
+          name={`Read commit ${n}`}
         >
-          Viewed
+          Read
         </Check>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -559,9 +559,9 @@ const FileBlock = memo(function FileBlock({
           className="ml-auto"
           checked={fileViewed}
           onChange={(on) => setFileViewed(commit, file.path, on)}
-          name={`Viewed ${file.path} in commit ${n}`}
+          name={`Read ${file.path} in commit ${n}`}
         >
-          Viewed
+          Read
         </Check>
       </div>
       {fileViewed && !revealed

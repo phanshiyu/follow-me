@@ -76,7 +76,7 @@ test("hovering the reply tints its rows and badges the first, a hovered chip str
 
 test("a chip jumps into a later Viewed commit, and Back returns to the reply in one hop", async () => {
   await renderReview(answered());
-  await page.getByRole("checkbox", { name: "Viewed commit 6" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 6" }).click();
   await goToCommit(/^2 · Guard add/);
   expect(row(6, GUARD, 0)).toBeNull();
   const before = chip(2).element().getBoundingClientRect().top;
@@ -210,7 +210,7 @@ test("Walk through on a reply with several refs steps through them with . and , 
 
 test("a chip starts the walkthrough at its step, opening a Viewed commit, and Back ends it at the reply", async () => {
   await renderReview(answered());
-  await page.getByRole("checkbox", { name: "Viewed commit 6" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 6" }).click();
   await goToCommit(/^2 · Guard add/);
   const before = chip(2).element().getBoundingClientRect().top;
   await chip(2).click();
@@ -228,13 +228,13 @@ test("a chip starts the walkthrough at its step, opening a Viewed commit, and Ba
   await expect
     .poll(() => Math.abs(chip(2).element().getBoundingClientRect().top - before))
     .toBeLessThan(2);
-  // The Viewed commit the walkthrough opened is closed again.
+  // The Read commit the walkthrough opened is closed again.
   await expect.poll(() => row(6, GUARD, 0)).toBeNull();
 });
 
-test("Esc closes the Viewed commit a step opened", async () => {
+test("Esc closes the Read commit a step opened", async () => {
   await renderReview(answered());
-  await page.getByRole("checkbox", { name: "Viewed commit 6" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 6" }).click();
   await goToCommit(/^2 · Guard add/);
   await chip(2).click();
   await expect.poll(() => row(6, GUARD, 0)).not.toBeNull();

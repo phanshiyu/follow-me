@@ -526,7 +526,7 @@ function AllViewedCue() {
     if (done && !before.current) {
       const submit = document.querySelector("[data-submit]");
       if (submit !== null) flash(submit, "submit-pulse");
-      announce(`All ${marks.length} commits viewed. Submit when you're ready.`);
+      announce(`All ${marks.length} commits read. Submit when you're ready.`);
     }
     before.current = done;
   }, [done, marks.length]);

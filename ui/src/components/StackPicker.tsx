@@ -144,7 +144,7 @@ export function StackPicker({
                     />
                   ) : null}
                   {isViewed(commit) ? (
-                    <CheckIcon aria-label="Viewed" className="size-3.5 text-add" />
+                    <CheckIcon aria-label="Read" className="size-3.5 text-add" />
                   ) : null}
                 </span>
               </DropdownMenuItem>

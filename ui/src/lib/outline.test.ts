@@ -50,7 +50,7 @@ test("an entry names its number, title and every mark, counted in words", () => 
       undecided: 2,
       blockers: 0,
     }),
-  ).toBe("4 · Guard add · viewed · 2 open threads · 1 unread agent reply · 2 agent concerns");
+  ).toBe("4 · Guard add · read · 2 open threads · 1 unread agent reply · 2 agent concerns");
 });
 
 test("the progress line counts read commits and open threads across the branch", () => {

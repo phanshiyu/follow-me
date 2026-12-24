@@ -46,12 +46,12 @@ export type Marks = {
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * "4 · Guard add · viewed · 2 open threads · 1 agent concern · 67% of new lines covered": a row's
+ * "4 · Guard add · read · 2 open threads · 1 agent concern · 67% of new lines covered": a row's
  * name and its tooltip.
  */
 export function describeEntry(commit: ProjectedCommit, marks: Marks): string {
   const parts = [`${commit.index + 1}`, titleOf(commit.message)];
-  if (marks.viewed) parts.push("viewed");
+  if (marks.viewed) parts.push("read");
   if (marks.open > 0) parts.push(count(marks.open, "open thread", "open threads"));
   if (marks.unread > 0)
     parts.push(count(marks.unread, "unread agent reply", "unread agent replies"));
@@ -62,7 +62,7 @@ export function describeEntry(commit: ProjectedCommit, marks: Marks): string {
   return parts.join(" · ");
 }
 
-/** "3 of 8 viewed", or "All 8 viewed" once nothing is left. */
+/** "3 of 8 read", or "All 8 read" once nothing is left. */
 export function viewedOf(marks: readonly Marks[]): string {
   const viewed = marks.filter((m) => m.viewed).length;
   return viewed === marks.length && viewed > 0
@@ -71,7 +71,7 @@ export function viewedOf(marks: readonly Marks[]): string {
 }
 
 /**
- * "5 of 7 viewed · 2 open threads · 1 concern undecided", each later part only when there are any:
+ * "5 of 7 read · 2 open threads · 1 concern undecided", each later part only when there are any:
  * where the review stands at its end.
  */
 export function standingOf(marks: readonly Marks[]): string {
@@ -93,7 +93,7 @@ function stillOpen(marks: readonly Marks[]): string[] {
   return parts;
 }
 
-/** "3 of 8 viewed · 2 open threads", the open part only when there are any. */
+/** "3 of 8 read · 2 open threads", the open part only when there are any. */
 export function progressOf(marks: readonly Marks[]): string {
   const open = marks.reduce((sum, m) => sum + m.open, 0);
   const line = viewedOf(marks);
