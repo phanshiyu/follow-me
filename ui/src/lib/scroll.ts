@@ -72,6 +72,34 @@ export function scrollSettled(target: Element, off: () => number): void {
   settle(target, off);
 }
 
+/** How long a glide waits for the browser to say it has ended. */
+const GLIDE_MS = 700;
+
+/**
+ * Glides by `off()` and settles once there, calling `landed`. A later jump or the reader's own input
+ * calls the landing off, so it never drags them back.
+ */
+export function glideSettled(target: Element, off: () => number, landed: () => void): void {
+  cancel?.();
+  window.scrollBy({ top: off(), behavior: "smooth" });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const drop = () => {
+    clearTimeout(timer);
+    window.removeEventListener("scrollend", land);
+    for (const type of OWN) window.removeEventListener(type, drop, true);
+    cancel = null;
+  };
+  const land = () => {
+    drop();
+    settle(target, off);
+    landed();
+  };
+  window.addEventListener("scrollend", land);
+  timer = setTimeout(land, GLIDE_MS);
+  for (const type of OWN) window.addEventListener(type, drop, true);
+  cancel = drop;
+}
+
 /** Scrolls an element to the middle of the screen and keeps it there while the page settles. */
 export function scrollToMiddle(element: Element): void {
   element.scrollIntoView({ block: "center" });

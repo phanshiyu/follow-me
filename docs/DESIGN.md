@@ -319,7 +319,7 @@ and `ui/src/components/Work.test.tsx` counts the work:
   still there for the browser's find. Its height is an estimate until then, or the height it had
   when last drawn, so every jump, and the place kept across a new plan version, goes through
   `ui/src/lib/scroll.ts`. It corrects the landing while the page takes its real size, in the frame
-  that changes it.
+  that changes it, and a later jump calls off one still gliding.
   A margin is laid out when its commit comes near.
 - Syntax colour and word marks are on the hunks within a screen and a half of the viewport only.
 

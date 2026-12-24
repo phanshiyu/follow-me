@@ -7,7 +7,7 @@ import { createStore, memoBy, type Store, useSelect } from "./lib/external.ts";
 import type { Spot } from "./lib/history.ts";
 import { flash } from "./lib/jump.ts";
 import { indexOpenAtStart } from "./lib/outline.ts";
-import { scrollSettled, scrollToMiddle, settle } from "./lib/scroll.ts";
+import { glideSettled, scrollSettled, scrollToMiddle } from "./lib/scroll.ts";
 import type { Pick } from "./lib/selection.ts";
 import { loadSet, saveSet } from "./lib/storage.ts";
 import type { ProjectedCommit, UnitId } from "./lib/wire.ts";
@@ -241,16 +241,7 @@ export function scrollToCommit(index: number, how: { smooth?: boolean } = {}): v
     markArrival(index);
     return;
   }
-  window.scrollBy({ top: by, behavior: "smooth" });
-  let landed = false;
-  const land = () => {
-    if (landed) return;
-    landed = true;
-    settle(section, off);
-    markArrival(index);
-  };
-  window.addEventListener("scrollend", land, { once: true });
-  setTimeout(land, 700);
+  glideSettled(section, off, () => markArrival(index));
 }
 
 /** Centres a card, flashes it and gives it focus, so the next Tab starts there. */
