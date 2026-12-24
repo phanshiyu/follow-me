@@ -110,6 +110,18 @@ Opening a session or running `clean` also walks all of `.follow-me/`, so a link 
 branch's session folder stops the command too. The parts of the root itself are the user's own
 and may be links, as `/tmp` is on macOS.
 
+A branch can also commit ordinary files under `.follow-me/`: an anchor with a base ref that
+leaves commits out of the diff, a review the agent would take for the user's, a port, a coverage
+run. follow-me writes `.follow-me/.gitignore` as `*`, so it never tracks anything there itself,
+and opening a session or running `clean` refuses when the index holds any entry under it, in any
+letter case (`trackedUnder` in `git.ts`). The server goes through the same check when it
+registers or swaps a session. Reviewing that branch still works from another checkout with
+`--branch`, since its files are then not in the working tree.
+
+A submodule mounted at `.follow-me/`, or inside it, gets past the index check: after `git clone
+--recurse-submodules` and a checkout of another branch, git leaves the folder on disk, tracked by
+nothing. The same walk that looks for links therefore refuses any entry named `.git`.
+
 ## Many sessions
 
 State is split so concurrent sessions share nothing they write.

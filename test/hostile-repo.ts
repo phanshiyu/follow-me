@@ -72,7 +72,12 @@ export function repo(t: TestContext): string {
 
 export function cli(t: TestContext) {
   const home = scratch(t);
-  const env = { ...process.env, HOME: home, FOLLOW_ME_HOME: join(home, "state") };
+  const env = {
+    ...process.env,
+    HOME: home,
+    FOLLOW_ME_HOME: join(home, "state"),
+    FOLLOW_ME_IDLE_MS: "200",
+  };
   return (dir: string, ...args: string[]) => {
     const r = spawnSync(BIN, args, { cwd: dir, encoding: "utf8", env });
     return { code: r.status, out: r.stdout, err: r.stderr };

@@ -60,14 +60,22 @@ function listed(folder: string): Dirent[] {
   }
 }
 
-/** refuseLinks for a folder below `root` and everything inside it. */
-export function refuseLinksWithin(root: string, dir: string): void {
+/**
+ * refuseLinks for a folder below `root` and everything inside it. `see` is shown every other
+ * entry, before anything under it, and throws to refuse one.
+ */
+export function refuseLinksWithin(
+  root: string,
+  dir: string,
+  see: (name: string, path: string) => void,
+): void {
   refuseLinks(root, dir);
   if (entryAt(dir)?.isDirectory() !== true) return;
   const walk = (folder: string): void => {
     for (const entry of listed(folder)) {
       const path = join(folder, entry.name);
       if (entry.isSymbolicLink()) throw new LinkedPathError(path);
+      see(entry.name, path);
       if (entry.isDirectory()) walk(path);
     }
   };

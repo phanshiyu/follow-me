@@ -192,6 +192,21 @@ export async function pathsChanged(
   );
 }
 
+/**
+ * Index entries at or under `dir`, in any letter case, because a disk that ignores case reads
+ * them as `dir`. GIT_LITERAL_PATHSPECS would take the magic for part of the name and match
+ * nothing, so it is turned off here.
+ */
+export async function trackedUnder(repo: string, dir: string): Promise<string[]> {
+  const out = await git(repo, ["ls-files", "-z", "--full-name", "--", `:(top,icase)${dir}`], {
+    env: { GIT_LITERAL_PATHSPECS: "0" },
+  });
+  return out
+    .toString("utf8")
+    .split("\0")
+    .filter((path) => path !== "");
+}
+
 export type GrepMatch = { readonly path: RepoPath; readonly line: number; readonly text: string };
 
 /**
