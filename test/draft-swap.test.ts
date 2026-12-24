@@ -168,8 +168,18 @@ test("words, line, focus and place survive the saves, the commit and the swap", 
     "  return null;\n",
   ]);
 
-  // The new file went into the first commit: the page says so, and goes there when asked.
-  await page.getByText(/now in commit 1/).waitFor();
+  // The new file went into the first commit: the page says so on the line that says the new
+  // version arrived, and the index starts below it.
+  const bar = page.getByRole("region", { name: "New plan version" });
+  await bar.getByText(/now in commit 1/).waitFor();
+  assert.match(
+    (await bar.textContent()) ?? "",
+    /^Plan v2 arrived\.\d+ lines? (is|are) now in commit 1\./,
+  );
+  assert.equal(await page.getByRole("region").filter({ hasText: "now in commit" }).count(), 1);
+  const below = (await bar.boundingBox()) ?? { y: 0, height: Number.POSITIVE_INFINITY };
+  const hide = page.getByRole("button", { name: "Hide index" });
+  assert.ok((await top(hide)) >= below.y + below.height, "the bar covers the index");
   await page.getByRole("button", { name: "Show", exact: true }).click();
   await page.waitForFunction(`(() => {
     const at = document.querySelector('[data-path="third.ts"]')?.getBoundingClientRect();
