@@ -130,6 +130,11 @@ nothing. The same walk that looks for links therefore refuses any entry named `.
 ending in a CR, which git would strip. `-Z` would carry any name, but it needs git 2.41 and nothing
 else here needs one that new.
 
+git reads a bare name as a tag before a branch, and a fetch brings tags along. `resolveCommit`
+tries `refs/heads/<name>`, then `refs/remotes/<name>`, then the name as given, so a tag called
+`main` cannot become the base and hide files. A full object id skips the lookup. `currentBranch`
+reads the full ref of HEAD, since the short form is `heads/x` when a tag is also called `x`.
+
 ## Many sessions
 
 State is split so concurrent sessions share nothing they write.

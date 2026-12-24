@@ -14,6 +14,7 @@ People run follow-me on branches that others wrote, so it trusts nothing in the 
 - A branch can also carry agent skill files, such as `.claude/skills/follow-me/SKILL.md`, which your agent may load in place of the ones you installed. follow-me does not control what an agent loads, so look at a branch's skill and agent settings before you run an agent in it.
 - No name from the repository reaches a shell. The temp files `--syntax` gets keep an extension only when it is plain letters, digits, `_`, `+` or `-`. The built-in syntax checkers run from the temp folder. A `--syntax` command of yours runs from the checkout, so what it runs there is your choice.
 - A file whose name holds a line break is not read by name, since git would answer with another file. follow-me says which one it refused.
+- A tag cannot stand in for a branch. git reads a bare name as a tag first, and a fetch brings tags along, so follow-me reads a name as your branch, then as a remote's branch, and only then as anything else. To name a tag that shares a branch's name, pass `--base tags/<name>`.
 
 ## What CI checks
 

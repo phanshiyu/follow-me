@@ -56,7 +56,19 @@ function toSha(s: string, what: string): Sha {
   return s;
 }
 
+/**
+ * The commit `ref` names. git reads a bare name as a tag before it reads it as a branch, and a
+ * fetch brings tags along, so a tag called "main" would become the base and hide files. A name is
+ * a branch here, else a remote's branch, else whatever git makes of it. A full object id is
+ * itself, whatever branch carries the same name.
+ */
 export async function resolveCommit(repo: string, ref: string): Promise<Sha> {
+  if (!isSha(ref)) {
+    for (const branch of [`refs/heads/${ref}`, `refs/remotes/${ref}`]) {
+      const found = await resolveOptional(repo, `${branch}^{commit}`);
+      if (found !== null) return found;
+    }
+  }
   return toSha(
     await gitText(repo, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]),
     ref,
@@ -93,7 +105,9 @@ export async function repoRoot(repo: string): Promise<string> {
 
 export async function currentBranch(repo: string): Promise<string | null> {
   try {
-    return await gitText(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    // Not --short, which says "heads/x" when a tag is also called x.
+    const ref = await gitText(repo, ["symbolic-ref", "--quiet", "HEAD"]);
+    return ref.replace(/^refs\/heads\//, "");
   } catch (error) {
     if (error instanceof GitError) return null;
     throw error;
