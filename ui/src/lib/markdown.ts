@@ -3,6 +3,7 @@
 
 import DOMPurify from "dompurify";
 import { Marked, Renderer, type Token, type Tokens, type TokensList } from "marked";
+import { curly } from "./title.ts";
 
 export type Block =
   | { readonly kind: "html"; readonly html: string }
@@ -11,6 +12,14 @@ export type Block =
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const RENDERER = {
+  /** Prose takes ’ for an apostrophe; code, which has renderers of its own, is left as written. */
+  text(this: Renderer, token: Tokens.Text | Tokens.Escape): string {
+    const nested = "tokens" in token && token.tokens !== undefined;
+    return Renderer.prototype.text.call(
+      this,
+      nested ? token : { ...token, text: curly(token.text) },
+    );
+  },
   html: ({ text }: { text: string }) => escapeHtml(text),
   image: ({ text }: { text: string }) => escapeHtml(text),
   /** A table sits in a frame of its own, which scrolls sideways when the table is wider. */

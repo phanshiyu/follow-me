@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { filesOf, sectionLabel, titleOf } from "../lib/commit.ts";
 import { describeEntry, groupsOf, type Marks, progressOf, unreadByCommit } from "../lib/outline.ts";
 import { badgesOf } from "../lib/stack.ts";
+import { curly } from "../lib/title.ts";
 import { fromPointer, scrollToCommit, useCoverage, useCurrent, usePage } from "../page.tsx";
 import { useDerived, usePlacements, useReview } from "../store.tsx";
 
@@ -237,7 +238,7 @@ function IndexPanel() {
                         ) : null}
                       </span>
                       <span className="min-w-0 flex-1 [overflow-wrap:anywhere] group-hover/entry:underline group-hover/entry:decoration-border group-hover/entry:underline-offset-4">
-                        {titleOf(commit.message)}
+                        {curly(titleOf(commit.message))}
                         {mine.open > 0 ? (
                           <OpenCount open={mine.open} waiting={mine.waiting > 0} />
                         ) : null}

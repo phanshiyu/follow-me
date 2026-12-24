@@ -10,6 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 import { titleOf } from "../lib/commit.ts";
 import { badgesOf } from "../lib/stack.ts";
+import { curly } from "../lib/title.ts";
 import { scrollToCommit, useCurrent, usePage } from "../page.tsx";
 import { usePlacements, useReview } from "../store.tsx";
 import { TitleText } from "./CommitSection.tsx";
@@ -79,7 +80,7 @@ export function StackPicker({
             {here === undefined ? null : (
               <span className="min-w-0 truncate text-muted-foreground max-sm:hidden">
                 <span aria-hidden> · </span>
-                {titleOf(here.message)}
+                {curly(titleOf(here.message))}
               </span>
             )}
             <ChevronDownIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
