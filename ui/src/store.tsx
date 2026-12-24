@@ -195,6 +195,8 @@ export function ReviewProvider({ initial, children }: { initial: State; children
           keep.current = topCommit(latest.current);
           void refresh().then(() => setArrived(`v${event.version}`));
         }
+        // The new version's checks can finish before the page has read that version.
+        if (event.type === "checks" && event.version > latest.current.version) void refresh();
         // A new version can move the tip, which changes which files are stale.
         if (event.type === "coverage" || event.type === "version") loadCoverage();
         if (event.type === "ended") setEnded(true);

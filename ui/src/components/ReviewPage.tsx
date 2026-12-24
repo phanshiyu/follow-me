@@ -20,6 +20,7 @@ import { navigate } from "../lib/route.ts";
 import { chromePx, PageProvider, scrollToCommit, useCurrent, usePage } from "../page.tsx";
 import { useAgent, useCoverageData, useReview } from "../store.tsx";
 import { AskBranch, BranchSummary } from "./Branch.tsx";
+import { ChecksPill } from "./Checks.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { CommitSection } from "./CommitSection.tsx";
 import { CoverageRing, StaleCoverage, useUncoveredSteps } from "./Coverage.tsx";
@@ -577,6 +578,7 @@ function Page() {
                       {definitions.back}
                       {/* The server closes the stream once the review ends; that is not a reconnect. */}
                       {reconnecting && !ended ? <Reconnecting /> : <AgentPill />}
+                      <ChecksPill />
                       <span className="contents max-sm:hidden">
                         <StaleCoverage />
                         <CoverageRing />

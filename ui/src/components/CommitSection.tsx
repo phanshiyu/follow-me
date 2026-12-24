@@ -30,6 +30,7 @@ import { useAnswers, useDerived, usePlacements, useReview } from "../store.tsx";
 import { AnswerCard, ConcernCard } from "./Cards.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { Check } from "./Check.tsx";
+import { FileCheck } from "./Checks.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { CommitCoverage, FileCoverage, FileStale } from "./Coverage.tsx";
 import { Diagram } from "./Diagram.tsx";
@@ -482,6 +483,7 @@ export function CommitSection({ commit }: { commit: ProjectedCommit }) {
                       <FilePath path={file.path} />
                       <CopyPath path={file.path} />
                       <Stats added={own.added} removed={own.removed} />
+                      <FileCheck commit={commit.index} path={file.path} />
                       <FileCoverage tally={coverage?.files.get(fileKey(commit.index, file.path))} />
                       <FileStale path={file.path} />
                       <Check
