@@ -4,6 +4,12 @@
 
 Report it privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**. Please do not open a public issue. Fixes go into the latest release only, so update to the newest version of `@shiyuphan/follow-me` to get them.
 
+## Reviewing someone else's branch
+
+People run follow-me on branches that others wrote, so it trusts nothing in the reviewed repository.
+
+- It reads, writes and deletes nothing through a symbolic link inside the repository, which a branch can commit to reach files elsewhere. That covers `.follow-me/` with everything in it, and the skill folders `install --project` and `uninstall --project` use. It stops and names the link. A repository you reach through a link of your own works as before, and so does a linked worktree.
+
 ## What CI checks
 
 - Every pull request and every push to `main` runs lint, type checks, the build, both test suites and a run of follow-me on its own history. One final check, `ci-ok`, passes only when all of them passed.

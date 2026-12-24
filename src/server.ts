@@ -16,6 +16,7 @@ import { type CoverageJson, serializeCoverage, staleFiles } from "./coverage.ts"
 import { type DefinitionIndex, definitionIndex, isIdentifier } from "./definition.ts";
 import { isRepoPath } from "./diff.ts";
 import { carryConcerns, carrySession } from "./evolve.ts";
+import { refuseStateLinks } from "./links.ts";
 import { isConcernId, isOfferId, isPlanVersion } from "./plan.ts";
 import { type Earlier, renderReport, reportItems } from "./prompt.ts";
 import { coverageAt, isLockToken, readCoverageIn, SessionFileError } from "./session.ts";
@@ -202,6 +203,7 @@ function draftPath(reviewsDir: string, version: PlanVersion): string {
 
 /** What an unfinished review of this version autosaved, or nothing. */
 export async function loadDraft(reviewsDir: string, version: PlanVersion): Promise<ReviewDraft> {
+  refuseStateLinks(draftPath(reviewsDir, version));
   let text: string;
   try {
     text = await readFile(draftPath(reviewsDir, version), "utf8");
@@ -234,6 +236,7 @@ export async function loadDraftComments(
 }
 
 async function writeAtomic(path: string, text: string): Promise<void> {
+  refuseStateLinks(path);
   // The pid lets `follow-me clean` tell an abandoned temp file from one being written.
   const temp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   await writeFile(temp, text);
@@ -772,6 +775,7 @@ function hostSession(
     );
     const dir = view.loaded.reviewsDir;
     writes = writes.then(async () => {
+      refuseStateLinks(dir);
       await mkdir(dir, { recursive: true });
       await writeAtomic(file, `${snapshot}\n`);
     });
@@ -839,6 +843,7 @@ function hostSession(
   /** Writes reviews/vN.json and its report once, and removes the autosave. */
   const writeReview = async (finished: Review): Promise<string> => {
     await writes;
+    refuseStateLinks(view.loaded.reviewsDir);
     await mkdir(view.loaded.reviewsDir, { recursive: true });
     await writeAtomic(view.reviewFile, `${JSON.stringify(finished, null, 2)}\n`);
     await writeAtomic(view.reviewFile.replace(/\.json$/, ".md"), await report(finished));
@@ -1179,7 +1184,10 @@ function hostSession(
         );
         const earlier = continued(view, next);
         if (hasWork()) await writeReview(review());
-        else await rm(view.draftFile, { force: true });
+        else {
+          refuseStateLinks(view.draftFile);
+          await rm(view.draftFile, { force: true });
+        }
         const nextIds = new Set<string>(
           next.state.commits.flatMap((c) => (c.concerns ?? []).map((k) => k.id)),
         );

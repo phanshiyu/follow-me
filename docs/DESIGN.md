@@ -98,6 +98,18 @@ and writes `draft.json` itself; follow-me never calls a model. `follow-me plan -
 needs no agent: one `wip: <path>` commit per touched file in diff order, so the pipeline runs on a
 real branch with no planner. `scripts/dogfood.sh` runs it on this repo's last commits in CI.
 
+## The reviewed repository is untrusted
+
+A reviewer runs follow-me in a checkout of a branch someone else wrote, so file names, links and
+file contents there are hostile input.
+
+A branch can commit a symbolic link where follow-me keeps its files, or where
+`install --project` writes the skill. `src/links.ts` checks every part of a path below the repository
+root with `lstat` before follow-me reads, writes or removes it, and refuses a link by name.
+Opening a session or running `clean` also walks all of `.follow-me/`, so a link in another
+branch's session folder stops the command too. The parts of the root itself are the user's own
+and may be links, as `/tmp` is on macOS.
+
 ## Many sessions
 
 State is split so concurrent sessions share nothing they write.

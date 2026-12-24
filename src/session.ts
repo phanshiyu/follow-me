@@ -26,6 +26,7 @@ import {
   repoRoot,
   resolveCommit,
 } from "./git.ts";
+import { refuseLinksWithin, refuseStateLinks } from "./links.ts";
 import {
   isFields,
   isPlanVersion,
@@ -132,6 +133,7 @@ function holding(path: string, token: LockToken): HeldLock {
   return {
     token,
     release: () => {
+      // readJson refuses a linked parent, so the removal below stays inside the session.
       const raw = readJson(path);
       if (isFields<"token">(raw) && raw.token === token) rmSync(path, { force: true });
     },
@@ -150,6 +152,7 @@ function isCode(error: unknown, code: string): boolean {
 function acquireLock(dir: string, branch: string, command: string): HeldLock {
   const path = join(dir, "lock");
   const token = newToken();
+  refuseStateLinks(path);
   mkdirSync(dir, { recursive: true });
   for (let attempt = 0; ; attempt++) {
     const temp = `${path}.${process.pid}.${token}.tmp`;
@@ -254,6 +257,7 @@ export function slugOf(branch: string): string {
 }
 
 function writeText(path: string, text: string): void {
+  refuseStateLinks(path);
   mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(temp, text);
@@ -265,6 +269,7 @@ function writeJson(path: string, value: unknown): void {
 }
 
 function readJson(path: string): unknown {
+  refuseStateLinks(path);
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -280,6 +285,7 @@ function readJson(path: string): unknown {
 }
 
 function versions(dir: string): { version: PlanVersion; path: string }[] {
+  refuseStateLinks(dir);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .flatMap((name) => {
@@ -379,6 +385,7 @@ function makeSession(root: string, dir: string, anchor: SessionAnchor, diff: Dif
 
   const draftVersions = (): PlanVersion[] => {
     const dir = reviewsDir();
+    refuseStateLinks(dir);
     if (!existsSync(dir)) return [];
     return readdirSync(dir).flatMap((name) => {
       const n = Number(/^v([1-9][0-9]*)\.draft\.json$/.exec(name)?.[1]);
@@ -456,7 +463,10 @@ function makeSession(root: string, dir: string, anchor: SessionAnchor, diff: Dif
     },
     coverage: () => readCoverageIn(dir),
     writeCoverage: (coverage) => writeJson(coveragePath(dir), serializeCoverage(coverage)),
-    clearCoverage: () => rmSync(coveragePath(dir), { force: true }),
+    clearCoverage: () => {
+      refuseStateLinks(coveragePath(dir));
+      rmSync(coveragePath(dir), { force: true });
+    },
     lock: (command) => acquireLock(dir, anchor.branch, command),
     adoptLock: (from, command) => adoptLock(dir, from, command),
     lockState: () => readLock(join(dir, "lock")),
@@ -498,6 +508,7 @@ async function locate(repo: string, branch: string | undefined): Promise<Where> 
   const name = branch ?? (await currentBranch(root));
   if (name === null) throw new Error("HEAD is detached; pass --branch <name>");
   const top = join(root, ".follow-me");
+  refuseLinksWithin(root, top);
   mkdirSync(top, { recursive: true });
   try {
     // "wx" creates the file only if it is not there, so no check can go stale before the write.
@@ -574,6 +585,7 @@ export async function openSessionAt(dir: string): Promise<Session> {
   const top = dirname(dir);
   if (basename(top) !== ".follow-me")
     throw new SessionFileError(`${dir} is not a session directory`);
+  refuseLinksWithin(dirname(top), top);
   const anchor = readAnchorIn(dir);
   if (anchor === null) throw new SessionFileError(`${dir} has no session.json`);
   if (slugOf(anchor.branch) !== basename(dir)) {
@@ -674,6 +686,7 @@ export async function cleanSessions(
 ): Promise<string[]> {
   const root = await rootOf(repo);
   const top = join(root, ".follow-me");
+  refuseLinksWithin(root, top);
   const sessions = existsSync(top)
     ? readdirSync(top, { withFileTypes: true })
         .filter((e) => e.isDirectory())
