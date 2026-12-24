@@ -29,6 +29,10 @@ import { makeFixtureRepo } from "./fixture-repo.ts";
 
 const BIN = fileURLToPath(new URL("../bin/follow-me.ts", import.meta.url));
 
+/** A command as the CLI names it for the review of feature in this repo, from anywhere. */
+const named = (dir: string, args = ""): string =>
+  `\`cd ${realpathSync(dir)} && follow-me ${args === "" ? "" : `${args} `}--branch feature\``;
+
 function repoPath(p: string): RepoPath {
   assert.ok(isRepoPath(p));
   return p;
@@ -55,7 +59,13 @@ function cliIn(t: TestContext) {
     const r = spawnSync(BIN, args, {
       cwd: dir,
       encoding: "utf8",
-      env: { ...process.env, HOME: home, FOLLOW_ME_HOME: home, FOLLOW_ME_IDLE_MS: "200" },
+      env: {
+        ...process.env,
+        CLAUDECODE: "",
+        HOME: home,
+        FOLLOW_ME_HOME: home,
+        FOLLOW_ME_IDLE_MS: "200",
+      },
     });
     return { code: r.status, out: r.stdout, err: r.stderr };
   };
@@ -473,9 +483,11 @@ test("on an open review the run reaches the page, outlives a re-plan and goes st
   assert.equal(opened.code, 0, opened.err);
   const url = /^follow-me review: (\S+)$/m.exec(opened.out)?.[1];
   assert.ok(url, opened.out);
-  assert.match(
+  assert.ok(
+    opened.out.includes(
+      `\nnext: if the project has tests, run them with coverage at the tip, lcov to .follow-me/feature/lcov/all.info, and pass it to ${named(repo.dir, "coverage .follow-me/feature/lcov/all.info")}\n`,
+    ),
     opened.out,
-    /^next: if the project has tests, run them with coverage at the tip, lcov to \.follow-me\/feature\/lcov\/all\.info, and pass it to follow-me coverage$/m,
   );
   assert.equal((await getJson(url, "api/coverage")).status, 404);
 
@@ -528,8 +540,8 @@ test("on an open review the run reaches the page, outlives a re-plan and goes st
 
   // The agent's own run is not news for the agent.
   assert.equal(
-    run(repo.dir, "--wait", "0").out,
-    "next: the reviewer is still working; run follow-me again to keep listening\n",
+    run(repo.dir, "--wait", "0").out.replace(/^no reply yet: .*\n/, ""),
+    `next: the reviewer is still working; run ${named(repo.dir)} again to keep listening\n`,
   );
 
   // A new plan for the same tip reorders commits and leaves every mark where it was.
@@ -579,7 +591,8 @@ test("a state map asks for one run per test, lcov under .follow-me, until a per-
   const url = /^follow-me review: (\S+)$/m.exec(opened.out)?.[1];
   assert.ok(url, opened.out);
   const dir = ".follow-me/feature/lcov";
-  const perTest = `the state machine needs one coverage run per test: follow-me coverage --reset, then for each test run it alone with lcov to ${dir}/<n>.info and follow-me coverage ${dir}/<n>.info --test "<test name>" --at <path:line where it is declared>; then run follow-me again`;
+  const eachRun = `follow-me coverage ${dir}/<n>.info --test "<test name>" --at <path:line where it is declared> --branch feature`;
+  const perTest = `the state machine needs one coverage run per test: ${named(repo.dir, "coverage --reset")}, then for each test run it alone with lcov to ${dir}/<n>.info and \`${eachRun}\`; then run ${named(repo.dir)} again`;
 
   const asked = await fetch(new URL("api/comments", url), {
     method: "POST",
@@ -631,8 +644,8 @@ test("a state map asks for one run per test, lcov under .follow-me, until a per-
   assert.doesNotMatch(test1.out, /next:/);
   run(repo.dir, "--wait", "0");
   assert.equal(
-    run(repo.dir, "--wait", "0").out,
-    "next: the reviewer is still working; run follow-me again to keep listening\n",
+    run(repo.dir, "--wait", "0").out.replace(/^no reply yet: .*\n/, ""),
+    `next: the reviewer is still working; run ${named(repo.dir)} again to keep listening\n`,
   );
   assert.equal(git("status", "--porcelain"), "");
   await fetch(new URL("api/end", url), { method: "POST" });

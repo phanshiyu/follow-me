@@ -273,6 +273,8 @@ export function Turn({
 }
 
 const QUIET_MS = 5 * 60_000;
+const WAITING_LINE =
+  "mt-3 flex items-center gap-1.5 font-serif text-entry text-muted-foreground italic leading-5";
 
 /**
  * What the reviewer waits on after their turn. With a listening agent the answer is coming; with
@@ -293,17 +295,14 @@ export function WaitingLine({
   const quiet = sent !== null && now - sent > QUIET_MS;
   const away = agent === null ? quiet : !agent.listening;
   return (
-    <p
-      role="status"
-      data-waiting={away ? "away" : "listening"}
-      className="mt-3 flex items-center gap-1.5 font-serif text-entry text-muted-foreground italic leading-5"
-    >
+    <p role="status" data-waiting={away ? "away" : "listening"} className={WAITING_LINE}>
       {away ? (
         <>
           <MoonIcon aria-hidden className="size-3.5 shrink-0" />
           <span>
-            {agent === null ? "No reply yet. " : ""}Your agent picks this up the next time it runs
-            follow-me.
+            {agent?.rested
+              ? "Your agent stopped listening after a long quiet spell. Ask it to pick this up."
+              : `${agent === null ? "No reply yet. " : ""}Your agent picks this up the next time it runs follow-me.`}
           </span>
         </>
       ) : (
@@ -331,6 +330,38 @@ function WaitingFor({ comment }: { comment: WireComment }) {
   const since = waitingSince(comment);
   return since === null ? null : <WaitingLine since={since} drawing={comment.draw === true} />;
 }
+
+/**
+ * That an agent has been handed this thread. It sits at the end of the actions row, which is there
+ * already, so its arrival moves nothing. Whoever picked it up may be gone since, so then it says
+ * that too: the mark alone must not promise an answer.
+ */
+function PickedUp({ id }: { id: string }) {
+  // Null while the thread is not picked up, so presence changes render only the marks on show.
+  const agent = useReviewSelect((view) => {
+    if (!view.pickedUp.has(id)) return null;
+    if (view.agent === null || view.agent.listening) return "here";
+    return view.agent.rested ? "rested" : "away";
+  });
+  if (agent === null) return null;
+  return (
+    <span
+      role="status"
+      data-picked-up={agent}
+      title={GONE[agent]}
+      className="meta ml-auto flex min-w-0 items-center gap-1 self-center text-muted-foreground"
+    >
+      <CheckIcon aria-hidden className="size-3.5 shrink-0" />
+      <span className="truncate">{agent === "here" ? "Picked up" : "Picked up · agent away"}</span>
+    </span>
+  );
+}
+
+const GONE = {
+  here: undefined,
+  away: "Your agent picks this up the next time it runs follow-me.",
+  rested: "Your agent stopped listening after a long quiet spell. Ask it to pick this up.",
+} as const;
 
 /** "Resolve" the same everywhere: a quiet button with a check. */
 export function ResolveButton({ onClick }: { onClick: () => void }) {
@@ -691,6 +722,7 @@ export function ThreadCard({
             Reply
           </WriteButton>
           <ResolveButton onClick={() => void resolve(true)} />
+          <PickedUp id={comment.id} />
         </div>
       )}
     </Card>

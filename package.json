@@ -45,7 +45,7 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit && tsc --noEmit -p ui",
-    "test": "node --test 'src/**/*.test.ts' 'test/**/*.test.ts'",
+    "test": "node --test --import ./test/guard-home.ts 'src/**/*.test.ts' 'test/**/*.test.ts'",
     "ui:dev": "vite --config ui/vite.config.ts",
     "ui:build": "vite build --config ui/vite.config.ts",
     "ui:test": "vitest run --config ui/vite.config.ts",

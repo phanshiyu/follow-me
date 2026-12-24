@@ -76,6 +76,8 @@ export type State = {
   readonly dismissedOffers?: readonly OfferId[];
   /** Whether an agent is listening right now; absent from a server that does not say. */
   readonly agent?: AgentPresence;
+  /** Threads an agent has been handed and not answered; absent from a server that does not say. */
+  readonly pickedUp?: readonly CommentId[];
   readonly excluded?: {
     readonly comments: readonly CommentId[];
     readonly concerns: readonly ConcernId[];

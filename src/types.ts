@@ -675,7 +675,12 @@ export type ServerRecord = {
  * ISO time this last changed. The page reads it from api/state and from `agent` frames on its own
  * stream, which only a stream opened with `presence=1` receives, so an agent's stream never does.
  */
-export type AgentPresence = { readonly listening: boolean; readonly since: string };
+export type AgentPresence = {
+  readonly listening: boolean;
+  readonly since: string;
+  /** It gave up after a long quiet spell, and listens again only once the user talks to it. */
+  readonly rested?: boolean;
+};
 
 export type HostedSummary = {
   readonly id: SessionId;

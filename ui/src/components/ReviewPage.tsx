@@ -302,7 +302,9 @@ function AgentPill() {
       tip={
         listening
           ? "Your agent is waiting on follow-me, so it sees questions and flags the moment you send them."
-          : "Your agent isn't running follow-me right now. What you send waits until it does."
+          : agent.rested
+            ? "Your agent stopped listening after a long quiet spell. Ask it to listen again."
+            : "Your agent isn't running follow-me right now. What you send waits until it does."
       }
     >
       <span

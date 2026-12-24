@@ -1,30 +1,36 @@
 ---
 name: follow-me
 description: Review a branch with the user, hunk by hunk in a local page, and carry the review to the merge request. Use when the user asks to review, split, clean up or reorder a branch's commits, to read someone else's branch, or to post a follow-me review to GitLab or GitHub.
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: "command -v follow-me >/dev/null && follow-me hook; true"
 ---
 # follow-me
-follow-me is interactive. After it launches the review page, keep running `follow-me` until it prints the report. Each run waits up to 90 seconds for the reviewer.
-Do not stop, do not summarise, and do not ask the user whether to continue. The user is on the page.
+follow-me is interactive: the user is on the page. Never make them prompt you to listen.
+- Claude Code: when told, run the `follow-me wait` command given with `run_in_background: true`, `timeout: 7200000`; you may then end your turn. When it wakes you, run what it names, start the listener again, then deal with what came in.
+- Elsewhere: run `follow-me` again and again until the report, without stopping or asking. `--wait 240` listens longer if your command time limit allows. If background commands wake you, use `follow-me wait` as above.
 
-The user never types a follow-me command. If `follow-me` is not on PATH, tell them to run `npm i -g @shiyuphan/follow-me`; otherwise you run everything. They use the page, press Submit, and ask you to post the review.
-1. From the repo root run `follow-me`. It does the next missing thing, prints what happened, and ends with a `next:` line. Do what it says, then run `follow-me` again.
-2. When it says to write `.follow-me/<slug>/draft.json` from `prompt.md`, read the prompt, write the draft as "Writing the draft" below says, and run `follow-me` (it prints every issue in an invalid draft; a valid one opens the page at once, then the syntax checks run and the split is written). If it then names files that do not parse, fix the draft as `next:` says: the page takes it as a new plan version and loses nothing.
-3. When it prints the review page URL, tell the user once and keep running `follow-me`. Each call listens up to 90 seconds and prints what the user flagged or asked, with comment ids, the moment they post it.
-4. Answer a question in place with `follow-me reply <id> --body "<markdown>" [--diagram file]` (Mermaid source for a picture). Start a thread yourself with `follow-me explain [--commit n] [--unit id] [--lines a-b] --body "..."`. To point at code, write `path:a-b` (tip lines, as `show` numbers them, not `[n]`) or `path:a-b@3` in backticks: the page makes each a chip that highlights and jumps, and a numbered list with one per item a walkthrough.
-5. When the user asks for a code change, make it on the original branch and commit it there. Then run `follow-me`. It carries the plan over, asks you to place any new units in the draft, and swaps the open page to the new code with the thread kept. Then `follow-me reply <id>` on that comment saying what changed and where (file and line), and run `follow-me` again.
-6. Repeat until it prints the report and `next: done`. Fix each issue in the code, or say why you decline. On someone else's branch you only report.
-7. Never run `git rebase` or `reset` for this, and never touch the `-split` branch. The only commits you make are the requested fixes on the original branch.
-8. To see code or a thread follow-me names by ref (`h_…`, `c_…`, `k_…`, `path:a-b`, `path:a-b@3` for commit 3, `path:a-b@base`), run `follow-me show <ref>` instead of reading files. `follow-me show <name>` prints where a function or type is defined and the commit it lands in. A file in the working tree is the tip, not the commit the reviewer is reading.
+You run every follow-me command (if it is not on PATH, tell the user to run `npm i -g @shiyuphan/follow-me`). They use the page, press Submit, and ask you to post the review.
+1. From the repo root run `follow-me`: it does the next missing thing and ends with a `next:` line. Do what it says.
+2. When it says to write `.follow-me/<slug>/draft.json` from `prompt.md`, read the prompt, write the draft as "Writing the draft" below says, and run `follow-me`: a valid draft opens the page at once, then is checked and split. If files do not parse, fix the draft as `next:` says; the page keeps the comments.
+3. Tell the user the review page URL once.
+4. Answer a question in place with `follow-me reply <id> --body "<markdown>" [--diagram file]` (Mermaid). Start a thread yourself with `follow-me explain [--commit n] [--unit id] [--lines a-b] --body "..."`. To point at code, write `path:a-b` (tip lines, as `show` numbers them, not `[n]`) or `path:a-b@3` in backticks: the page makes each a chip that highlights and jumps, and a numbered list with one per item a walkthrough.
+5. Hand a code change to a background subagent if you can, one at a time, so you can still answer. It edits and commits on the original branch in this checkout, and never runs `follow-me`. Do not reply that it is done until the commit is in; an earlier "on it" takes `--interim`. Then run `follow-me`: it carries the plan over, asks you to place new units in the draft, and swaps the open page to the new code with threads kept. Then `follow-me reply <id>` saying what changed and where (file and line).
+6. Reply to every comment, if only to say noted. When it prints the report and `next: done`, fix each issue in the code, or say why you decline. On someone else's branch you only report.
+7. Never run `git rebase` or `reset` for this, and never touch the `-split` branch. Commit only the requested fixes.
+8. For code or a thread named by ref (`h_…`, `c_…`, `k_…`, `path:a-b`, `path:a-b@3` for commit 3, `path:a-b@base`), run `follow-me show <ref>`, and `follow-me show <name>` for where a function or type is defined and in which commit. Don't read files instead: they hold the tip, not the commit being reviewed.
 ## Coverage
 When a review opens and the project has a test command, run it with coverage at the tip, lcov into the directory `follow-me` names, and pass it to `follow-me coverage`. Once you reply with a `--map`, also run each test alone with `--test` and `--at`, as `follow-me` then prints. Do this again after the tip moves.
 ## Diagrams
 Draw a `diagram` in the draft wherever a picture helps the reviewer more than reading: data crossing modules, a state machine, a call sequence, or the before and after shape of a structure. Skip code that reads plainly. Offer instead only a picture you are unsure they want: `"offers": [{ "kind": "state-machine" | "sequence" | "diagram", "label": "Draw UploadButton as a state machine" }]` on a commit or a unit object, labelled with the thing, never an id; at most one per commit and three per plan. When `follow-me` says the reviewer accepted an offer or asked for a diagram, reply with `--diagram` (Mermaid); with a stateDiagram-v2 also `--map <file>`: JSON `{ "states": { "Uploading": ["src/upload.tsx:30-41"] }, "transitions": [{ "from": "Idle", "to": "Uploading", "event": "click", "at": ["src/upload.tsx:28"] }] }`, tying every state and transition to tip lines. Map a state to the code that runs in it, else the line that enters it; a transition to the line that performs it (the assignment or dispatch), never its guard; a self-loop to the line only that path runs, such as its `return`. Never describe coverage yourself; the page derives it.
 ## Writing the draft
-prompt.md holds the session: the draft path, base and tip, the check command, the units, and the comments to answer. This section is how to write the draft from it. Commits are numbered from 1 everywhere.
+prompt.md holds the session. This section is how to write the draft from it. Commits are numbered from 1 everywhere.
 Author mode ("plan the commits"): You are reordering a finished branch into a series of commits that a reader can follow as the author's thought process. The final tree is fixed. You only decide how its change lines are grouped and ordered.
 Reviewer mode ("tell the story of this branch"): The reader is a reviewer meeting this branch for the first time. They will read it commit by commit and comment on the code itself. The final tree is fixed. You decide how its change lines are grouped and ordered, and why each step is there.
 ### Order: top-down
-Order the commits top-down, like a newspaper: the top level says what happens, the lower levels say how. A reviewer checks the business logic and the sequence before the helpers, so a wrong architecture shows up before anyone reads edge cases.
+Order the commits top-down: what happens before how, so a wrong architecture shows up before anyone reads edge cases.
 1. Pure moves and renames first. They are noise that makes every later diff readable.
 2. Then the entry point and the main flow, the what: the top-level function, handler, command or component the change exists for, even though it calls things that do not exist yet.
 3. Then each step it calls, in the order it calls them.
@@ -86,6 +92,6 @@ A question is not a request to change the plan. Answer it by explaining, not by 
 
 A comment on a context row (marked `>` with no + or -) is about code this branch leaves alone or depends on. The plan cannot move it, so do not move lines because of it. Answer a question with an explanation, or point at the commit that last touched those lines. Answer a change request as a code issue, not by reordering.
 ### When the branch moved
-prompt.md then starts with what changed since the last plan. The draft already holds that plan on the new tip: every unit whose hunk did not change keeps its commit, and any commit left with no unit was dropped. Put each new unit into a commit, an existing one or a new one, and keep the rest as it is. Unchanged units are listed one line each; `follow-me show <id>` prints one in full. For each comment on a hunk that changed, write a response saying what you changed, and post the same with `follow-me reply <id>`.
+prompt.md then starts with what changed since the last plan. The draft already holds that plan on the new tip: every unit whose hunk did not change keeps its commit, and any commit left with no unit was dropped. Put each new unit into a commit, an existing one or a new one, and keep the rest as it is. `follow-me show <id>` prints an unchanged one in full. For each comment on a hunk that changed, write a response saying what you changed, and post the same with `follow-me reply <id>`.
 ## Porting a review
 Only when the user asks to post the review: read `porting.md` beside this file and follow it.

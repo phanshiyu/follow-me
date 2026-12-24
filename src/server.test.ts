@@ -1660,3 +1660,108 @@ test("a PUT that changes the words stamps editedAt, and a client cannot claim on
   const review = JSON.parse(await readFile(join(run.dir, "v3.json"), "utf8"));
   assert.equal(review.comments[0].editedAt, changed.editedAt);
 });
+
+test("a server with a listener open for longer than its idle time stays up until the review ends", async (t) => {
+  const dir = await tempDir(t);
+  const host = await serve(t, fixedLoader(new Map([[dir, twoCommitState()]])), 100);
+  const { summary } = await host.register(registration(dir));
+  const url = new URL(summary.url, host.url).href;
+  let stopped = false;
+  void host.closed.then(() => {
+    stopped = true;
+  });
+
+  // Six polls one after another, well past the idle time, as a background listener makes them.
+  for (let i = 0; i < 6; i++) await eventsOf(url, 0, 150);
+  assert.equal(stopped, false);
+  const waiting = eventsOf(url, 0, 30_000);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(stopped, false);
+  await fetch(new URL("api/end", url), { method: "POST" });
+  const woken = await waiting;
+  assert.equal(woken.events.at(-1)?.type, "ended");
+  await host.closed;
+});
+
+test("presence: a handoff keeps the agent listening until its next listener is due", async (t) => {
+  const dir = await tempDir(t);
+  const host = await startServer({
+    port: 0,
+    idleMs: 60_000,
+    load: fixedLoader(new Map([[dir, twoCommitState()]])),
+    agentGraceMs: 50,
+    handoffMs: 4_000,
+  });
+  t.after(() => host.close());
+  const { summary } = await host.register(registration(dir));
+  const url = new URL(summary.url, host.url).href;
+  const listening = async () =>
+    (await jsonOf(await fetch(new URL("api/state", url)))).agent.listening;
+  const after = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  await eventsOf(url, 0, 20);
+  await fetch(new URL("api/handoff", url), { method: "POST" });
+  // Far past the grace, well inside the handoff, with room for a loaded machine.
+  await after(500);
+  assert.equal(await listening(), true);
+  // A listener that comes and goes meanwhile does not cut the handoff short.
+  await eventsOf(url, 0, 20);
+  await after(300);
+  assert.equal(await listening(), true);
+  await after(4_000);
+  assert.equal(await listening(), false);
+});
+
+test("pickup: only pages hear it, unknown and answered threads are left out, a reply drops it", async (t) => {
+  const run = await start(t, twoCommitState());
+  const { id } = await jsonOf(await post(run.url, "api/comments", newComment("first")));
+  const page = await fetch(new URL("api/events/stream?since=0&presence=1", run.url));
+  const reader = page.body?.getReader();
+  assert.ok(reader);
+  t.after(() => reader.cancel());
+
+  const marked = await jsonOf(await post(run.url, "api/pickup", { ids: [id, "c_zzzzzz", 7] }));
+  assert.deepEqual(marked, { pickedUp: [id] });
+  assert.equal((await post(run.url, "api/pickup", {})).status, 400);
+  // It is no event of the log, so a listener never reads it.
+  const log = await eventsOf(run.url, 0, 0);
+  assert.deepEqual(
+    log.events.map((e: { type: string }) => e.type),
+    ["comment"],
+  );
+
+  await post(run.url, `api/comments/${id}/replies`, { author: "reviewer", body: "Hello?" });
+  assert.deepEqual((await jsonOf(await fetch(new URL("api/state", run.url)))).pickedUp, [id]);
+  await post(run.url, `api/comments/${id}/replies`, { author: "agent", body: "Yes." });
+  assert.deepEqual((await jsonOf(await fetch(new URL("api/state", run.url)))).pickedUp, []);
+  const late = await jsonOf(await post(run.url, "api/pickup", { ids: [id] }));
+  assert.deepEqual(late, { pickedUp: [] });
+});
+
+test("presence: a listener that rests shows the agent away and says so, until one returns", async (t) => {
+  const dir = await tempDir(t);
+  const host = await startServer({
+    port: 0,
+    idleMs: 60_000,
+    load: fixedLoader(new Map([[dir, twoCommitState()]])),
+    agentGraceMs: 50,
+    handoffMs: 60_000,
+  });
+  t.after(() => host.close());
+  const { summary } = await host.register(registration(dir));
+  const url = new URL(summary.url, host.url).href;
+  const agent = async () => (await jsonOf(await fetch(new URL("api/state", url)))).agent;
+
+  await eventsOf(url, 0, 20);
+  await fetch(new URL("api/handoff", url), { method: "POST" });
+  await fetch(new URL("api/rest", url), { method: "POST" });
+  // It said it is leaving, so no handoff holds it.
+  const rested = await agent();
+  assert.deepEqual([rested.listening, rested.rested], [false, true]);
+
+  const back = eventsOf(url, 0, 400);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const returned = await agent();
+  assert.deepEqual([returned.listening, returned.rested], [true, undefined]);
+  await back;
+});

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
+import { countRenders } from "../test/devtools.ts";
 import { aComment, aHunk, aLongState, aLongTalk, aReply, aState, HUNK } from "../test/factories.ts";
 import { goToCommit } from "../test/pages.ts";
 import { renderReview } from "../test/render.tsx";
@@ -124,6 +125,65 @@ test("an open question waits for the agent and says whether it is listening", as
     reply: aReply({ id: JSON.parse('"r_dddddd"') }),
   });
   await expect.element(waitingLine()).not.toBeInTheDocument();
+});
+
+const cardHeight = (name: string): number =>
+  page.getByRole("article", { name, exact: true }).element().getBoundingClientRect().height;
+
+test("a flag the agent was handed says so, until the agent replies, and nothing moves", async () => {
+  const { kind: _asked, ...rest } = aComment();
+  const flag = { ...rest, severity: "minor" as const };
+  const card = page.getByRole("article", { name: "Thread", exact: true });
+  const { server } = await renderReview(aState({ comments: [flag] }));
+  // A flag waits for nothing, so nothing is said until an agent has it.
+  await expect.element(card.getByRole("button", { name: "Reply" })).toBeInTheDocument();
+  await expect.element(card.getByRole("status")).not.toBeInTheDocument();
+  const before = cardHeight("Thread");
+
+  server.presence(true);
+  const renders = countRenders();
+  server.pickup([flag.id]);
+  await expect.element(card.getByRole("status")).toHaveTextContent("Picked up");
+  expect(cardHeight("Thread")).toBe(before);
+  // Only the mark renders for it: not the card, nor anything of the page around it.
+  expect([renders("PickedUp"), renders("ThreadCard"), renders("Hunk")]).toEqual([1, 0, 0]);
+
+  // Nobody is listening any more, so the mark alone must not promise an answer.
+  server.presence(false);
+  await expect.element(card.getByRole("status")).toHaveTextContent("Picked up · agent away");
+  expect(cardHeight("Thread")).toBe(before);
+
+  server.push({
+    type: "reply",
+    commentId: flag.id,
+    reply: aReply({ id: JSON.parse('"r_dddddd"') }),
+  });
+  server.pickup([]);
+  await expect.element(card.getByRole("status")).not.toBeInTheDocument();
+});
+
+test("a picked up question keeps its waiting line, which says when nobody is listening", async () => {
+  const fresh = aComment({ createdAt: new Date().toISOString() });
+  const { server } = await renderReview(aState({ comments: [fresh] }));
+  server.presence(true);
+  await expect.element(thread().getByText("Waiting for the agent")).toBeInTheDocument();
+  const before = cardHeight("Question thread");
+  server.pickup([fresh.id]);
+  await expect.element(thread().getByText("Picked up")).toBeInTheDocument();
+  await expect.element(thread().getByText("Waiting for the agent")).toBeInTheDocument();
+  expect(cardHeight("Question thread")).toBe(before);
+
+  server.presence(false);
+  await expect.element(thread().getByText("Picked up · agent away")).toBeInTheDocument();
+  await expect
+    .element(thread().getByText("Your agent picks this up the next time it runs follow-me."))
+    .toBeInTheDocument();
+
+  // It gave up after a long quiet spell, so waiting will not bring it back.
+  server.presence(false, true);
+  await expect
+    .element(thread().getByText(/stopped listening after a long quiet spell\. Ask it to/))
+    .toBeInTheDocument();
 });
 
 test("without word from the server, a question unanswered for five minutes says when it is picked up", async () => {
