@@ -56,6 +56,8 @@ export type Drafted = {
 export type DraftPlanOptions = {
   /** The message of the last commit, which takes the lines no commit has. */
   readonly unplaced: string;
+  /** The plan's commit that takes those lines instead. */
+  readonly into?: number;
   /** Leave out commits the draft emptied, as writing them would make empty commits. */
   readonly dropEmpty: boolean;
 };
@@ -64,6 +66,8 @@ export type DraftPlan = {
   readonly file: PlanFile;
   /** Commits left out for being empty, with what was said on them. */
   readonly dropped: readonly PlannedCommit[];
+  /** Which commit of the drafted view each commit of the file is. */
+  readonly pages: readonly number[];
 };
 
 const planOwners = new WeakMap<ValidPlan, ReadonlyMap<string, number>>();
@@ -437,17 +441,17 @@ export function draftPlan(drafted: Drafted, options: DraftPlanOptions): DraftPla
     titles.set(title, nth + 1);
     return commitId(message, nth);
   };
+  const { into } = options;
+  if (into !== undefined && plan.commits[into] === undefined) {
+    throw new Error(`the plan has no commit ${into + 1}`);
+  }
   const commits = plan.commits.map((old) => {
     const fresh = nextId(old.message);
     const id = plan.file.commits[old.index]?.id ?? fresh;
-    return commitOf(
-      old,
-      id,
-      changes.filter((c) => c.commit === old.index),
-      keys,
-    );
+    const mine = (c: Change) => c.commit === old.index || (c.commit === null && into === old.index);
+    return commitOf(old, id, changes.filter(mine), keys);
   });
-  const loose = changes.filter((c) => c.commit === null);
+  const loose = into === undefined ? changes.filter((c) => c.commit === null) : [];
   if (loose.length > 0) {
     const units = new Map<UnitId, number[] | null>();
     for (const { unit, change } of loose) {
@@ -470,5 +474,49 @@ export function draftPlan(drafted: Drafted, options: DraftPlanOptions): DraftPla
       ...(files.length === 0 ? {} : { files }),
     },
     dropped: commits.filter(empty),
+    pages: commits.flatMap((c, i) => (empty(c) ? [] : [i])),
   };
+}
+
+export type Difference = { readonly commit: number; readonly path: RepoPath };
+
+/**
+ * Where a written commit would not hold what the page shows for it: the drafted rows, and the
+ * plan's own for a file the draft left alone. commit is the page's. unshown are files the reader
+ * committed by name, whose lines the page never had.
+ */
+export function differsFromPage(
+  drafted: Drafted,
+  made: DraftPlan,
+  written: ValidPlan,
+  into: number | undefined,
+  unshown: ReadonlySet<RepoPath>,
+): Difference[] {
+  const { plan, diff, rows } = drafted;
+  const loose = into ?? plan.commits.length;
+  const paths = [...new Set([...diff.textFiles.keys(), ...rows.keys()])];
+  const shown = paths
+    .filter((path) => !unshown.has(path))
+    .flatMap((path) => {
+      const old = diff.textFiles.get(path);
+      const file = rows.get(path) ?? (old === undefined ? null : plannedRows(plan, diff, old));
+      if (file === null) return [];
+      const placed = file.rows.map((row) =>
+        row.op === " " || row.commit !== null ? row : { ...row, commit: loose },
+      );
+      return [{ path, rows: placed }];
+    });
+  /** What the written commits so far have put at each path. */
+  const now = new Map<RepoPath, string>();
+  return written.commits.flatMap((commit, k) => {
+    for (const change of commit.changes) {
+      if (change.op === "write") now.set(change.path, change.bytes);
+      else if (change.op === "delete") now.set(change.path, "");
+    }
+    const page = made.pages[k] ?? loose;
+    return shown.flatMap(({ path, rows }): Difference[] => {
+      const bytes = now.get(path) ?? linesAt(rows, -1).join("");
+      return bytes === linesAt(rows, page).join("") ? [] : [{ commit: page, path }];
+    });
+  });
 }
