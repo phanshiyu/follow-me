@@ -897,7 +897,8 @@ the review ends, whichever page is showing, so it outlasts the server.
 
 Being built in steps. During a review of the author's own branch the page shows the working tree:
 a save appears in the commit it belongs to, marked as draft, with no commit, plan or check first. The
-server sends it to pages; the page does not draw it yet.
+commit that writes the draft as the page shows it is not built yet, so the agent still commits each
+fix and runs `follow-me`, as before.
 
 **Why a plan has to store lines.** git's diff of base and tip cannot always say what the page shows.
 Take base `A B C D`, where commit 1 deletes B, commit 2 deletes C, and both lines are then put back
@@ -949,6 +950,26 @@ worker and the draft pauses.
 in `api/state`: the changed files as units of the draft's diff, with which commit takes which lines,
 what each commit says, and the names. `rev` and `prevRev` let a page see a gap. The rows are saved in
 `reviews/vN.view.json` so line ids and placements outlast a restart.
+
+**On the page.** The draft is laid over the plan in one place (`ui/src/lib/draft.ts`), and whatever a
+save did not touch stays the same object, so a one-line save renders one hunk. A save of many files is
+drawn a few files at a time, those on screen first. A saved row has a dotted
+edge and flashes once; its file and the header say there is a draft. Lines in no commit, and the names
+of files that are not shown, sit in "Not in a commit yet". The page never scrolls by itself: it holds
+what is on screen where it is, and offers a button to a change that landed out of view. A half-typed
+box keeps its words, caret and focus when its row moves or goes.
+
+**Comments.** A hunk's id changes with its lines, so a comment also keeps the ids of its rows and of
+those around them. The server finds them again after each save, says the code changed when a row was
+edited or removed, and moves a comment whose lines are all gone to the nearest row. `show`, `report`,
+`explain` and the listener read the same draft, so they name the lines the page shows. An agent's
+reference to tip lines carries their row ids too, and reads as stale once those lines change.
+
+**Across a swap.** A new plan numbers its added lines from the start, so a name from the old one would
+point at another line. When a version loads, what was last shown is written to `reviews/vN.from.json`,
+and the new plan's rows take their names from it: a line keeps its name when its words occur once, or
+when the lines on both sides kept theirs. Nothing else is matched. A box whose line cannot be found
+moves to the foot of the screen with its words, and lines that changed commit are said there too.
 
 **Restarts.** The server keeps `sessions.json` beside `server.json` while it runs. After a crash the
 next server answers `503 starting` for those sessions until each is loaded, never 404, and tries no
