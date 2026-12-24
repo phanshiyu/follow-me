@@ -3,7 +3,14 @@ import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef } from "
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { sectionLabel, titleOf } from "../lib/commit.ts";
-import { describeEntry, groupsOf, type Marks, unreadByCommit, viewedOf } from "../lib/outline.ts";
+import {
+  describeEntry,
+  groupsOf,
+  type Marks,
+  openThreadsOf,
+  unreadByCommit,
+  viewedOf,
+} from "../lib/outline.ts";
 import { badgesOf } from "../lib/stack.ts";
 import { bareTitle } from "../lib/title.ts";
 import { fromPointer, scrollToCommit, useCoverage, useCurrent, usePage } from "../page.tsx";
@@ -44,6 +51,15 @@ export function useMarks(): readonly Marks[] {
     isViewed,
     coverage,
   ]);
+}
+
+/** The review's open threads, the one figure the title page, the end card and Submit give. */
+export function useOpenThreads(marks: readonly Marks[]): number {
+  const { state } = useReview();
+  const { resolved } = usePage();
+  const lost = usePlacements().filter((p) => p.commit === null);
+  const general = state.comments.filter((c) => c.anchor.kind === "plan");
+  return openThreadsOf(marks, [...general, ...lost.map((p) => p.comment)], resolved);
 }
 
 /** Up, Down, Home and End move between the index's commits; only the current one is a tab stop. */

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 /** A load this quick shows nothing; a slower one shows the page's shape. */
 const SKELETON_AFTER_MS = 150;
 
-const bar = "rounded-md bg-muted motion-safe:animate-pulse";
+const bar = "rounded-md bg-hairline/60 motion-safe:animate-pulse";
 
 /** The page's outline while the review loads: header, commit list and three blocks of code. */
 export function Loading() {
@@ -25,23 +25,31 @@ export function Loading() {
             <div className={`${bar} h-7 w-28`} />
           </div>
           <div className="flex">
-            <div className="hidden w-[264px] shrink-0 space-y-3 border-border border-r px-5 py-6 sm:block">
+            {/* The rail below 1280px, the open index above, as the page starts. */}
+            <div className="hidden w-11 shrink-0 border-border border-r py-6 sm:block min-[1280px]:w-[264px] min-[1280px]:space-y-3 min-[1280px]:px-5">
               {[70, 90, 60, 80, 50, 75].map((width) => (
-                <div key={width} className={`${bar} h-3`} style={{ width: `${width}%` }} />
+                <div
+                  key={width}
+                  className={`${bar} h-3 max-[1279px]:hidden`}
+                  style={{ width: `${width}%` }}
+                />
               ))}
             </div>
-            <div className="mx-auto w-full max-w-[1100px] space-y-8 px-3 pt-16 pb-6 sm:px-6 folio:pl-[5.25rem]">
-              <div className="max-w-[560px] space-y-3">
-                <div className={`${bar} h-3 w-20`} />
-                <div className={`${bar} h-9 w-80`} />
-                <div className={`${bar} h-4 w-64`} />
-              </div>
-              {[0, 1, 2].map((block) => (
-                <div key={block} className="space-y-2">
-                  <div className={`${bar} h-4 w-56`} />
-                  <div className={`${bar} h-40`} />
+            {/* The review page's own column, so nothing shifts when it arrives. */}
+            <div className="min-w-0 flex-1">
+              <div className="mx-auto max-w-[1100px] space-y-8 px-3 pt-10 pb-6 sm:px-6 folio:pl-[5.25rem] min-[1280px]:max-w-[1360px]">
+                <div className="max-w-[680px] space-y-3">
+                  <div className={`${bar} h-3 w-28`} />
+                  <div className={`${bar} h-12 w-96 max-w-full`} />
+                  <div className={`${bar} h-4 w-64`} />
                 </div>
-              ))}
+                {[0, 1, 2].map((block) => (
+                  <div key={block} className="max-w-[680px] space-y-2">
+                    <div className={`${bar} h-4 w-56`} />
+                    <div className={`${bar} h-40`} />
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>

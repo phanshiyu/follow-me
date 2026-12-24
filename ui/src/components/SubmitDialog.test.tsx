@@ -47,13 +47,13 @@ const dialog = () => page.getByRole("dialog");
 test("the dialog sums up the review and decides each concern on its own", async () => {
   const { server } = await renderReview(reviewed());
   server.on("POST", /^\/api\/concerns\//, () => ({}));
-  await page.getByRole("button", { name: "Submit review" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Submit review" }).click();
   await expect.element(dialog().getByRole("button", { name: /^1 Flags/ })).toBeVisible();
   await expect.element(dialog().getByRole("button", { name: /^1 Questions/ })).toBeVisible();
   await expect.element(dialog().getByRole("button", { name: /^0 of 8 Read/ })).toBeVisible();
   // Two concerns are quick to decide one at a time.
   await expect.element(dialog().getByRole("button", { name: "Keep all" })).not.toBeInTheDocument();
-  await expect.element(dialog().getByText("2 agent concerns undecided")).toBeVisible();
+  await expect.element(dialog().getByText("2 concerns to decide")).toBeVisible();
 
   await dialog().getByRole("button", { name: "Dismiss: mul is left unguarded." }).click();
   expect(server.calls.filter((c) => c.method === "POST").map((c) => [c.path, c.body])).toEqual([
@@ -63,14 +63,14 @@ test("the dialog sums up the review and decides each concern on its own", async 
 
 test("a figure or a concern closes the dialog and goes to what it names", async () => {
   await renderReview(reviewed());
-  await page.getByRole("button", { name: "Submit review" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Submit review" }).click();
   await dialog()
     .getByRole("button", { name: /^1 Questions/ })
     .click();
   await expect.element(dialog()).not.toBeInTheDocument();
   await expect.poll(() => document.activeElement?.closest("section")?.id ?? null).toBe("commit-6");
 
-  await page.getByRole("button", { name: "Submit review" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Submit review" }).click();
   await dialog()
     .getByRole("button", { name: /^mul is left unguarded/ })
     .click();
@@ -106,7 +106,7 @@ test("on a short window the buttons stay in view and the body scrolls", async ()
   try {
     await renderReview(reviewed());
     await userEvent.keyboard("{Meta>}{Shift>}{Enter}{/Shift}{/Meta}");
-    const submit = dialog().getByRole("button", { name: /^Submit and hand off/ });
+    const submit = dialog().getByRole("button", { name: /^Submit review/ });
     await expect.element(submit).toBeVisible();
     await expect
       .poll(() => submit.element().getBoundingClientRect().bottom)
@@ -114,4 +114,19 @@ test("on a short window the buttons stay in view and the body scrolls", async ()
   } finally {
     await page.viewport(1280, 900);
   }
+});
+
+test("the title page and the dialog count the same open threads, the branch's included", async () => {
+  const state = aGuardedState({
+    comments: [
+      aComment({ id: JSON.parse('"c_aaaaaa"') }),
+      aComment({ id: JSON.parse('"c_pppppp"'), anchor: { kind: "plan" } }),
+    ],
+  });
+  await renderReview(state);
+  await expect
+    .element(page.getByRole("region", { name: "Branch" }).getByText(/· 2 open threads/))
+    .toBeVisible();
+  await page.getByRole("banner").getByRole("button", { name: "Submit review" }).click();
+  await expect.element(dialog().getByRole("button", { name: /^2 Open threads/ })).toBeVisible();
 });

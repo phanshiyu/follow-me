@@ -93,7 +93,10 @@ function stepThread(dir: 1 | -1): string | null {
   if (card === undefined) return null;
   landOn(card);
   lastThread = card;
-  return `Thread ${at + 1} of ${cards.length}`;
+  // Concerns are counted apart from threads, as the title page and the submit dialog count them.
+  const isConcern = (c: HTMLElement) => c.getAttribute("aria-label") === "Agent concern";
+  const alike = cards.filter((c) => isConcern(c) === isConcern(card));
+  return `${isConcern(card) ? "Concern" : "Thread"} ${alike.indexOf(card) + 1} of ${alike.length}`;
 }
 
 /**

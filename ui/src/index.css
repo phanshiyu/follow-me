@@ -1598,19 +1598,22 @@ body:has([data-manuscript="margin"]) .toast-stack > article {
  * The margin (components/Margin.tsx). On a wide page each commit's manuscript keeps a column on
  * its right for notes; the engine sets each note's top and left, and hides it until it has.
  */
-[data-manuscript] {
+[data-manuscript],
+[data-title-page] {
   --margin-w: 300px;
   --margin-gap: 40px;
 }
 @media (min-width: 1440px) {
-  [data-manuscript] {
+  [data-manuscript],
+  [data-title-page] {
     --margin-w: 340px;
     --margin-gap: 48px;
   }
 }
 /* Past this the margin takes the extra, so the text column stops near 760px. */
 @media (min-width: 1600px) {
-  [data-manuscript] {
+  [data-manuscript],
+  [data-title-page] {
     --margin-w: 444px;
   }
 }

@@ -16,10 +16,10 @@ import { isMac } from "../lib/definition.ts";
 import { continueAt } from "../lib/outline.ts";
 import { navigate } from "../lib/route.ts";
 import { bareTitle } from "../lib/title.ts";
-import { goToThread, landOn, scrollToCommit, usePage } from "../page.tsx";
+import { goToThread, landOn, scrollToCommit } from "../page.tsx";
 import { useReview } from "../store.tsx";
 import { WriteButton } from "./Gate.tsx";
-import { useMarks } from "./Index.tsx";
+import { useMarks, useOpenThreads } from "./Index.tsx";
 import { SeverityChip } from "./Severity.tsx";
 import { Ticked } from "./Thread.tsx";
 
@@ -87,7 +87,6 @@ export function SubmitDialog({
 }) {
   const { state, run, refresh } = useReview();
   const marks = useMarks();
-  const { resolved } = usePage();
   const [summary, setSummary] = useState("");
   const [busy, setBusy] = useState(false);
   // Where to go once the dialog has closed and given focus back, so the jump keeps it.
@@ -104,8 +103,7 @@ export function SubmitDialog({
   const questions = mine.filter((c) => c.kind === "question");
   const commitOf = (c: (typeof said)[number]) =>
     c.anchor.kind === "plan" ? null : c.anchor.commit;
-  const onBranch = said.filter((c) => c.anchor.kind === "plan" && !resolved.has(c.id)).length;
-  const openThreads = marks.reduce((sum, m) => sum + m.open, onBranch);
+  const openThreads = useOpenThreads(marks);
   const unviewed = marks.filter((m) => !m.viewed).length;
   const firstUnviewed = continueAt(marks);
 
@@ -204,7 +202,7 @@ export function SubmitDialog({
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="smallcaps font-serif text-amber-ink text-entry">
-                  {undecided.length} agent concern{undecided.length === 1 ? "" : "s"} undecided
+                  {undecided.length} concern{undecided.length === 1 ? "" : "s"} to decide
                 </span>
                 {/* A pair for all of them earns its place once there are too many to press. */}
                 {undecided.length <= 3 ? null : (
@@ -223,7 +221,7 @@ export function SubmitDialog({
                 )}
               </div>
               <ul
-                aria-label="Undecided concerns"
+                aria-label="Concerns to decide"
                 className="divide-y divide-border border-border border-y text-sm"
               >
                 {undecided.map(({ concern, commit }) => (
@@ -279,7 +277,7 @@ export function SubmitDialog({
             disabled={busy}
             onClick={() => void submit()}
           >
-            Submit and hand off
+            Submit review
             <Kbd className="ml-1 border-primary-foreground/30 font-normal">{SUBMIT_KEYS}</Kbd>
           </WriteButton>
         </DialogFooter>

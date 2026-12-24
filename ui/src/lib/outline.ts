@@ -55,7 +55,8 @@ export function describeEntry(commit: ProjectedCommit, marks: Marks): string {
   if (marks.open > 0) parts.push(count(marks.open, "open thread", "open threads"));
   if (marks.unread > 0)
     parts.push(count(marks.unread, "unread agent reply", "unread agent replies"));
-  if (marks.undecided > 0) parts.push(count(marks.undecided, "agent concern", "agent concerns"));
+  if (marks.undecided > 0)
+    parts.push(count(marks.undecided, "concern to decide", "concerns to decide"));
   if (marks.blockers > 0) parts.push(count(marks.blockers, "blocker", "blockers"));
   if (marks.coverage !== undefined && marks.coverage.total > 0)
     parts.push(`${percentOf(marks.coverage)}% of new lines covered`);
@@ -71,25 +72,37 @@ export function viewedOf(marks: readonly Marks[]): string {
 }
 
 /**
- * "5 of 7 read · 2 open threads · 1 concern undecided", each later part only when there are any:
+ * "5 of 7 read · 2 open threads · 1 concern to decide", each later part only when there are any:
  * where the review stands at its end.
  */
-export function standingOf(marks: readonly Marks[]): string {
-  return [viewedOf(marks), ...stillOpen(marks)].join(" · ");
+export function standingOf(marks: readonly Marks[], open: number): string {
+  return [viewedOf(marks), ...stillOpen(marks, open)].join(" · ");
 }
 
-/** "2 open threads · 1 concern undecided", or what to say when nothing is: once all is viewed. */
-export function leftOf(marks: readonly Marks[]): string {
-  const open = stillOpen(marks);
-  return open.length === 0 ? "Nothing left open. Submit when you're ready." : open.join(" · ");
+/** "2 open threads · 1 concern to decide", or what to say when nothing is: once all is viewed. */
+export function leftOf(marks: readonly Marks[], open: number): string {
+  const left = stillOpen(marks, open);
+  return left.length === 0 ? "Nothing left open. Submit when you're ready." : left.join(" · ");
 }
 
-function stillOpen(marks: readonly Marks[]): string[] {
-  const open = marks.reduce((sum, m) => sum + m.open, 0);
+/**
+ * Every unresolved thread of the review, the one count the title page and the submit dialog give:
+ * those on commits, and those about the branch or left without a place. Concerns are counted apart.
+ */
+export function openThreadsOf(
+  marks: readonly Marks[],
+  onBranch: readonly { readonly id: string }[],
+  resolved: ReadonlySet<string>,
+): number {
+  const branch = onBranch.filter((thread) => !resolved.has(thread.id)).length;
+  return marks.reduce((sum, m) => sum + m.open, branch);
+}
+
+function stillOpen(marks: readonly Marks[], open: number): string[] {
   const undecided = marks.reduce((sum, m) => sum + m.undecided, 0);
   const parts: string[] = [];
   if (open > 0) parts.push(count(open, "open thread", "open threads"));
-  if (undecided > 0) parts.push(count(undecided, "concern undecided", "concerns undecided"));
+  if (undecided > 0) parts.push(count(undecided, "concern to decide", "concerns to decide"));
   return parts;
 }
 

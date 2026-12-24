@@ -45,11 +45,11 @@ test("a flag reaches the agent when saved, and Submit review only finishes the r
     severity: "major",
   });
 
-  await page.getByRole("button", { name: "Submit review" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Submit review" }).click();
   await expect.element(page.getByText(/already has every flag and question/)).toBeVisible();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: /^Submit and hand off/ })
+    .getByRole("button", { name: /^Submit review/ })
     .click();
   await expect.poll(() => location.pathname.endsWith("/report")).toBe(true);
   expect(server.calls.some((c) => c.method === "POST" && c.path === "/api/submit")).toBe(true);

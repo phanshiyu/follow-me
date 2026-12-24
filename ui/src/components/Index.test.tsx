@@ -59,7 +59,9 @@ test("the open index lists commits under their sections, marks them, and follows
 
   const first = indexEntry(/^1 · Add the number guard import$/);
   await expect.element(first).toHaveAttribute("aria-current", "location");
-  await expect.element(indexEntry("2 · Guard add · 1 open thread · 1 agent concern")).toBeVisible();
+  await expect
+    .element(indexEntry("2 · Guard add · 1 open thread · 1 concern to decide"))
+    .toBeVisible();
 
   await goToCommit(/^5 · Step 5/);
   await expect.element(first).not.toHaveAttribute("aria-current");
@@ -80,7 +82,9 @@ test("a reply the reviewer has not read is named on its commit", async () => {
     reply: aReply({ id: JSON.parse('"r_cccccc"') }),
   });
   await expect
-    .element(indexEntry("2 · Guard add · 1 open thread · 1 unread agent reply · 1 agent concern"))
+    .element(
+      indexEntry("2 · Guard add · 1 open thread · 1 unread agent reply · 1 concern to decide"),
+    )
     .toBeVisible();
 });
 
@@ -107,7 +111,7 @@ test("[ collapses the index to a rail that names each commit, brings back the st
   await indexEntry(/^2 · Guard add/).hover();
   await expect
     .element(page.getByRole("tooltip"))
-    .toHaveTextContent("2 · Guard add · 1 open thread · 1 agent concern");
+    .toHaveTextContent("2 · Guard add · 1 open thread · 1 concern to decide");
   await indexEntry(/^7 · Step 7/).click();
   await expect.element(page.getByRole("button", { name: /Commit 7 of 8/ })).toBeVisible();
 
