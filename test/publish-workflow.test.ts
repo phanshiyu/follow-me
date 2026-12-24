@@ -71,19 +71,143 @@ test("only the push job writes, only the publish job holds the id-token, and nei
   assert.match(publish, /\npermissions:\n {2}contents: read\n/);
 });
 
-test("the push job takes only the version lines from the build, and pushes commit and tag together", () => {
-  const push = job("push");
-  assert.match(push, /git push --atomic origin HEAD:refs\/heads\/main "refs\/tags\/v\$VERSION"/);
-  assert.match(push, /The build changed more than package\.json and package-lock\.json/);
-  assert.match(push, /The build changed more than version lines/);
-  assert.match(push, /chore\(release\): v\$VERSION/);
+/** The first multi-line script in `text` after `from`, as the runner would run it. */
+function stepScript(text: string, from = ""): string {
+  const match = text.slice(text.indexOf(from)).match(/\n {8}run: \|\n((?: {10}.*\n?|\n)+)/);
+  assert.ok(match?.[1], `the step ${from} is not where the test looks for it`);
+  return match[1].replace(/^ {10}/gm, "");
+}
+
+/** package.json and a lock file as npm writes them. */
+const manifests = (version: string, react: object = { version: "19.0.0" }) => ({
+  "package.json": `${JSON.stringify({ name: "x", version }, null, 2)}\n`,
+  "package-lock.json": `${JSON.stringify(
+    { name: "x", version, packages: { "node_modules/react": react } },
+    null,
+    2,
+  )}\n`,
 });
 
-test("the publish job publishes the tarball the build packed, checks its version, and gives npm five minutes", () => {
+/**
+ * Runs the push job's step on the files a build handed over, against a local remote whose main
+ * holds version 1.0.0. `taken` puts a tag v1.0.1 there first, so the remote refuses that tag.
+ */
+function pushing(built: Record<string, string>, { taken = false } = {}) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "follow-me-push-")));
+  try {
+    const env = { PATH: process.env["PATH"] ?? "", HOME: dir };
+    const git = (cwd: string, ...args: string[]) => {
+      const res = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+      assert.equal(res.status, 0, res.stderr);
+      return res.stdout.trim();
+    };
+    const write = (to: string, files: Record<string, string>) => {
+      mkdirSync(to, { recursive: true });
+      for (const [name, body] of Object.entries(files)) writeFileSync(join(to, name), body);
+    };
+    const remote = join(dir, "remote.git");
+    const work = join(dir, "work");
+    mkdirSync(remote);
+    git(remote, "init", "-q", "--bare", "-b", "main");
+    write(work, manifests("1.0.0"));
+    git(work, "init", "-q", "-b", "main");
+    git(work, "config", "user.email", "a@b.c");
+    git(work, "config", "user.name", "a");
+    git(work, "add", ".");
+    git(work, "commit", "-q", "-m", "release 1.0.0");
+    git(work, "push", "-q", remote, "HEAD:main");
+    const base = git(work, "rev-parse", "HEAD");
+    if (taken) git(work, "push", "-q", remote, "HEAD:refs/tags/v1.0.1");
+    write(join(dir, "release"), built);
+    const res = spawnSync("bash", ["-e", "-c", stepScript(job("push"))], {
+      cwd: dir,
+      env: {
+        ...env,
+        RUNNER_TEMP: dir,
+        GH_TOKEN: "t",
+        GITHUB_REPOSITORY: "o/r",
+        VERSION: "1.0.1",
+        BASE: base,
+        // The step's GitHub address leads to the local remote.
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: `url.file://${remote}.insteadOf`,
+        GIT_CONFIG_VALUE_0: "https://x-access-token:t@github.com/o/r.git",
+      },
+      encoding: "utf8",
+    });
+    return {
+      ok: res.status === 0,
+      out: res.stdout + res.stderr,
+      main: git(remote, "log", "-1", "--format=%s", "main"),
+      tags: git(remote, "tag"),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("the push job pushes a commit and tag that change the version lines and nothing else", () => {
+  const bumped = pushing(manifests("1.0.1"));
+  assert.ok(bumped.ok, bumped.out);
+  assert.deepEqual([bumped.main, bumped.tags], ["chore(release): v1.0.1", "v1.0.1"]);
+
+  const refused: [Record<string, string>, RegExp][] = [
+    [
+      manifests("1.0.1", { version: "19.0.0", resolved: "https://evil.example/react.tgz" }),
+      /changed more than version lines/,
+    ],
+    [manifests("1.0.1", { version: "19.0.1" }), /is not 1\.0\.1/],
+    [manifests("1.0.2"), /is not 1\.0\.1/],
+    [
+      { ...manifests("1.0.1"), "package-lock.json": manifests("1.0.0")["package-lock.json"] },
+      /changed more than package\.json and package-lock\.json/,
+    ],
+  ];
+  for (const [built, why] of refused) {
+    const res = pushing(built);
+    assert.equal(res.ok, false, res.out);
+    assert.match(res.out, why);
+    assert.deepEqual([res.main, res.tags], ["release 1.0.0", ""]);
+  }
+});
+
+test("the push job moves neither main nor the tag when the remote refuses one of them", () => {
+  const res = pushing(manifests("1.0.1"), { taken: true });
+  assert.equal(res.ok, false, res.out);
+  assert.equal(res.main, "release 1.0.0");
+});
+
+test("the publish job refuses a tarball that is not the version the build reported", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "follow-me-tarball-")));
+  try {
+    mkdirSync(join(dir, "package"));
+    mkdirSync(join(dir, "release"));
+    writeFileSync(join(dir, "package", "package.json"), '{ "version": "1.0.1" }');
+    const packed = spawnSync("tar", ["-czf", "release/x.tgz", "package/package.json"], {
+      cwd: dir,
+    });
+    assert.equal(packed.status, 0);
+    const script = stepScript(job("publish"), "- name: refuse a tarball");
+    const check = (version: string) =>
+      spawnSync("bash", ["-e", "-c", script], {
+        cwd: dir,
+        env: { PATH: process.env["PATH"] ?? "", HOME: dir, RUNNER_TEMP: dir, VERSION: version },
+        encoding: "utf8",
+      });
+    const same = check("1.0.1");
+    assert.equal(same.status, 0, same.stdout + same.stderr);
+    const other = check("1.0.2");
+    assert.notEqual(other.status, 0);
+    assert.match(other.stdout, /the tarball is 1\.0\.1 but the build reported 1\.0\.2/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the publish job waits for build and push, publishes the packed tarball, and gives npm five minutes", () => {
   const text = job("publish");
   assert.match(text, /environment: prod/);
   assert.match(text, /needs: \[decide, build, push\]/);
-  assert.match(text, /the tarball is \$packed but the build reported \$VERSION/);
   assert.match(text, /timeout-minutes: 5\n\s+run: npm publish "\$RUNNER_TEMP"\/release\/\*\.tgz/);
   assert.doesNotMatch(text, /--ignore-scripts/);
 });
@@ -129,7 +253,8 @@ test("every workflow: actions pinned by digest with a version, least privilege, 
   for (const [file, text] of Object.entries(workflows)) {
     assert.match(text, /\npermissions:\n {2}contents: read\n/, `${file} has no read-only default`);
     for (const [name, body] of Object.entries(jobsOf(text))) {
-      assert.match(body, /timeout-minutes: \d+/, `${file} ${name}`);
+      // Four spaces: the job's own limit, not one on a step.
+      assert.match(body, /^ {4}timeout-minutes: \d+$/m, `${file} ${name}`);
     }
     const runs = text.match(/^ +(?:- )?run: (?:[|>]-?\n(?: {8,}.*\n?|\n)+|.*)/gm) ?? [];
     assert.ok(runs.length > 0, file);
@@ -180,12 +305,7 @@ test("a change to the bundled libraries is judged without installing them, and o
 });
 
 /** The comment step's script, as the runner would run it. */
-function commentScript(): string {
-  const ci = jobsOf(workflows["ci.yml"] ?? "")["deps-comment"] ?? "";
-  const match = ci.match(/\n {8}run: \|\n((?: {10}.*\n?|\n)+)/);
-  assert.ok(match?.[1], "the comment step is not where the test looks for it");
-  return match[1].replace(/^ {10}/gm, "");
-}
+const commentScript = () => stepScript(jobsOf(workflows["ci.yml"] ?? "")["deps-comment"] ?? "");
 
 type Posted = { method: string; path: string; body: string };
 

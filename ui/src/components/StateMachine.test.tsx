@@ -151,6 +151,7 @@ test("without a test run every state is plain and the legend says so", async () 
   await expect.element(state("Idle")).toHaveAccessibleName("Idle, coverage unknown");
   expect(card().element().querySelectorAll(".sm-outline")).toHaveLength(0);
   await expect.element(card().getByText(/no test run yet/)).toBeVisible();
+  expect(card().getByRole("button", { name: "Ask the agent" }).query()).toBeNull();
 }, 60_000);
 
 test("clicking a state jumps to its code, and Back returns to the diagram", async () => {
@@ -335,7 +336,7 @@ test("an aggregate run says paths need per-test runs, and Ask the agent posts th
   await expect.element(card().getByText("Asked the agent.")).toBeVisible();
 }, 60_000);
 
-test("with per-test runs, or no run, there is nothing to ask", async () => {
+test("with per-test runs there is nothing to ask", async () => {
   await withMachine("per-test");
   await expect.element(notDriven()).toBeVisible();
   expect(card().getByRole("button", { name: "Ask the agent" }).query()).toBeNull();

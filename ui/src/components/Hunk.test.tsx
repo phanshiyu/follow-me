@@ -45,6 +45,10 @@ test("dragging the gutter over context and added rows posts their offsets and ow
       body: "Why both?",
       kind: "question",
     });
+  // A question starts out of the hand-off; the reviewer can put it back there.
+  await expect
+    .poll(() => server.calls.find((c) => c.path === "/api/excluded")?.body)
+    .toEqual({ comment: "c_aaaaaa", excluded: true });
   await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
 });
 

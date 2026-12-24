@@ -406,7 +406,7 @@ test("in a tight header the coverage ring never covers the commit title", async 
   }
 });
 
-test("the header rings how much the tests ran, coloured by threshold, and not run steps there", async () => {
+test("the header rings how much the tests ran, and 'not run' steps to a line they missed", async () => {
   await withCoverage();
   const figure = ring("66%");
   await expect.element(figure).toBeVisible();
