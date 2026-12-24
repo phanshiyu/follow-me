@@ -198,6 +198,8 @@ class CoverageError extends Error {
 
 const SHORT_USAGE = `usage: follow-me [--wait <seconds>] [--branch <name>]
 
+The user reads your branch in a local page, in order, and has the last word before it ships.
+
 Run follow-me with no command. Each call does the next thing that is missing and returns: it
 writes the prompt for you to answer, reports what is wrong with your draft, opens the review for
 the user, then prints what they flagged or asked. It is interactive: do what its "next:" line
