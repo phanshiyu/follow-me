@@ -153,6 +153,22 @@ export function blocksOf(text: string, numberOf?: RefNumber): Block[] {
  */
 export const MARGIN_CODE_COLUMNS = 48;
 
+/** Whether markdown holds a table, or a mermaid fence, which is drawn: something to show whole. */
+export function hasFigure(text: string): boolean {
+  const figure = (tokens: readonly Token[]): boolean =>
+    tokens.some((token) => {
+      if (token.type === "table") return true;
+      if (token.type === "code" && "lang" in token) {
+        return String(token.lang ?? "").trim() === "mermaid";
+      }
+      if (token.type === "list" && "items" in token && Array.isArray(token.items)) {
+        return figure(token.items);
+      }
+      return figure(childrenOf(token));
+    });
+  return figure(marked.lexer(text));
+}
+
 /**
  * Whether markdown holds something wider than a margin note can show: a table, or a code block
  * with a line longer than MARGIN_CODE_COLUMNS. A mermaid fence is a diagram, not code.

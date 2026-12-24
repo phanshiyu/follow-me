@@ -34,7 +34,7 @@ function newestOf(frame: HTMLElement, content: HTMLElement) {
 }
 
 /**
- * A thread's turns, at most 60% of the screen tall, scrolling inside themselves past that so a long
+ * A run of a thread's turns, at most 60% of the screen tall, scrolling inside themselves past that so a long
  * talk never pushes the page or the margin's other notes around. It rests on the newest words and
  * follows each reply as it arrives, unless the reader has scrolled up to read. While it scrolls it
  * is a named region the keyboard can stop on, and a fade at an edge says there is more that way.
@@ -102,14 +102,14 @@ export function Conversation({ children }: { children: ReactNode }) {
         <div
           aria-hidden
           data-fade="top"
-          className="pointer-events-none absolute inset-x-0 top-0 h-10 bg-linear-to-b from-card to-transparent"
+          className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-linear-to-b from-card to-transparent"
         />
       ) : null}
       {edges.below ? (
         <div
           aria-hidden
           data-fade="bottom"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-card to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-linear-to-t from-card to-transparent"
         />
       ) : null}
     </div>

@@ -1,6 +1,7 @@
 import { CheckIcon, EllipsisIcon, MoonIcon, PenLineIcon } from "lucide-react";
 import {
   createContext,
+  Fragment,
   type ReactNode,
   type Ref,
   useCallback,
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
+import { figureTurn } from "../lib/drawings.ts";
 import { flash } from "../lib/jump.ts";
 import { useSeen } from "../lib/seen.ts";
 import { ago, exactTime, timeOf } from "../lib/time.ts";
@@ -530,8 +532,26 @@ function useCardSeen(id: string, turns: ReadonlySet<string>) {
 }
 
 /**
+ * A thread's turns, capped in height and scrolling inside themselves, except the newest one with a
+ * drawing or a table, which stands between them whole: what came before scrolls above it and what
+ * came after below it, each under the same cap.
+ */
+function Turns({ turns, figure }: { turns: readonly ReactNode[]; figure: number | null }) {
+  if (figure === null) return <Conversation>{turns}</Conversation>;
+  const before = turns.slice(0, figure);
+  const after = turns.slice(figure + 1).filter((turn) => turn !== undefined && turn !== null);
+  return (
+    <>
+      {before.length === 0 ? null : <Conversation key="before">{before}</Conversation>}
+      {turns[figure]}
+      {after.length === 0 ? null : <Conversation key="after">{after}</Conversation>}
+    </>
+  );
+}
+
+/**
  * A thread inline under its lines: who opened it, the conversation (the opening words and the
- * replies, capped in height), and Reply and Resolve, which stay outside the cap.
+ * replies, see Turns), and Reply and Resolve, which stay outside the cap.
  */
 export function ThreadCard({
   comment,
@@ -619,83 +639,88 @@ export function ThreadCard({
           />
         ) : null}
       </TurnHead>
-      <Conversation>
-        <div ref={openingRef} data-turn={author} className="rounded-md">
-          {editing ? (
-            <CommentBox
-              className="mt-2 shadow-none"
-              kind={comment.kind === "question" ? "ask" : "flag"}
-              kinds={false}
-              label={`Edit your ${what}`}
-              initialBody={comment.body}
-              draftKey={`edit|${comment.id}`}
-              onCancel={() => setEditing(false)}
-              actions={() => [
-                {
-                  label: "Save",
-                  primary: true,
-                  run: (d) => run(() => api.update({ ...comment, body: d.body })),
-                },
-              ]}
-            />
-          ) : (
-            <Body
-              author={author}
-              text={comment.body}
-              refs={comment.refs}
-              id={comment.id}
-              own={own}
-            />
-          )}
-          {comment.diagram === undefined ? null : (
-            <div className={cn(comment.body.trim() !== "" && "mt-2")}>
-              <Diagram source={comment.diagram} title="The agent's diagram" />
-            </div>
-          )}
-        </div>
-        {extra}
-        {(comment.replies ?? []).map((reply) => (
-          <Turn
-            key={reply.id}
-            author={reply.author}
-            at={reply.createdAt}
-            notice={reply.author === "agent" ? `reply:${reply.id}` : null}
-          >
-            <Body
-              author={reply.author}
-              text={reply.body}
-              refs={reply.refs}
-              id={reply.id}
-              own={own}
-            />
-            {reply.diagram === undefined ? null : reply.id === latest ? (
-              <div className={cn(reply.body.trim() !== "" && "mt-2")}>
-                {reply.map === undefined ? (
-                  <Diagram source={reply.diagram} title="The agent's diagram" />
-                ) : (
-                  <StateMachine
-                    source={reply.diagram}
-                    map={reply.map}
-                    from={comment.anchor.kind === "plan" ? 0 : comment.anchor.commit}
-                    title="The agent's state machine"
-                  />
-                )}
-              </div>
-            ) : (
-              // Only the latest drawing takes the full width; an earlier one waits a click away.
-              <details className="mt-2">
-                <summary className="meta cursor-pointer text-muted-foreground">
-                  Earlier drawing
-                </summary>
-                <div className="mt-2">
-                  <Diagram source={reply.diagram} title="An earlier diagram" />
+      <Turns
+        figure={figureTurn(comment)}
+        turns={[
+          <Fragment key="opening">
+            <div ref={openingRef} data-turn={author} className="rounded-md">
+              {editing ? (
+                <CommentBox
+                  className="mt-2 shadow-none"
+                  kind={comment.kind === "question" ? "ask" : "flag"}
+                  kinds={false}
+                  label={`Edit your ${what}`}
+                  initialBody={comment.body}
+                  draftKey={`edit|${comment.id}`}
+                  onCancel={() => setEditing(false)}
+                  actions={() => [
+                    {
+                      label: "Save",
+                      primary: true,
+                      run: (d) => run(() => api.update({ ...comment, body: d.body })),
+                    },
+                  ]}
+                />
+              ) : (
+                <Body
+                  author={author}
+                  text={comment.body}
+                  refs={comment.refs}
+                  id={comment.id}
+                  own={own}
+                />
+              )}
+              {comment.diagram === undefined ? null : (
+                <div className={cn(comment.body.trim() !== "" && "mt-2")}>
+                  <Diagram source={comment.diagram} title="The agent's diagram" />
                 </div>
-              </details>
-            )}
-          </Turn>
-        ))}
-        {after}
-      </Conversation>
+              )}
+            </div>
+            {extra}
+          </Fragment>,
+          ...(comment.replies ?? []).map((reply) => (
+            <Turn
+              key={reply.id}
+              author={reply.author}
+              at={reply.createdAt}
+              notice={reply.author === "agent" ? `reply:${reply.id}` : null}
+            >
+              <Body
+                author={reply.author}
+                text={reply.body}
+                refs={reply.refs}
+                id={reply.id}
+                own={own}
+              />
+              {reply.diagram === undefined ? null : reply.id === latest ? (
+                <div className={cn(reply.body.trim() !== "" && "mt-2")}>
+                  {reply.map === undefined ? (
+                    <Diagram source={reply.diagram} title="The agent's diagram" />
+                  ) : (
+                    <StateMachine
+                      source={reply.diagram}
+                      map={reply.map}
+                      from={comment.anchor.kind === "plan" ? 0 : comment.anchor.commit}
+                      title="The agent's state machine"
+                    />
+                  )}
+                </div>
+              ) : (
+                // Only the latest drawing takes the full width; an earlier one waits a click away.
+                <details className="mt-2">
+                  <summary className="meta cursor-pointer text-muted-foreground">
+                    Earlier drawing
+                  </summary>
+                  <div className="mt-2">
+                    <Diagram source={reply.diagram} title="An earlier diagram" />
+                  </div>
+                </details>
+              )}
+            </Turn>
+          )),
+          after,
+        ]}
+      />
       {answered || replying ? null : <WaitingFor comment={comment} />}
       {deleting ? (
         <ConfirmDelete

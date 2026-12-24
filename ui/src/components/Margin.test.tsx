@@ -461,3 +461,27 @@ test("placing notes again never moves the reader's page", async () => {
     expect(Math.abs(box(rowAt(5)).top - stays)).toBeLessThan(1);
   }
 });
+
+test("a capped thread shows its newest drawing whole, with what came before scrolling above it", async () => {
+  const drawing = `flowchart TD\n${Array.from({ length: 9 }, (_, i) => `  n${i}[Step ${i}] --> n${i + 1}[Step ${i + 1}]`).join("\n")}`;
+  const replies = [
+    ...aLongTalk(10),
+    aReply({ id: JSON.parse('"r_draw01"'), body: "As a picture:", diagram: drawing }),
+  ];
+  await renderReview(aState({ comments: [aComment({ replies })] }));
+  const card = cardOf("c_aaaaaa");
+  await expect
+    .poll(() => card.querySelector("[data-diagram-frame] svg[id]"), { timeout: 45_000 })
+    .not.toBeNull();
+  await settled();
+  const figure = card.querySelector("figure");
+  if (figure === null) throw new Error("no figure");
+  // Outside any scroller, so nothing of it is cut off or faded.
+  expect(figure.closest("[role=region]")).toBeNull();
+  expect(box(figure).bottom).toBeLessThanOrEqual(box(card).bottom);
+  expect(box(figure).height).toBeGreaterThan(window.innerHeight * 0.6);
+  const older = card.querySelector<HTMLElement>('[role="region"][aria-label="Conversation"]');
+  if (older === null) throw new Error("the older turns do not scroll");
+  expect(box(older).height).toBeLessThanOrEqual(window.innerHeight * 0.6 + 1);
+  expect(box(older).bottom).toBeLessThanOrEqual(box(figure).top);
+}, 60_000);

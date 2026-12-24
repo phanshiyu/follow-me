@@ -3,7 +3,7 @@
 // margin. Pure.
 
 import type { Placement } from "./carried.ts";
-import { isWide } from "./markdown.ts";
+import { hasFigure, isWide } from "./markdown.ts";
 import { anchorFor, rowsOfAnchor, snapshotRows } from "./selection.ts";
 import type {
   NewComment,
@@ -48,6 +48,16 @@ export function hasDiagram(comment: WireComment): boolean {
   return (
     comment.diagram !== undefined || (comment.replies ?? []).some((r) => r.diagram !== undefined)
   );
+}
+
+/**
+ * The turn of a thread shown whole, outside the capped conversation: the newest with a drawing or
+ * a table. Turn 0 is the opening words, turn i the i-th reply; null when there is none.
+ */
+export function figureTurn(comment: WireComment): number | null {
+  const turns = [comment, ...(comment.replies ?? [])];
+  const at = turns.findLastIndex((turn) => turn.diagram !== undefined || hasFigure(turn.body));
+  return at < 0 ? null : at;
 }
 
 /** The agent's latest words in a thread: its last reply, else the opening of a thread it started. */
