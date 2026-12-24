@@ -62,6 +62,7 @@ flowchart LR
   %% ui-app --> ui-components, ui-state: App.tsx picks Handoff or ReviewPage and wraps them in the providers.
   %% tooling --> ui-app, ui-lib: vite builds from index.html and the dev stub answers the page's wire format.
   %% tooling --> git, domain, types: scripts/measure-tokens.ts drives the real pipeline.
+  %% tooling --> cli: the benchmarks spawn bin/follow-me.ts through new URL(), as the tests do.
   %% Test edges: every test file sits in tests (test/, src/*.test.ts) or beside its code in ui/. ui test files use ui-testkit,
   %% and ui-testkit mounts the real components, so ui-components, ui-state and ui-lib have test edges both ways with it.
   %% tests --> cli: test/cli, coverage and install tests spawn bin/follow-me.ts through new URL().
@@ -103,7 +104,7 @@ flowchart LR
   %% map session: src/session.ts, src/comments.ts, src/links.ts
   %% map evidence: src/coverage.ts, src/definition.ts, src/refs.ts
   %% map git: src/git.ts
-  %% map domain: src/diff.ts, src/plan.ts, src/evolve.ts, src/naive.ts, src/syntax.ts, src/plain.ts
+  %% map domain: src/diff.ts, src/plan.ts, src/evolve.ts, src/naive.ts, src/syntax.ts, src/syntax-worker.ts, src/plain.ts
   %% map ui-testkit: ui/src/test/
   %% map ui-lib: ui/src/lib/
   %% map types: src/types.ts
@@ -119,6 +120,7 @@ flowchart LR
   ui-app --> ui-components
   ui-app --> ui-state
   ui-app --> ui-lib
+  tooling --> cli
   tooling --> git
   tooling --> domain
   tooling --> ui-lib

@@ -593,6 +593,14 @@ export type ServerEvent = { readonly seq: number } & (
   | { readonly type: "ended"; readonly review: string }
 );
 
+/** A file that does not parse in a commit of the plan. */
+export type SyntaxIssue = {
+  /** 0-based. */
+  readonly commit: number;
+  readonly path: RepoPath;
+  readonly message: string;
+};
+
 /** Wire format of session.json. */
 export type SessionAnchor = {
   readonly schema: "follow-me/session@1";

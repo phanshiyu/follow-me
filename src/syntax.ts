@@ -2,20 +2,21 @@ import { execFile } from "node:child_process";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import type { ValidPlan } from "./plan.ts";
-import type { RepoPath } from "./types.ts";
+import type { ParseAnswer, ParseKind, ParseRequest } from "./syntax-worker.ts";
+import type { RepoPath, SyntaxIssue } from "./types.ts";
+
+export type { SyntaxIssue } from "./types.ts";
 
 /**
  * The syntax gate: every file a commit writes must parse, so each commit reads as code even when
- * it does not build or pass tests. A checker runs on a temp file holding the projected bytes.
+ * it does not build or pass tests. JavaScript, TypeScript and JSON are parsed in one worker
+ * thread; a checker process runs on a temp file holding the projected bytes for every other
+ * language, and for a file the worker did not pass. Nothing is ever run.
  * Pure of git: it sees only the ValidPlan.
  */
-
-export type SyntaxIssue = {
-  readonly commit: number;
-  readonly path: RepoPath;
-  readonly message: string;
-};
 
 export type SkippedFile = { readonly path: RepoPath; readonly reason: string };
 
@@ -39,6 +40,12 @@ type Checker = (file: string, text: string) => Promise<Outcome>;
 
 const LIMIT = 4;
 const TIMEOUT_MS = 30_000;
+/**
+ * The worker's own limits. A file parses there in milliseconds, so one that takes seconds goes on
+ * to the checker process; so does one over a few MB, whose parse would hold gigabytes in here.
+ */
+const PARSE_TIMEOUT_MS = 5_000;
+const PARSE_MAX_BYTES = 4 * 1024 * 1024;
 
 /**
  * node --check does not strip types, so .ts goes through module.stripTypeScriptTypes, which
@@ -158,6 +165,76 @@ const CHECKERS: ReadonlyMap<string, Checker> = new Map([
   [".py", python],
 ]);
 
+/** The extensions the worker parses, and as what. */
+const PARSED: ReadonlyMap<string, ParseKind> = new Map([
+  [".js", "script"],
+  [".mjs", "module"],
+  [".cjs", "commonjs"],
+  [".ts", "typescript"],
+  [".mts", "typescript"],
+  [".cts", "typescript"],
+  [".json", "json"],
+]);
+
+// The .ts source when run from the checkout, the built .js from the package.
+const WORKER = new URL(
+  `./syntax-worker${extname(fileURLToPath(import.meta.url))}`,
+  import.meta.url,
+);
+
+type Parser = {
+  /** False also when the worker could not say: it died, took too long, or was not asked. */
+  parses(kind: ParseKind, bytes: string): Promise<boolean>;
+  close(): Promise<void>;
+};
+
+/**
+ * One worker for one check, started on the first file that needs it and given one file at a time,
+ * so a file's time is its own. A worker that overruns is replaced; one that dies is given up on.
+ */
+function parser(timeoutMs: number): Parser {
+  let worker: Worker | null = null;
+  let broken = false;
+  let turn: Promise<unknown> = Promise.resolve();
+  const ask = (kind: ParseKind, bytes: string): Promise<boolean> =>
+    new Promise((resolve) => {
+      if (broken) return resolve(false);
+      // vm.SourceTextModule parses a module without linking or evaluating it.
+      worker ??= new Worker(WORKER, {
+        execArgv: ["--experimental-vm-modules", "--disable-warning=ExperimentalWarning"],
+      });
+      const current = worker;
+      const done = (parses: boolean): void => {
+        clearTimeout(timer);
+        current.off("message", answered).off("error", died).off("exit", died);
+        resolve(parses);
+      };
+      const answered = ({ parses }: ParseAnswer): void => done(parses);
+      const died = (): void => {
+        broken = true;
+        worker = null;
+        done(false);
+      };
+      const timer = setTimeout(() => {
+        worker = null;
+        done(false);
+        void current.terminate();
+      }, timeoutMs);
+      current.on("message", answered).on("error", died).on("exit", died);
+      current.postMessage({ kind, bytes } satisfies ParseRequest);
+    });
+  return {
+    parses: (kind, bytes) => {
+      const asked = turn.then(() => ask(kind, bytes));
+      turn = asked;
+      return asked;
+    },
+    close: async () => {
+      await worker?.terminate();
+    },
+  };
+}
+
 function quote(s: string): string {
   return `'${s.replaceAll("'", `'\\''`)}'`;
 }
@@ -219,7 +296,7 @@ type Job = {
  */
 export async function checkSyntax(
   plan: ValidPlan,
-  opts: { readonly override?: string },
+  opts: { readonly override?: string; readonly parseTimeoutMs?: number },
 ): Promise<SyntaxReport> {
   const last = plan.commits.length - 1;
   const jobs: Job[] = plan.commits.flatMap((c) =>
@@ -229,6 +306,7 @@ export async function checkSyntax(
   );
   // node prints the resolved path, so the dir is resolved too for the message to find it.
   const dir = await realpath(await mkdtemp(join(tmpdir(), "follow-me-syntax-")));
+  const worker = parser(opts.parseTimeoutMs ?? PARSE_TIMEOUT_MS);
   try {
     const cache = new Map<string, Promise<Outcome>>();
     let serial = 0;
@@ -245,10 +323,21 @@ export async function checkSyntax(
       const key = `${ext}\0${job.bytes}`;
       const known = cache.get(key);
       if (known !== undefined) return known;
-      const file = join(dir, `f${serial++}${tempExtension(ext)}`);
-      const fresh = writeFile(file, Buffer.from(job.bytes, "latin1")).then(() =>
-        checker(file, job.bytes),
-      );
+      const spawned = async (): Promise<Outcome> => {
+        const file = join(dir, `f${serial++}${tempExtension(ext)}`);
+        await writeFile(file, Buffer.from(job.bytes, "latin1"));
+        return checker(file, job.bytes);
+      };
+      const small = job.bytes.length <= PARSE_MAX_BYTES;
+      const kind = opts.override === undefined && small ? PARSED.get(ext) : undefined;
+      const fresh =
+        kind === undefined
+          ? spawned()
+          : worker
+              .parses(kind, job.bytes)
+              .then((parses): Outcome | Promise<Outcome> =>
+                parses ? { kind: "parses" } : spawned(),
+              );
       cache.set(key, fresh);
       return fresh;
     };
@@ -289,6 +378,7 @@ export async function checkSyntax(
       checked,
     };
   } finally {
+    await worker.close();
     await rm(dir, { recursive: true, force: true });
   }
 }
