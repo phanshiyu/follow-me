@@ -137,10 +137,21 @@ export function packageVersion(): string {
   throw new Error("cannot find the package.json of follow-me");
 }
 
+/**
+ * Asks the server on this port over a connection of its own. One kept from an earlier call may be
+ * closing under it, as after a sleep or a long synchronous step, and the request would be lost: a
+ * reply cannot safely be sent twice, and a new loopback connection costs next to nothing.
+ */
+function ask(port: number, path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set("connection", "close");
+  return fetch(loopbackUrl(port, path), { ...init, headers });
+}
+
 /** What the follow-me server on this port says of itself, or null for anything else. */
 async function health(port: number): Promise<{ pid: number; version: string | null } | null> {
   try {
-    const res = await fetch(loopbackUrl(port, "/api/health"), {
+    const res = await ask(port, "/api/health", {
       signal: AbortSignal.timeout(1_000),
     });
     const body: unknown = await res.json();
@@ -410,7 +421,7 @@ export async function spawnDetached(dir: string, port: number | undefined): Prom
 }
 
 async function call(port: number, method: string, path: string, body?: unknown): Promise<unknown> {
-  const res = await fetch(loopbackUrl(port, path), {
+  const res = await ask(port, path, {
     method,
     headers: { "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -609,8 +620,9 @@ export async function followEvents(
   onEvent: (event: ServerEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(
-    loopbackUrl(port, `${summary.url}api/events/stream?since=${Number(since)}&agent=1`),
+  const res = await ask(
+    port,
+    `${summary.url}api/events/stream?since=${Number(since)}&agent=1`,
     signal === undefined ? {} : { signal },
   );
   if (!res.ok || res.body === null) {
@@ -678,7 +690,7 @@ export async function fetchReport(
   summary: HostedSummary,
   format: "markdown" | "json" = "markdown",
 ): Promise<string> {
-  const res = await fetch(loopbackUrl(port, `${summary.url}api/report?format=${format}`));
+  const res = await ask(port, `${summary.url}api/report?format=${format}`);
   if (!res.ok) throw new RegistrationError(`GET api/report failed with ${res.status}`);
   return res.text();
 }
@@ -699,7 +711,7 @@ export function sessionUrl(port: number, summary: HostedSummary): string {
 /** Whether the server on this port still serves the session's state; a gone server serves none. */
 export async function stillHosted(port: number, summary: HostedSummary): Promise<boolean> {
   try {
-    const res = await fetch(loopbackUrl(port, `${summary.url}api/state`), {
+    const res = await ask(port, `${summary.url}api/state`, {
       signal: AbortSignal.timeout(2_000),
     });
     await res.body?.cancel();

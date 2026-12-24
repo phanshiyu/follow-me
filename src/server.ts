@@ -717,6 +717,7 @@ function mintReplyId(taken: ReadonlySet<string>): ReplyId {
 type EventBody = ServerEvent extends infer E ? (E extends unknown ? Omit<E, "seq"> : never) : never;
 
 const DEFAULT_POLL_MS = 25_000;
+const KEEP_ALIVE_MS = 65_000;
 const MAX_POLL_MS = 60_000;
 const STREAM_PING_MS = 15_000;
 /** How long an agent counts as listening after its last poll ends, to bridge its next poll. */
@@ -1631,6 +1632,9 @@ export function startServer(opts: HostOptions): Promise<Host> {
       sendJson(res, 500, { error: "internal error" });
     });
   });
+  // Node closes an idle connection after five seconds, which a client that was busy or asleep can
+  // meet with its next request and lose it.
+  server.keepAliveTimeout = KEEP_ALIVE_MS;
 
   const close = (): Promise<void> => {
     if (!stopped) {
