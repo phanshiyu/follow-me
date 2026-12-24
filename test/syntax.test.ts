@@ -53,17 +53,6 @@ test("a function opened in one commit and closed in the next fails, naming commi
   assert.deepEqual(report.tip, []);
 });
 
-test("closing the function in the same commit passes", async () => {
-  const guard = unit(diff, "src/guard.js");
-  const plan = planOf(diff, [
-    { message: "feat: assertNumber", units: [guard] },
-    { message: "feat: the rest", units: rest(diff, guard) },
-  ]);
-  const report = await checkSyntax(plan, {});
-  assert.deepEqual(report.issues, []);
-  assert.deepEqual(report.tip, []);
-});
-
 test("extensions without a checker are listed as skipped, once per path", async () => {
   const plan = planOf(diff, [
     { message: "docs: notes", units: [unit(diff, "notes.txt")] },

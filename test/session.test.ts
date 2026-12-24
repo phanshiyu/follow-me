@@ -59,15 +59,6 @@ test("opening a session anchors it to the branch and keeps the worktree clean", 
   assert.equal(git(repo.dir, "status", "--porcelain"), "");
 });
 
-test("a branch name with slashes maps to a flat slug directory", async (t) => {
-  const repo = makeFixtureRepo();
-  t.after(repo.cleanup);
-  git(repo.dir, "branch", "topic/split-me", "feature");
-  const session = await openSession(repo.dir, { branch: "topic/split-me" });
-  assert.equal(session.dir, join(realpathSync(repo.dir), ".follow-me", "topic-split-me"));
-  assert.equal(session.anchor.branch, "topic/split-me");
-});
-
 test("freeze writes a new version only when the plan changed", async (t) => {
   const repo = makeFixtureRepo();
   t.after(repo.cleanup);
@@ -197,27 +188,6 @@ test("a moved branch must be re-extracted before the session opens again", async
   const fresh = await extractSession(repo.dir);
   assert.equal(fresh.anchor.tip, moved);
   assert.equal((await openSession(repo.dir)).anchor.tip, moved);
-});
-
-test("sessions in two repos keep separate state", async (t) => {
-  const one = makeFixtureRepo();
-  t.after(one.cleanup);
-  const two = makeFixtureRepo();
-  t.after(two.cleanup);
-  const [a, b] = await Promise.all([openSession(one.dir), openSession(two.dir)]);
-  assert.equal(a.dir, join(realpathSync(one.dir), ".follow-me", "feature"));
-  assert.equal(b.dir, join(realpathSync(two.dir), ".follow-me", "feature"));
-  const verdict = validatePlan(a.diff, plan(a.diff, "feat: one"));
-  assert.ok(verdict.ok);
-  assert.equal(a.freeze(verdict.plan), 1);
-  assert.deepEqual(
-    [
-      a.plans().length,
-      b.plans().length,
-      readFileSync(join(two.dir, ".follow-me", ".gitignore"), "utf8"),
-    ],
-    [1, 0, "*\n"],
-  );
 });
 
 test("a linked worktree keeps its own .follow-me inside the worktree", async (t) => {

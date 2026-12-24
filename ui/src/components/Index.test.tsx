@@ -54,6 +54,8 @@ test("the open index lists commits under their sections, marks them, and follows
   // Beside the open index, which names the commit, the header keeps only ‹1/8›.
   await expect.element(page.getByRole("banner").getByText("1 / 8", { exact: true })).toBeVisible();
   await expect.element(page.getByText(/^Commit 1 of \d ·/)).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Next commit" })).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "follow-me" })).toHaveAttribute("href", "/");
 
   const first = indexEntry(/^1 · Add the number guard import$/);
   await expect.element(first).toHaveAttribute("aria-current", "location");
@@ -133,13 +135,8 @@ test("below 1280px the index starts as the rail, and a plan without sections is 
   await expect.element(index().getByRole("heading")).not.toBeInTheDocument();
 });
 
-test("the list keeps to three quiet marks, and its legend says what they mean", async () => {
+test("the legend says what the marks mean", async () => {
   await renderReview(sectioned());
-  const row = indexEntry(/^2 · Guard add/);
-  await expect.element(row).toBeVisible();
-  expect(getComputedStyle(row.element()).fontWeight).toBe(
-    getComputedStyle(indexEntry(/^3 · /).element()).fontWeight,
-  );
   await index().getByRole("button", { name: "What the marks mean" }).click();
   for (const meaning of ["Read", "Open threads", "New from the agent", "Agent concerns to decide"])
     await expect

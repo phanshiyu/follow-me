@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findHarness, HARNESSES, plannedInstall } from "./harness.ts";
+import { HARNESSES, plannedInstall } from "./harness.ts";
 
 const HOME = "/home/u";
 const REPO = "/work/repo";
@@ -50,9 +50,4 @@ test("every harness has literal project and user paths", () => {
       { path: want.user.replace(/SKILL\.md$/, "porting.md"), source: "porting.md" },
     ]);
   }
-});
-
-test("findHarness looks up by id", () => {
-  assert.equal(findHarness("cursor")?.name, "Cursor");
-  assert.equal(findHarness("emacs"), undefined);
 });

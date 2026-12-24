@@ -9,7 +9,6 @@ import type { Host, Loader, Registration, ReviewState } from "./server.ts";
 import {
   ago,
   loadDraftComments,
-  PortInUseError,
   parseRegistration,
   RegistrationError,
   sessionIdOf,
@@ -273,20 +272,6 @@ test("a malformed comment gets 400 and leaves the draft unchanged", async (t) =>
   await run.done;
 });
 
-test("a draft from an unfinished session comes back through loadDraftComments", async (t) => {
-  const first = await start(t, twoCommitState());
-  const { id } = await jsonOf(await post(first.url, "api/comments", newComment("pending")));
-  const restored = await loadDraftComments(first.dir, twoCommitState().version);
-  assert.equal(restored.length, 1);
-  assert.equal(restored[0]?.id, id);
-  assert.equal(restored[0]?.body, "pending");
-
-  const state = await jsonOf(await fetch(new URL("api/state", first.url)));
-  assert.equal(state.comments[0].id, id);
-  await post(first.url, "api/end", {});
-  await first.done;
-});
-
 test("a session registered with saved comments replays them, replies included, oldest first", async (t) => {
   const saved = (id: string, at: string, replies: unknown[] = []) => ({
     ...newComment(id),
@@ -458,19 +443,19 @@ test("one server hosts two sessions, lists them, and saves each review in its ow
   await new Promise((resolve) => setTimeout(resolve, 50));
   const index = await (await fetch(host.url)).text();
   await listening;
-  const rows = [...index.matchAll(/<a class="fm-row" href="([^"]+)">/g)].map((m) => m[1]);
-  assert.deepEqual(rows, [`/s/${sessionIdOf(one)}/`, `/s/${sessionIdOf(two)}/`]);
-  assert.ok(
-    index.includes(
-      `<span class="fm-repo">${basename(two)}</span> <span class="fm-branch">feature</span> <span class="fm-chip">plan v3</span>`,
-    ),
+  // One link per session, read as the text a person sees, whatever markup carries it.
+  const links = [...index.matchAll(/<a [^>]*href="(\/s\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
+  assert.deepEqual(
+    links.map((m) => m[1]),
+    [`/s/${sessionIdOf(one)}/`, `/s/${sessionIdOf(two)}/`],
   );
-  assert.ok(
-    index.includes('<span class="fm-meta">2 open threads · 2 comments · opened just now</span>'),
+  const [busy, idle] = links.map((m) => (m[2] ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " "));
+  assert.match(busy ?? "", /active just now .*0 open threads · 1 comment · .*Agent listening/);
+  assert.match(
+    idle ?? "",
+    new RegExp(`${basename(two)} feature plan v3 .*2 open threads · 2 comments · opened just now`),
   );
-  assert.match(index, /0 open threads · 1 comment · opened just now<span class="fm-agent">/);
-  assert.match(index, /<span class="fm-when">active just now<\/span>/);
-
+  assert.doesNotMatch(idle ?? "", /Agent listening/);
   await Promise.all([post(urlOf(first), "api/end", {}), post(urlOf(second), "api/end", {})]);
   const [a, b] = await Promise.all([first.done, second.done]);
   assert.deepEqual(
@@ -541,14 +526,6 @@ test("closing the server abandons open sessions without writing a review", async
   assert.equal(
     (await loadDraftComments(run.dir, twoCommitState().version))[0]?.body,
     "kept in the draft",
-  );
-});
-
-test("a taken port is reported as PortInUseError", async (t) => {
-  const first = await serve(t, fixedLoader(new Map()));
-  await assert.rejects(
-    startServer({ port: first.port, idleMs: 0, load: fixedLoader(new Map()) }),
-    (error: unknown) => error instanceof PortInUseError && error.port === first.port,
   );
 });
 

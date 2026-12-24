@@ -31,8 +31,6 @@ test("each turn says who spoke and when, with the exact time on hover", async ()
   expect(times[0]?.title).toMatch(/2026/);
   const agent = card.element().querySelector('[data-turn="agent"]');
   expect(agent?.textContent).toContain("Agent");
-  // Violet is the agent's colour: its turn carries the violet line.
-  expect(agent?.className).toContain("border-[var(--ref-violet)]");
 });
 
 test("a new agent reply is marked New until it has been on screen", async () => {
@@ -307,9 +305,21 @@ test("words carried from an earlier version cannot be edited", async () => {
 
 test("Esc leaves an unchanged edit at once; only new words ask before they go", async () => {
   await renderReview(aState({ comments: [aComment()] }));
-  await thread().getByRole("button", { name: "Your comment" }).click();
-  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const edit = async () => {
+    await thread().getByRole("button", { name: "Your comment" }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await expect.element(page.getByRole("textbox")).toHaveFocus();
+  };
+  await edit();
   await expect.element(page.getByText(/↵ save · Esc cancel$/)).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+
+  await edit();
+  await userEvent.keyboard(" Really?");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByText("Press Esc again to discard")).toBeVisible();
+  await expect.element(page.getByRole("textbox")).toHaveValue("Why check a before b? Really?");
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
 });

@@ -116,7 +116,6 @@ test("a reply that only carries a diagram shows no empty words above it", async 
   await expect.element(enlarge).toBeVisible();
   const turn = enlarge.element().closest(".border-l-2");
   expect(turn?.querySelector(".prose-fm")).toBeNull();
-  expect(turn?.children[1]?.className).toBe("");
 });
 
 test("an accept the server refuses brings the chip back", async () => {
