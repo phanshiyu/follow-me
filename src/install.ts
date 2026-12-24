@@ -145,11 +145,31 @@ function reportingErrors(run: () => void): number {
   }
 }
 
+/** Throws when a part of `path` below `root` is a symbolic link; see links.ts. */
+export type RefuseLinks = (root: string, path: string) => void;
+
+/**
+ * The planned files, after checking every one that --project puts inside a repository, so that
+ * nothing is touched when any of them is reached through a link the branch committed. The user's
+ * own skill folders may well be links, and pass.
+ */
+function checkedFiles(
+  options: SkillTargets,
+  home: string,
+  repoRoot: string,
+  refuseLinks: RefuseLinks,
+): readonly PlannedFile[] {
+  const files = planSkillFiles(options, home, repoRoot);
+  if (options.project) for (const file of files) refuseLinks(repoRoot, file.path);
+  return files;
+}
+
 export function runInstall(
   options: InstallOptions,
   home: string,
   repoRoot: string,
   say: (line: string) => void,
+  refuseLinks: RefuseLinks,
   skillDir: string = findSkillDir(),
 ): number {
   return reportingErrors(() => {
@@ -157,7 +177,7 @@ export function runInstall(
       for (const line of listTable()) say(line);
       return;
     }
-    for (const file of planSkillFiles(options, home, repoRoot)) {
+    for (const file of checkedFiles(options, home, repoRoot, refuseLinks)) {
       say(writeSkill(skillDir, file, options.dryRun));
     }
   });
@@ -189,9 +209,10 @@ export function runUninstall(
   home: string,
   repoRoot: string,
   say: (line: string) => void,
+  refuseLinks: RefuseLinks,
 ): number {
   return reportingErrors(() => {
-    for (const file of planSkillFiles(options, home, repoRoot)) {
+    for (const file of checkedFiles(options, home, repoRoot, refuseLinks)) {
       say(removeSkill(file, options.dryRun));
     }
   });

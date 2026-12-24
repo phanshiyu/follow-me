@@ -19,6 +19,7 @@ import {
   parseEventBatch,
 } from "./comments.ts";
 import { carryComments } from "./evolve.ts";
+import { LinkedPathError } from "./links.ts";
 import { plainNumber, plainText } from "./plain.ts";
 import { isPlanVersion, serializePlanFile, validatePlan } from "./plan.ts";
 import {
@@ -236,7 +237,8 @@ async function loadHosted(
     const refusal =
       error instanceof SessionLockedError ||
       error instanceof BranchMovedError ||
-      error instanceof SessionFileError;
+      error instanceof SessionFileError ||
+      error instanceof LinkedPathError;
     if (refusal) throw new RegistrationError(error.message);
     throw error;
   }

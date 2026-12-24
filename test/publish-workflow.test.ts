@@ -165,6 +165,126 @@ test("ci-ok needs every other job and passes only when all of them did", () => {
   assert.match(all["ci-ok"] ?? "", /r\.every\(\(x\) => x === "success"\)/);
 });
 
+test("a change to the bundled libraries is judged without installing them, and only the comment job writes", () => {
+  const ci = jobsOf(workflows["ci.yml"] ?? "");
+  const deps = ci["deps"] ?? "";
+  assert.match(deps, /node scripts\/deps-report\.ts base\/package-lock\.json/);
+  assert.match(deps, /exit "\$status"/);
+  assert.doesNotMatch(deps, /\bnpm\b|uses: \.\/|continue-on-error/);
+  assert.deepEqual(names(/: write\b/, ci), ["deps-comment"]);
+  const comment = ci["deps-comment"] ?? "";
+  assert.match(comment, /permissions:\n {6}pull-requests: write\n {4}env:/);
+  assert.doesNotMatch(comment, /actions\/checkout@|uses: \.\/|\b(npm|node) /);
+  // It runs when deps failed, which is when the report matters most.
+  assert.match(comment, /\n {4}if: \$\{\{ !cancelled\(\) \}\}\n/);
+  // A fork's token cannot write, and every step that writes or downloads waits for this.
+  assert.match(
+    comment,
+    /\n {6}OWN: \$\{\{ github\.event\.pull_request\.head\.repo\.full_name == github\.repository \}\}\n/,
+  );
+  const conditions = [...comment.matchAll(/(?:- | {8})if: (.*)/g)].map((m) => m[1] ?? "");
+  assert.equal(conditions.length, 2);
+  for (const condition of conditions) assert.match(condition, /^env\.OWN == 'true' && /);
+});
+
+/** The comment step's script, as the runner would run it. */
+function commentScript(): string {
+  const ci = jobsOf(workflows["ci.yml"] ?? "")["deps-comment"] ?? "";
+  const match = ci.match(/\n {8}run: \|\n((?: {10}.*\n?|\n)+)/);
+  assert.ok(match?.[1], "the comment step is not where the test looks for it");
+  return match[1].replace(/^ {10}/gm, "");
+}
+
+type Posted = { method: string; path: string; body: string };
+
+/**
+ * Runs the comment step with a stand-in for gh that lists `comments`, filtered by real jq as gh
+ * would, and records what it is asked to write.
+ */
+function commenting(
+  changed: boolean,
+  comments: readonly { id: number; user: string; body: string }[],
+) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "follow-me-comment-")));
+  try {
+    const list = comments.map((c) => ({ id: c.id, user: { login: c.user }, body: c.body }));
+    writeFileSync(join(dir, "comments.json"), JSON.stringify(list));
+    mkdirSync(join(dir, "deps"));
+    if (changed) writeFileSync(join(dir, "deps/deps.md"), "### Changes to what users install\n");
+    const gh = [
+      "#!/usr/bin/env bash",
+      "set -euo pipefail",
+      'method=GET path="" filter="" body=""',
+      "while [ $# -gt 0 ]; do",
+      '  case "$1" in',
+      "    api | --paginate) shift ;;",
+      "    -X) method=$2; shift 2 ;;",
+      "    --jq) filter=$2; shift 2 ;;",
+      "    -F)",
+      '      if [ "$method" = GET ]; then method=POST; fi',
+      '      body=$(cat "$(printf %s "$2" | cut -d@ -f2-)"); shift 2 ;;',
+      "    *) path=$1; shift ;;",
+      "  esac",
+      "done",
+      'if [ "$method" = GET ]; then jq -r "$filter" "$RUNNER_TEMP/comments.json"; exit; fi',
+      'jq -nc --arg method "$method" --arg path "$path" --arg body "$body" \'$ARGS.named\' >> "$RUNNER_TEMP/posted"',
+    ];
+    writeFileSync(join(dir, "gh"), `${gh.join("\n")}\n`, { mode: 0o755 });
+    writeFileSync(join(dir, "posted"), "");
+    const res = spawnSync("bash", ["-e", "-c", commentScript()], {
+      cwd: dir,
+      env: {
+        PATH: `${dir}:${process.env["PATH"] ?? ""}`,
+        RUNNER_TEMP: dir,
+        GH_REPO: "o/r",
+        PR: "7",
+        CHANGED: String(changed),
+      },
+      encoding: "utf8",
+    });
+    assert.equal(res.status, 0, res.stderr + res.stdout);
+    return readFileSync(join(dir, "posted"), "utf8")
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line): Posted => JSON.parse(line));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const MARKER = "<!-- follow-me:deps-report -->";
+const BOT = "github-actions[bot]";
+/** Comments that are not the report's: another job's, and someone quoting the marker. */
+const OTHERS = [
+  { id: 1, user: BOT, body: "Coverage went up" },
+  { id: 2, user: "mallory", body: `${MARKER}\nnot yours` },
+];
+const own = { id: 3, user: BOT, body: `${MARKER}\n### Changes to what users install` };
+const later = { id: 4, user: BOT, body: "Another bot comment" };
+
+test("the report comment is found by its marker, not by being the last one", () => {
+  const [first] = commenting(true, OTHERS);
+  assert.equal(first?.method, "POST");
+  assert.equal(first?.path, "repos/o/r/issues/7/comments");
+  assert.equal(first?.body, `${MARKER}\n### Changes to what users install`);
+  const updated = commenting(true, [...OTHERS, own, later]);
+  assert.deepEqual(
+    updated.map((p) => [p.method, p.path]),
+    [["PATCH", "repos/o/r/issues/comments/3"]],
+  );
+});
+
+test("a change that is taken back updates the report, and says nothing where there was none", () => {
+  const [update, extra] = commenting(false, [...OTHERS, own, later]);
+  assert.equal(extra, undefined);
+  assert.equal(update?.path, "repos/o/r/issues/comments/3");
+  assert.match(
+    update?.body ?? "",
+    /^<!-- follow-me:deps-report -->\n\nThis pull request no longer/,
+  );
+  assert.deepEqual(commenting(false, [...OTHERS, later]), []);
+});
+
 test("audit.yml runs daily and on pushes to main, outside ci-ok, and keeps one issue", () => {
   const audit = workflows["audit.yml"] ?? "";
   assert.match(audit, /schedule:\n\s+- cron:/);
@@ -172,6 +292,66 @@ test("audit.yml runs daily and on pushes to main, outside ci-ok, and keeps one i
   assert.match(audit, /issues: write/);
   assert.doesNotMatch(jobsOf(workflows["ci.yml"] ?? "")["ci-ok"] ?? "", /audit\.yml/);
   assert.match(audit, /gh issue (create|edit|close)/);
+});
+
+test("npm waits seven days before it picks a version, and runs no install script", () => {
+  // Exactly these lines: a committed min-release-age-exclude would exempt a package for good.
+  const settings = read(".npmrc")
+    .split("\n")
+    .filter((line) => line !== "" && !line.startsWith("#"));
+  assert.deepEqual(settings, ["min-release-age=7", "ignore-scripts=true"]);
+  // An older npm ignores the age (before 11.10) or cannot exempt one package (before 11.17).
+  assert.deepEqual(JSON.parse(read("package.json")).devEngines, {
+    packageManager: { name: "npm", version: ">=11.17.0", onFail: "error" },
+  });
+  // Nothing CI or a release runs may undo either setting.
+  const override =
+    /npm_config_|--min-release-age|--before\b|--no-ignore-scripts|ignore-scripts=false/i;
+  for (const [file, text] of Object.entries({ ...workflows, ...actions })) {
+    assert.doesNotMatch(text, override, file);
+  }
+});
+
+test("every install checks the lock file's sources first, and CI and releases check signatures", () => {
+  for (const [name, text] of Object.entries(actions)) {
+    assert.match(
+      text,
+      /- run: node scripts\/lock-check\.ts\n {6}shell: bash\n {4}- run: npm ci\n/,
+      name,
+    );
+  }
+  // An install anywhere else would skip that check.
+  for (const [file, text] of Object.entries(workflows)) {
+    assert.doesNotMatch(text, /\bnpm ci\b/, file);
+  }
+  const ci = jobsOf(workflows["ci.yml"] ?? "");
+  for (const text of [ci["audit"] ?? "", job("build")]) {
+    assert.match(text, /- run: npm audit signatures\n/);
+  }
+});
+
+test("Renovate waits seven days, takes security fixes at once, and is done before the release run", () => {
+  const renovate = JSON.parse(read("renovate.json"));
+  assert.equal(renovate.minimumReleaseAge, "7 days");
+  assert.equal(renovate.internalChecksFilter, "strict");
+  // Only security fixes skip the age, in Renovate and, through the named exception, in npm.
+  const { schedule, minimumReleaseAge, vulnerabilityFixStrategy } = renovate.vulnerabilityAlerts;
+  assert.deepEqual(
+    { schedule, minimumReleaseAge, vulnerabilityFixStrategy },
+    { schedule: ["at any time"], minimumReleaseAge: null, vulnerabilityFixStrategy: "lowest" },
+  );
+  assert.deepEqual(renovate.toolSettings, { minimumReleaseAgeExcludeSecurityUpdates: true });
+  for (const rule of [renovate.lockFileMaintenance, ...renovate.packageRules]) {
+    assert.equal(rule.minimumReleaseAge, undefined, JSON.stringify(rule));
+  }
+  // Either of these would have Renovate run npm without the repository's .npmrc.
+  assert.equal(renovate.ignoreNpmrcFile, undefined);
+  assert.equal(renovate.npmrc, undefined);
+  // A window the hosted app cannot miss, closed before Monday's release run (05:17 UTC).
+  assert.equal(renovate.timezone, "Asia/Singapore");
+  assert.deepEqual(renovate.schedule, ["* * * * 0,6"]);
+  assert.deepEqual(renovate.lockFileMaintenance.schedule, renovate.schedule);
+  assert.match(publish, /- cron: "17 5 \* \* 1"/);
 });
 
 /** The decide job's script, as the runner would run it. */

@@ -56,7 +56,19 @@ function toSha(s: string, what: string): Sha {
   return s;
 }
 
+/**
+ * The commit `ref` names. git reads a bare name as a tag before it reads it as a branch, and a
+ * fetch brings tags along, so a tag called "main" would become the base and hide files. A name is
+ * a branch here, else a remote's branch, else whatever git makes of it. A full object id is
+ * itself, whatever branch carries the same name.
+ */
 export async function resolveCommit(repo: string, ref: string): Promise<Sha> {
+  if (!isSha(ref)) {
+    for (const branch of [`refs/heads/${ref}`, `refs/remotes/${ref}`]) {
+      const found = await resolveOptional(repo, `${branch}^{commit}`);
+      if (found !== null) return found;
+    }
+  }
   return toSha(
     await gitText(repo, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]),
     ref,
@@ -93,7 +105,9 @@ export async function repoRoot(repo: string): Promise<string> {
 
 export async function currentBranch(repo: string): Promise<string | null> {
   try {
-    return await gitText(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    // Not --short, which says "heads/x" when a tag is also called x.
+    const ref = await gitText(repo, ["symbolic-ref", "--quiet", "HEAD"]);
+    return ref.replace(/^refs\/heads\//, "");
   } catch (error) {
     if (error instanceof GitError) return null;
     throw error;
@@ -124,9 +138,21 @@ export async function defaultBaseRef(repo: string): Promise<string> {
   throw new Error("neither main nor master exists; pass --base <ref>");
 }
 
+/**
+ * cat-file --batch reads one name per line and drops a CR before the newline, so a name holding
+ * either would be answered with another object. NUL-delimited output needs git 2.41, newer than
+ * follow-me otherwise needs, so such a name is refused.
+ */
+const BREAKS_THE_LINE = /\n|\r$/;
+
 /** The blob named by each object spec, in order, as latin1; throws when one is not a blob. */
 async function catBatch(repo: string, specs: readonly string[]): Promise<string[]> {
   if (specs.length === 0) return [];
+  const broken = specs.find((spec) => BREAKS_THE_LINE.test(spec));
+  if (broken !== undefined) {
+    const name = JSON.stringify(Buffer.from(broken, "latin1").toString("utf8"));
+    throw new GitError(["cat-file", "--batch"], `cannot read ${name}: the name has a line break`);
+  }
   const input = Buffer.from(`${specs.join("\n")}\n`, "latin1");
   const out = await git(repo, ["cat-file", "--batch"], { input });
   const blobs: string[] = [];
@@ -190,6 +216,21 @@ export async function pathsChanged(
   return pathList(
     await git(repo, ["diff", "--name-only", "-z", ...DIFF_FLAGS, from, ...target, "--"]),
   );
+}
+
+/**
+ * Index entries at or under `dir`, in any letter case, because a disk that ignores case reads
+ * them as `dir`. GIT_LITERAL_PATHSPECS would take the magic for part of the name and match
+ * nothing, so it is turned off here.
+ */
+export async function trackedUnder(repo: string, dir: string): Promise<string[]> {
+  const out = await git(repo, ["ls-files", "-z", "--full-name", "--", `:(top,icase)${dir}`], {
+    env: { GIT_LITERAL_PATHSPECS: "0" },
+  });
+  return out
+    .toString("utf8")
+    .split("\0")
+    .filter((path) => path !== "");
 }
 
 export type GrepMatch = { readonly path: RepoPath; readonly line: number; readonly text: string };

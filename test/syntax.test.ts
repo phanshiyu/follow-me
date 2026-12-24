@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, type TestContext, test } from "node:test";
 import { loadDiff } from "../src/git.ts";
 import { PLAN_SCHEMA, type ValidPlan, validatePlan } from "../src/plan.ts";
 import { checkSyntax } from "../src/syntax.ts";
@@ -87,8 +87,8 @@ test("--syntax replaces the table for every text file", async () => {
   assert.deepEqual(report.skipped, []);
 });
 
-/** A repo whose tip holds a .ts that parses and a .json that does not. */
-function tsRepo() {
+/** A repo whose feature branch adds the given files to a base that has none of them. */
+function repoAdding(files: Readonly<Record<string, string>>) {
   const dir = mkdtempSync(join(tmpdir(), "follow-me-syntax-repo-"));
   const git = (...args: string[]) =>
     execFileSync("git", args, {
@@ -111,11 +111,18 @@ function tsRepo() {
   git("add", "-A");
   git("commit", "-q", "-m", "base");
   git("checkout", "-q", "-b", "feature");
-  put("util.ts", "export function twice(n: number): number {\n  return n * 2;\n}\n");
-  put("broken.json", '{\n  "a": 1,\n}\n');
+  for (const [path, text] of Object.entries(files)) put(path, text);
   git("add", "-A");
   git("commit", "-q", "-m", "feature");
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+/** A repo whose tip holds a .ts that parses and a .json that does not. */
+function tsRepo() {
+  return repoAdding({
+    "util.ts": "export function twice(n: number): number {\n  return n * 2;\n}\n",
+    "broken.json": '{\n  "a": 1,\n}\n',
+  });
 }
 
 test("a .ts file is parsed with types stripped: whole passes, a missing brace fails", async (t) => {
@@ -160,4 +167,76 @@ test("a file that does not parse at the tip is the tip's own state, not blamed o
       message: "Expected double-quoted property name in JSON at position 12 (line 3 column 1)",
     },
   ]);
+});
+
+test("checking a .py file never runs a module the repo under review holds", async (t) => {
+  // follow-me runs from the checkout, and `python3 -m` would look for py_compile there first, as
+  // it would along a PYTHONPATH that names it. The planted module says it ran beside itself.
+  const planted = 'import os\nopen(os.path.join(os.path.dirname(__file__), "ran"), "w")\n';
+  const r = repoAdding({ "py_compile.py": planted, "app.py": "x = 1\n" });
+  const from = process.cwd();
+  const pythonPath = process.env["PYTHONPATH"];
+  process.chdir(r.dir);
+  process.env["PYTHONPATH"] = r.dir;
+  t.after(() => {
+    process.chdir(from);
+    if (pythonPath === undefined) delete process.env["PYTHONPATH"];
+    else process.env["PYTHONPATH"] = pythonPath;
+    r.cleanup();
+  });
+  const d = await loadDiff(r.dir, "main", "feature");
+  const plan = planOf(d, [{ message: "feat: everything", units: rest(d) }]);
+  const report = await checkSyntax(plan, {});
+  assert.equal(existsSync(join(r.dir, "ran")), false);
+  assert.deepEqual(report.tip, []);
+  // Without python3 both files are skipped, and nothing above says anything.
+  assert.deepEqual(report.skipped, []);
+  assert.equal(report.checked, 2);
+});
+
+/** Runs from the checkout, as the CLI does, until the test ends. */
+function inside(t: TestContext, files: Readonly<Record<string, string>>) {
+  const r = repoAdding(files);
+  const from = process.cwd();
+  process.chdir(r.dir);
+  t.after(() => {
+    process.chdir(from);
+    r.cleanup();
+  });
+  return r;
+}
+
+async function everything(dir: string): Promise<ValidPlan> {
+  const d = await loadDiff(dir, "main", "feature");
+  return planOf(d, [{ message: "feat: everything", units: rest(d) }]);
+}
+
+test("--syntax never hands the shell an extension the repo chose", async (t) => {
+  // Quoting {file} a second time undoes the quoting follow-me does, so the name must be harmless.
+  const r = inside(t, { "a.$(touch ran)": "x\n", "b.`touch ran`": "y\n" });
+  const report = await checkSyntax(await everything(r.dir), { override: 'echo "{file}"' });
+  assert.equal(existsSync(join(r.dir, "ran")), false);
+  assert.equal(report.checked, 2);
+});
+
+test("--syntax runs from the checkout, which its command may rely on", async (t) => {
+  const r = inside(t, { "app.js": "export const a = 1;\n" });
+  const report = await checkSyntax(await everything(r.dir), { override: "test -f keep.txt" });
+  assert.deepEqual(report.tip, []);
+});
+
+test("the built-in checkers do not run from the checkout", async (t) => {
+  // A PATH that holds "." would find the branch's own programs there.
+  const planted = '#!/bin/sh\ntouch "$(dirname "$0")/ran"\n';
+  const r = inside(t, { python3: planted, sh: planted, "app.py": "x = 1\n", "run.sh": "true\n" });
+  chmodSync(join(r.dir, "python3"), 0o755);
+  chmodSync(join(r.dir, "sh"), 0o755);
+  const plan = await everything(r.dir);
+  const path = process.env["PATH"];
+  process.env["PATH"] = `.:${path}`;
+  t.after(() => {
+    process.env["PATH"] = path;
+  });
+  await checkSyntax(plan, {});
+  assert.equal(existsSync(join(r.dir, "ran")), false);
 });

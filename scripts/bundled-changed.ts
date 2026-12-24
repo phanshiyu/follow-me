@@ -17,6 +17,8 @@ import { fileURLToPath } from "node:url";
 /** Packages ui/src imports at runtime. Keep in step with renovate.json's "bundled UI deps". */
 export const BUNDLED = [
   "@fontsource-variable/geist",
+  "@fontsource-variable/geist-mono",
+  "@fontsource-variable/newsreader",
   "class-variance-authority",
   "cn",
   "dompurify",
@@ -31,11 +33,17 @@ export const BUNDLED = [
   "tw-animate-css",
 ];
 
-type Entry = { version: string; deps: string[] };
+/** What an installed folder holds: an alias puts a package under another one's folder name. */
+export type Copy = { name: string; version: string; resolved: string; integrity: string };
+type Entry = Copy & { deps: string[] };
 type Lock = Map<string, Entry>;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The name of the folder an entry is installed in. */
+const folderName = (path: string) =>
+  path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
 
 /** Reads the `packages` table of a package-lock.json (lockfileVersion 2 or 3). */
 export function parseLock(text: string): Lock {
@@ -45,13 +53,22 @@ export function parseLock(text: string): Lock {
   const lock: Lock = new Map();
   for (const [path, entry] of Object.entries(packages)) {
     if (path === "" || !isRecord(entry)) continue;
-    const version = entry["version"];
+    const text = (key: string, fallback: string) => {
+      const value = entry[key];
+      return typeof value === "string" ? value : fallback;
+    };
     const deps: string[] = [];
     for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
       const table = entry[field];
       if (isRecord(table)) deps.push(...Object.keys(table));
     }
-    lock.set(path, { version: typeof version === "string" ? version : "?", deps });
+    lock.set(path, {
+      name: text("name", folderName(path)),
+      version: text("version", "?"),
+      resolved: text("resolved", ""),
+      integrity: text("integrity", ""),
+      deps,
+    });
   }
   return lock;
 }
@@ -69,12 +86,9 @@ function resolveDep(lock: Lock, from: string, dep: string): string | undefined {
   }
 }
 
-/** Every installed copy reachable from the bundled packages, as "name@path" to version. */
-export function bundledVersions(
-  lock: Lock,
-  roots: readonly string[] = BUNDLED,
-): Map<string, string> {
-  const seen = new Map<string, string>();
+/** Every installed copy reachable from the bundled packages, by its path. */
+export function bundledVersions(lock: Lock, roots: readonly string[] = BUNDLED): Map<string, Copy> {
+  const seen = new Map<string, Copy>();
   const queue: string[] = [];
   for (const name of roots) {
     const path = resolveDep(lock, "", name);
@@ -84,7 +98,8 @@ export function bundledVersions(
     const path = queue.pop();
     const entry = path === undefined ? undefined : lock.get(path);
     if (path === undefined || entry === undefined || seen.has(path)) continue;
-    seen.set(path, entry.version);
+    const { deps: _, ...copy } = entry;
+    seen.set(path, copy);
     for (const dep of entry.deps) {
       const next = resolveDep(lock, path, dep);
       if (next) queue.push(next);
@@ -101,14 +116,20 @@ export function bundledChanges(
 ): string[] {
   const a = bundledVersions(parseLock(before), roots);
   const b = bundledVersions(parseLock(after), roots);
-  const name = (path: string) => path.slice(path.lastIndexOf("node_modules/") + 13);
+  const what = (path: string, { name, version }: Copy) =>
+    name === folderName(path) ? version : `${name}@${version}`;
   const lines: string[] = [];
-  for (const [path, version] of b) {
+  for (const [path, copy] of b) {
     const old = a.get(path);
-    if (old !== version) lines.push(`${name(path)} ${old ?? "(new)"} -> ${version}`);
+    const now = what(path, copy);
+    const was = old === undefined ? "(new)" : what(path, old);
+    if (was !== now) lines.push(`${folderName(path)} ${was} -> ${now}`);
+    else if (old?.resolved !== copy.resolved || old.integrity !== copy.integrity) {
+      lines.push(`${folderName(path)} ${was} -> ${now} (another tarball)`);
+    }
   }
-  for (const [path, version] of a) {
-    if (!b.has(path)) lines.push(`${name(path)} ${version} -> (removed)`);
+  for (const [path, copy] of a) {
+    if (!b.has(path)) lines.push(`${folderName(path)} ${what(path, copy)} -> (removed)`);
   }
   return lines.sort();
 }

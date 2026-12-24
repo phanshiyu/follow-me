@@ -69,6 +69,7 @@ import {
   type SkillTargets,
   syncSkills,
 } from "./install.ts";
+import { LinkedPathError, refuseLinks, refuseStateLinks } from "./links.ts";
 import { naiveDraft } from "./naive.ts";
 import { plainNumber, plainText } from "./plain.ts";
 import {
@@ -1309,6 +1310,7 @@ function logOf(summary: HostedSummary): string {
 }
 
 function readCursor(session: Session, summary: HostedSummary): Cursor {
+  refuseStateLinks(cursorPath(session));
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(cursorPath(session), "utf8"));
@@ -1334,6 +1336,7 @@ function writeCursor(session: Session, cursor: Cursor): void {
     throw new Error(`refusing to save the cursor for ${log}`);
   const ids = [...seen].filter((id) => CURSOR_ID.test(id)).map((id) => plainText(id, ID_CHARS));
   const saved = { session: plainText(log, LOG_CHARS), seq: plainNumber(seq), seen: ids };
+  refuseStateLinks(cursorPath(session));
   writeFileSync(cursorPath(session), `${JSON.stringify(saved)}\n`);
 }
 
@@ -1376,6 +1379,7 @@ async function testsStep(session: Session, open: Open, cwd: string): Promise<str
  */
 function lcovDir(session: Session, cwd: string): string {
   const dir = join(session.dir, "lcov");
+  refuseStateLinks(dir);
   mkdirSync(dir, { recursive: true });
   return relative(cwd, dir);
 }
@@ -1692,6 +1696,9 @@ async function coverage(cwd: string, args: Args): Promise<number> {
   if (atArg !== undefined && id === undefined) {
     throw new UsageError(`--at needs --test\n${COVERAGE_USAGE}`);
   }
+  // Opening the session refuses a linked or committed .follow-me/, where lcov files usually are,
+  // before a parse error below could quote one.
+  const session = await openFresh(cwd, args);
   let text: string;
   try {
     text = readFileSync(resolve(cwd, file), "utf8");
@@ -1699,7 +1706,6 @@ async function coverage(cwd: string, args: Args): Promise<number> {
     throw new UsageError(`cannot read ${file}`);
   }
   const records = parseLcov(text);
-  const session = await openFresh(cwd, args);
   const { tip } = session.anchor;
   const place = tipPlacer(session.root, cwd, await pathsAt(session.root, tip));
   const run = runOf(records, place);
@@ -2385,7 +2391,7 @@ function upgrade(targets: SkillTargets, cwd: string): number {
       return 1;
     }
   }
-  const code = runInstall({ ...targets, list: false }, homedir(), cwd, say);
+  const code = runInstall({ ...targets, list: false }, homedir(), cwd, say, refuseLinks);
   if (code === 0) say(`next: follow-me --version`);
   return code;
 }
@@ -2397,6 +2403,7 @@ const HELP_OR_VERSION = new Set(["--help", "--version"]);
  * takes its record with it; reusing the port keeps an open page on a live origin.
  */
 function rememberedPort(session: Session): number | undefined {
+  refuseStateLinks(join(session.dir, "page.json"));
   try {
     const raw: unknown = JSON.parse(readFileSync(join(session.dir, "page.json"), "utf8"));
     if (typeof raw === "object" && raw !== null && "port" in raw) {
@@ -2410,6 +2417,7 @@ function rememberedPort(session: Session): number | undefined {
 }
 
 function rememberPort(session: Session, port: number): void {
+  refuseStateLinks(join(session.dir, "page.json"));
   writeFileSync(join(session.dir, "page.json"), `${JSON.stringify({ port })}\n`);
 }
 
@@ -2515,11 +2523,12 @@ export async function main(argv: readonly string[], cwd: string): Promise<number
           homedir(),
           cwd,
           say,
+          refuseLinks,
         );
       }
       case "uninstall": {
         const args = parseArgs(rest, { values: ["harness"], flags: ["all", "project", "dry-run"] });
-        return runUninstall(skillTargets(args), homedir(), cwd, say);
+        return runUninstall(skillTargets(args), homedir(), cwd, say, refuseLinks);
       }
       case "upgrade": {
         const args = parseArgs(rest, { values: ["harness"], flags: ["all", "project", "dry-run"] });
@@ -2551,6 +2560,7 @@ export async function main(argv: readonly string[], cwd: string): Promise<number
       BranchRefusedError,
       SessionFileError,
       SessionLockedError,
+      LinkedPathError,
       RegistrationError,
       GitError,
       NotARepositoryError,

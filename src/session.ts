@@ -25,7 +25,9 @@ import {
   QUARANTINE_PREFIX,
   repoRoot,
   resolveCommit,
+  trackedUnder,
 } from "./git.ts";
+import { refuseLinksWithin, refuseStateLinks } from "./links.ts";
 import {
   isFields,
   isPlanVersion,
@@ -58,6 +60,15 @@ export class BranchMovedError extends Error {
 /** A file under .follow-me/ that exists but cannot be read as what it claims to be. */
 export class SessionFileError extends Error {
   override readonly name = "SessionFileError";
+}
+
+/** The repository itself, or one inside it, put files where follow-me keeps its state. */
+export class ForeignStateError extends SessionFileError {
+  constructor(path: string, why: string) {
+    super(
+      `${path} ${why}. follow-me keeps its own state in .follow-me/ and takes nothing a branch put there: it could forge a review or hide changes from one. Check out a branch without it, delete the .follow-me folder from disk, and pass --branch <name>. git rm --cached or a mixed reset is not enough, since they leave the files there, untracked`,
+    );
+  }
 }
 
 /** draft.json has not been written yet. */
@@ -132,6 +143,7 @@ function holding(path: string, token: LockToken): HeldLock {
   return {
     token,
     release: () => {
+      // readJson refuses a linked parent, so the removal below stays inside the session.
       const raw = readJson(path);
       if (isFields<"token">(raw) && raw.token === token) rmSync(path, { force: true });
     },
@@ -150,6 +162,7 @@ function isCode(error: unknown, code: string): boolean {
 function acquireLock(dir: string, branch: string, command: string): HeldLock {
   const path = join(dir, "lock");
   const token = newToken();
+  refuseStateLinks(path);
   mkdirSync(dir, { recursive: true });
   for (let attempt = 0; ; attempt++) {
     const temp = `${path}.${process.pid}.${token}.tmp`;
@@ -254,6 +267,7 @@ export function slugOf(branch: string): string {
 }
 
 function writeText(path: string, text: string): void {
+  refuseStateLinks(path);
   mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(temp, text);
@@ -265,6 +279,7 @@ function writeJson(path: string, value: unknown): void {
 }
 
 function readJson(path: string): unknown {
+  refuseStateLinks(path);
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -280,6 +295,7 @@ function readJson(path: string): unknown {
 }
 
 function versions(dir: string): { version: PlanVersion; path: string }[] {
+  refuseStateLinks(dir);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .flatMap((name) => {
@@ -379,6 +395,7 @@ function makeSession(root: string, dir: string, anchor: SessionAnchor, diff: Dif
 
   const draftVersions = (): PlanVersion[] => {
     const dir = reviewsDir();
+    refuseStateLinks(dir);
     if (!existsSync(dir)) return [];
     return readdirSync(dir).flatMap((name) => {
       const n = Number(/^v([1-9][0-9]*)\.draft\.json$/.exec(name)?.[1]);
@@ -456,7 +473,10 @@ function makeSession(root: string, dir: string, anchor: SessionAnchor, diff: Dif
     },
     coverage: () => readCoverageIn(dir),
     writeCoverage: (coverage) => writeJson(coveragePath(dir), serializeCoverage(coverage)),
-    clearCoverage: () => rmSync(coveragePath(dir), { force: true }),
+    clearCoverage: () => {
+      refuseStateLinks(coveragePath(dir));
+      rmSync(coveragePath(dir), { force: true });
+    },
     lock: (command) => acquireLock(dir, anchor.branch, command),
     adoptLock: (from, command) => adoptLock(dir, from, command),
     lockState: () => readLock(join(dir, "lock")),
@@ -479,6 +499,27 @@ function makeSession(root: string, dir: string, anchor: SessionAnchor, diff: Dif
   };
 }
 
+/**
+ * Refuses a .follow-me/ that a branch had a hand in. follow-me writes the folder ignoring itself,
+ * so nothing in it is ever tracked, and it makes no links and no repository there. A submodule a
+ * branch mounts there stays on disk, untracked, after another branch is checked out; its .git
+ * entry is what still gives it away.
+ */
+async function trustState(root: string): Promise<void> {
+  refuseLinksWithin(root, join(root, ".follow-me"), (name, path) => {
+    if (name.toLowerCase() !== ".git") return;
+    throw new ForeignStateError(
+      path,
+      "shows that another repository, such as a submodule, is there",
+    );
+  });
+  const [tracked] = await trackedUnder(root, ".follow-me");
+  if (tracked !== undefined) {
+    const why = "is committed to the repository, or staged in it";
+    throw new ForeignStateError(join(root, tracked), why);
+  }
+}
+
 type Where = { readonly root: string; readonly branch: string; readonly dir: string };
 
 /** The top level of the work tree holding cwd. */
@@ -498,6 +539,7 @@ async function locate(repo: string, branch: string | undefined): Promise<Where> 
   const name = branch ?? (await currentBranch(root));
   if (name === null) throw new Error("HEAD is detached; pass --branch <name>");
   const top = join(root, ".follow-me");
+  await trustState(root);
   mkdirSync(top, { recursive: true });
   try {
     // "wx" creates the file only if it is not there, so no check can go stale before the write.
@@ -574,6 +616,7 @@ export async function openSessionAt(dir: string): Promise<Session> {
   const top = dirname(dir);
   if (basename(top) !== ".follow-me")
     throw new SessionFileError(`${dir} is not a session directory`);
+  await trustState(dirname(top));
   const anchor = readAnchorIn(dir);
   if (anchor === null) throw new SessionFileError(`${dir} has no session.json`);
   if (slugOf(anchor.branch) !== basename(dir)) {
@@ -674,6 +717,7 @@ export async function cleanSessions(
 ): Promise<string[]> {
   const root = await rootOf(repo);
   const top = join(root, ".follow-me");
+  await trustState(root);
   const sessions = existsSync(top)
     ? readdirSync(top, { withFileTypes: true })
         .filter((e) => e.isDirectory())

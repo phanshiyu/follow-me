@@ -67,10 +67,15 @@ After validation, `check` and `apply` hand each `write` change of each commit to
 by extension and run on a temp file with the projected bytes: `node --check` for `.js .mjs .cjs`,
 `module.stripTypeScriptTypes` in a child node for `.ts .mts .cts` (`node --check` does not strip
 types, so it rejects valid TypeScript), `JSON.parse` for `.json`, `sh -n` or `bash -n` for
-`.sh .bash` (bash when the shebang or extension says so), and `python3 -m py_compile` for `.py`.
+`.sh .bash` (bash when the shebang or extension says so), and `python3 -I -m py_compile` for `.py`
+(`-I`, so no module of the repo under review is imported). These checkers run with the temp folder
+as their working directory, so nothing of the repo is found from there, and node is the one that
+runs follow-me.
 Everything else is skipped and counted, as is a checker whose program is not installed; `.jsx`,
 `.tsx` and yaml have no parser here. `--syntax "<command with {file}>"` replaces the table for every text
-file. Checks run four at a time and identical bytes are checked once. The last commit equals the
+file, and runs from the checkout. The temp file keeps the repo's extension only when it is made of
+ASCII letters, digits, `_`, `+` and `-`, so no name in the repo reaches the shell. Checks run four
+at a time and identical bytes are checked once. The last commit equals the
 tip by construction, so it is checked once and a failure there is reported as the tip's own state;
 that file is then not checked in earlier commits, where the failure would be blamed on the split.
 Any other failure prints as `commit <n>: <path>: <message>`, with commits counted from 1 as in every
@@ -96,6 +101,39 @@ Two planners write the same draft format. An agent reads `follow-me prompt`
 and writes `draft.json` itself; follow-me never calls a model. `follow-me plan --naive`
 needs no agent: one `wip: <path>` commit per touched file in diff order, so the pipeline runs on a
 real branch with no planner. `scripts/dogfood.sh` runs it on this repo's last commits in CI.
+
+## The reviewed repository is untrusted
+
+A reviewer runs follow-me in a checkout of a branch someone else wrote, so file names, links and
+file contents there are hostile input.
+
+A branch can commit a symbolic link where follow-me keeps its files, or where
+`install --project` writes the skill. `src/links.ts` checks every part of a path below the repository
+root with `lstat` before follow-me reads, writes or removes it, and refuses a link by name.
+Opening a session or running `clean` also walks all of `.follow-me/`, so a link in another
+branch's session folder stops the command too. The parts of the root itself are the user's own
+and may be links, as `/tmp` is on macOS.
+
+A branch can also commit ordinary files under `.follow-me/`: an anchor with a base ref that
+leaves commits out of the diff, a review the agent would take for the user's, a port, a coverage
+run. follow-me writes `.follow-me/.gitignore` as `*`, so it never tracks anything there itself,
+and opening a session or running `clean` refuses when the index holds any entry under it, in any
+letter case (`trackedUnder` in `git.ts`). The server goes through the same check when it
+registers or swaps a session. Reviewing that branch still works from another checkout with
+`--branch`, since its files are then not in the working tree.
+
+A submodule mounted at `.follow-me/`, or inside it, gets past the index check: after `git clone
+--recurse-submodules` and a checkout of another branch, git leaves the folder on disk, tracked by
+nothing. The same walk that looks for links therefore refuses any entry named `.git`.
+
+`git cat-file --batch` takes one name per line, so `catBatch` refuses a name holding a newline, or
+ending in a CR, which git would strip. `-Z` would carry any name, but it needs git 2.41 and nothing
+else here needs one that new.
+
+git reads a bare name as a tag before a branch, and a fetch brings tags along. `resolveCommit`
+tries `refs/heads/<name>`, then `refs/remotes/<name>`, then the name as given, so a tag called
+`main` cannot become the base and hide files. A full object id skips the lookup. `currentBranch`
+reads the full ref of HEAD, since the short form is `heads/x` when a tag is also called `x`.
 
 ## Many sessions
 

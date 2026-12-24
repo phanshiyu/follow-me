@@ -7,25 +7,29 @@
     "helpers:pinGitHubActionDigests"
   ],
   "timezone": "Asia/Singapore",
-  "schedule": ["before 6am on monday"],
+  "schedule": ["* * * * 0,6"],
   "labels": ["dependencies"],
   "automergeType": "pr",
   "platformAutomerge": false,
   "rebaseWhen": "behind-base-branch",
-  "minimumReleaseAge": "3 days",
+  "minimumReleaseAge": "7 days",
   "prHourlyLimit": 0,
   "prConcurrentLimit": 0,
   "internalChecksFilter": "strict",
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true,
-    "schedule": ["before 6am on monday"]
+    "schedule": ["* * * * 0,6"]
   },
   "vulnerabilityAlerts": {
     "enabled": true,
     "schedule": ["at any time"],
     "minimumReleaseAge": null,
+    "vulnerabilityFixStrategy": "lowest",
     "labels": ["dependencies", "security"]
+  },
+  "toolSettings": {
+    "minimumReleaseAgeExcludeSecurityUpdates": true
   },
   "osvVulnerabilityAlerts": true,
   "packageRules": [
@@ -47,6 +51,12 @@
       "automerge": false
     },
     {
+      "description": "Workflows name a Node major, so runners pick up its security releases without a pull request; an exact pin would hold them back",
+      "matchDepTypes": ["uses-with"],
+      "matchDepNames": ["node"],
+      "rangeStrategy": "replace"
+    },
+    {
       "description": "Vite, Vitest and its browser runner pin each other exactly, so they update in one pull request or the lock file cannot be solved",
       "matchPackageNames": [
         "vite",
@@ -62,6 +72,8 @@
       "description": "Packages the built web UI bundles into the published tarball; keep in step with scripts/bundled-changed.ts",
       "matchPackageNames": [
         "@fontsource-variable/geist",
+        "@fontsource-variable/geist-mono",
+        "@fontsource-variable/newsreader",
         "class-variance-authority",
         "cn",
         "dompurify",
