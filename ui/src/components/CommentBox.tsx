@@ -1,5 +1,5 @@
 import { CircleAlertIcon, LoaderCircleIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,23 @@ import { SEVERITIES, SeverityPicker } from "./Severity.tsx";
 const KINDS: readonly BoxKind[] = ["ask", "flag"];
 const SAVE_MS = 300;
 const ARMED_MS = 2000;
+
+/** A box as it is being taken down. */
+type Moved = {
+  readonly body: string;
+  readonly kind: BoxKind;
+  readonly severity: Severity | null;
+  readonly start: number;
+  readonly end: number;
+  readonly focused: boolean;
+};
+
+/**
+ * For the box that may replace one in the same frame: a save can move a box to another row, which
+ * makes it anew. It comes back as it was, the page unmoved. The stored draft is no use for this,
+ * since it is written a moment after the typing.
+ */
+const moving = new Map<string, Moved>();
 
 /** ⌘ on a Mac, Ctrl elsewhere: what the hint names and what sends. */
 export const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -69,6 +86,7 @@ export function CommentBox({
   className,
   initialBody = "",
   draftKey,
+  calm = false,
 }: {
   kind: BoxKind;
   label: string;
@@ -81,9 +99,10 @@ export function CommentBox({
   initialBody?: string;
   /** Where the unsent words are kept, such as "reply|c_x"; without it they go with the box. */
   draftKey?: string;
+  /** For a box nobody just asked for: it takes no focus. */
+  calm?: boolean;
 }) {
   const { body, setBody, discard } = useDraft(draftKey, initialBody);
-  const caretPlaced = useRef(false);
   const [kind, setKind] = useState(initialKind);
   const [severity, setSeverity] = useState<Severity | null>(null);
   const [busy, setBusy] = useState(false);
@@ -95,6 +114,40 @@ export function CommentBox({
     const timer = setTimeout(() => setArmed(false), ARMED_MS);
     return () => clearTimeout(timer);
   }, [armed]);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const now = useRef({ draftKey, kind, severity, calm });
+  now.current = { draftKey, kind, severity, calm };
+  useLayoutEffect(() => {
+    const at = field.current;
+    if (at === null) return;
+    const { draftKey: name } = now.current;
+    const was = name === undefined ? undefined : moving.get(name);
+    if (was === undefined && !now.current.calm) {
+      // The box opens because the reviewer asked for it, so typing starts at once.
+      at.focus();
+      at.setSelectionRange(at.value.length, at.value.length);
+    } else if (was !== undefined) {
+      // Set here too, so the caret has its words to sit in before the next render.
+      at.value = was.body;
+      setBody(was.body);
+      setKind(was.kind);
+      setSeverity(was.severity);
+      at.setSelectionRange(was.start, was.end);
+      if (was.focused) at.focus({ preventScroll: true });
+    }
+    return () => {
+      const { draftKey: key, calm: _calm, ...held } = now.current;
+      if (key === undefined) return;
+      moving.set(key, {
+        ...held,
+        body: at.value,
+        start: at.selectionStart,
+        end: at.selectionEnd,
+        focused: document.activeElement === at,
+      });
+      setTimeout(() => moving.delete(key), 0);
+    };
+  }, [setBody]);
   const available = actions(kind);
   const { canWrite } = useWriteGate();
   const run = async (action: BoxAction | undefined) => {
@@ -161,16 +214,9 @@ export function CommentBox({
         ) : null}
       </div>
       <Textarea
-        // The box opens because the reviewer asked for it, so typing starts at once.
-        autoFocus
+        ref={field}
         aria-label={label}
         value={body}
-        onFocus={(event) => {
-          if (caretPlaced.current) return;
-          caretPlaced.current = true;
-          const end = event.currentTarget.value.length;
-          event.currentTarget.setSelectionRange(end, end);
-        }}
         placeholder={
           placeholder ?? (kind === "ask" ? "What would you like to know?" : "What should change?")
         }

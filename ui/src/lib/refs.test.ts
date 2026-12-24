@@ -32,12 +32,17 @@ test("a ref lands on the rows of the commit that writes its lines", () => {
   });
   expect(landing(guards)).toEqual({ commit: 1, unit: HUNK, row: 3 });
   expect(refWhere(guards, 1)).toBeNull();
-  expect(refWhere(place(aRef({ start: 1 })), 1)).toBe("commit 1");
+  const imported = aRef({
+    start: 1,
+    quote: ["import { assertNumber } from './guard.js';", ""],
+  });
+  expect(refWhere(place(imported), 1)).toBe("commit 1");
 });
 
 test("a range over lines of two commits reads where the later one shows them all", () => {
   // Line 3 is context the first commit already shows; line 4 is the second commit's guard.
-  expect(place(aRef({ start: 3, end: 4 }))).toMatchObject({
+  const quote = ["export function add(a, b) {", "  assertNumber(a);"];
+  expect(place(aRef({ start: 3, end: 4, quote }))).toMatchObject({
     kind: "on",
     commit: 1,
     targets: [
@@ -109,4 +114,71 @@ test("each step's caption is the list item that first holds its ref", () => {
       [3, "Last, closes it."],
     ]),
   );
+});
+
+/** The fixture's hunk with lines saved in above its guards, as the page then holds it. */
+function shifted(extra: readonly string[], named = false) {
+  const [hunk] = state.units;
+  if (hunk?.kind !== "hunk") throw new Error("a hunk");
+  const added = extra.map((text, k) => ({
+    op: "+" as const,
+    text: `${text}\n`,
+    change: hunk.changeCount + k,
+  }));
+  const moved = {
+    ...hunk,
+    body: [...added, ...hunk.body],
+    changeCount: hunk.changeCount + extra.length,
+  };
+  const changes = added.map((l) => l.change);
+  const commits = state.commits.map((c) =>
+    c.index === 1
+      ? {
+          ...c,
+          refs: c.refs.map((r) =>
+            r.select.kind === "lines"
+              ? { ...r, select: { ...r.select, changes: [...r.select.changes, ...changes] } }
+              : r,
+          ),
+        }
+      : c,
+  );
+  return (ref: CodeRef): PlacedRef =>
+    placeRef(
+      ref,
+      state.anchor.tip,
+      commits,
+      new Map([[moved.id, moved]]),
+      ownership(commits),
+      lineNumbers([moved]),
+      // The names the server gives the rows: the saved ones new, the hunk's own as they were.
+      named
+        ? new Map([
+            [moved.id, [...added.map((_, k) => `d${k}`), ...hunk.body.map((_, i) => `a${i}`)]],
+          ])
+        : new Map(),
+    );
+}
+
+const guardLine = { start: 4, end: 4 };
+const guard = aRef({ start: 4, end: 4, lines: guardLine, quote: ["  assertNumber(a);"] });
+
+test("a ref follows its quoted line when lines are saved in above it", () => {
+  const placed = shifted(["// one", "// two", "// three"])(guard);
+  expect(placed).toMatchObject({ kind: "on", targets: [{ row: 6 }] });
+});
+
+test("a ref whose quoted line is gone, or reads the same twice elsewhere, is stale", () => {
+  const gone = shifted(["// one"])(aRef({ ...guard, quote: ["  assertNumber(c);"] }));
+  expect(gone.kind).toBe("stale");
+  // Two copies, neither where the ref says: which one it meant cannot be told.
+  const twice = shifted(["// one", "  assertNumber(a);", "// three"])(guard);
+  expect(twice.kind).toBe("stale");
+});
+
+test("a ref with its rows named follows them among lines that read the same", () => {
+  const rows: CodeRef["rows"] = JSON.parse('["a3"]');
+  // The saved copy stands exactly where the ref says, and is not the line it meant.
+  const save = shifted(["// one", "// two", "// three", "  assertNumber(a);"], true);
+  expect(save({ ...guard, rows })).toMatchObject({ kind: "on", targets: [{ row: 7 }] });
 });

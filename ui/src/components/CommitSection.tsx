@@ -37,7 +37,7 @@ import { useScrollCheck } from "../lib/scrollCheck.ts";
 import { badgesOf } from "../lib/stack.ts";
 import { hasPerTest } from "../lib/stateMachine.ts";
 import { chipOf, conventional, curly } from "../lib/title.ts";
-import type { ProjectedCommit, Unit, UnitId } from "../lib/wire.ts";
+import type { ProjectedCommit, Unit, UnitId, UnitRef } from "../lib/wire.ts";
 import {
   chromePx,
   isFileViewedIn,
@@ -51,11 +51,11 @@ import {
 } from "../page.tsx";
 import {
   answersOf,
+  derivedOf,
   placementsOf,
   useActions,
-  useAnswers,
   useCommitKey,
-  useDerived,
+  useReviewNow,
   useReviewSelect,
 } from "../store.tsx";
 import { AnswerCard, ConcernCard } from "./Cards.tsx";
@@ -65,6 +65,7 @@ import { FileCheck } from "./Checks.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { CommitCoverage, FileCoverage, FileStale } from "./Coverage.tsx";
 import { Diagram } from "./Diagram.tsx";
+import { DraftChip, DraftNames } from "./Draft.tsx";
 import { Drawings, useAskDrawing } from "./Drawings.tsx";
 import { boxActions, Hunk } from "./Hunk.tsx";
 import { Manuscript, MarginMode, MarginNote, MarginSpan, useInMargin } from "./Margin.tsx";
@@ -292,11 +293,40 @@ function usePerTestMissing(commit: number): boolean {
   });
 }
 
+/** The same units in the same files, so a save elsewhere leaves a section as it is. */
+const sameFiles = (a: readonly FileGroup[], b: readonly FileGroup[]) =>
+  a.length === b.length &&
+  a.every((file, i) => {
+    const other = b[i];
+    return (
+      other?.path === file.path &&
+      other.parts.length === file.parts.length &&
+      file.parts.every((p, k) => p.ref === other.parts[k]?.ref && p.unit === other.parts[k]?.unit)
+    );
+  });
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 export const CommitSection = memo(function CommitSection({ commit }: { commit: ProjectedCommit }) {
   const { run } = useActions();
-  const { units, owners } = useDerived();
+  const now = useReviewNow();
+  const files = useReviewSelect((view) => filesOf(commit, derivedOf(view.state).units), sameFiles);
+  const stats = useReviewSelect((view) => {
+    const { units, owners } = derivedOf(view.state);
+    return commitStats(commit, units, owners);
+  }, sameValue);
+  /** Concerns about the commit as a whole, or about a file with no lines to pin them to. */
+  const whole = useReviewSelect(
+    (view) =>
+      (commit.concerns ?? []).filter(
+        (k) => k.unit === undefined || derivedOf(view.state).units.get(k.unit)?.kind !== "hunk",
+      ),
+    sameList,
+  );
+  const emptied = useReviewSelect((view) => view.shown.emptied.has(commit.index));
+  const unplaced = useReviewSelect((view) => view.shown.unplaced === commit.index);
   const commitKey = useCommitKey(commit.index);
-  const answers = useAnswers();
+  const answers = useReviewSelect((view) => answersOf(view.state), sameValue);
   const askDrawing = useAskDrawing();
   const total = useReviewSelect((view) => view.state.commits.length);
   const split = useReviewSelect((view) => view.state.mode === "split");
@@ -320,7 +350,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
       placementsOf(view.state).filter(
         (p) => p.commit === commit.index && p.unit === null && !fullWidth(p.comment, false),
       ),
-    sameList,
+    sameValue,
   );
   const talked = useReviewSelect(
     (view) =>
@@ -352,8 +382,6 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
   const title = titleOf(commit.message);
   const body = bodyOf(commit.message);
   const note = noteOf(commit);
-  const files = filesOf(commit, units);
-  const stats = commitStats(commit, units, owners);
   const last = commit.index === total - 1;
   const summary = [
     plural(files.length, "file"),
@@ -363,9 +391,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
     ...cardsAt(answers, commit.index, null, shownUnits).map((card) => (
       <AnswerCard key={card.id} card={card} className="ml-0" />
     )),
-    ...(commit.concerns ?? [])
-      .filter((k) => k.unit === undefined || units.get(k.unit)?.kind !== "hunk")
-      .map((concern) => <ConcernCard key={concern.id} concern={concern} className="ml-0" />),
+    ...whole.map((concern) => <ConcernCard key={concern.id} concern={concern} className="ml-0" />),
     ...carried.map((placed) => (
       <CarriedCard key={placed.comment.id} placement={placed} className="ml-0" />
     )),
@@ -387,6 +413,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
   const titlePrefix = parts === null ? "" : title.slice(0, title.length - parts.rest.length);
   // The section, then the type of a conventional title, when the commit has them.
   const kicker = [
+    ...(unplaced ? ["Draft"] : []),
     ...(commit.section === undefined ? [] : [sectionLabel(commit.section)]),
     ...(parts === null ? [] : [chipOf(parts)]),
   ];
@@ -456,6 +483,8 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
             "hidden shrink-0 rounded-sm font-serif text-ochre italic oldstyle-nums folio:absolute folio:top-[22px] folio:right-[calc(100%+22px)] folio:block",
             // Two figures at the full size would reach the index's edge.
             n < 10 ? "text-folio" : "text-title",
+            // Lines in no commit yet have no number to their name.
+            unplaced && "folio:hidden",
           )}
         >
           {n}
@@ -496,6 +525,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
                 <Counted added={stats.added} removed={stats.removed} />
               </span>
               <CommitCoverage commit={commit.index} />
+              {emptied ? <span className="draft-chip">emptied, will be dropped</span> : null}
             </p>
           )}
         </div>
@@ -538,7 +568,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
             <Manuscript
               className="min-h-0 min-w-0 space-y-4 overflow-clip pt-5"
               skippedHeight={(width, margin) =>
-                estimatedHeight(commit, files, owners, width, margin)
+                estimatedHeight(commit, files, derivedOf(now().state).owners, width, margin)
               }
             >
               <div data-margin-block="opening" className="flex flex-col gap-4 empty:hidden">
@@ -586,6 +616,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
               {files.map((file) => (
                 <FileBlock key={file.path} file={file} commit={commit} only={files.length === 1} />
               ))}
+              {unplaced ? <DraftNames /> : null}
               {viewed ? null : (
                 <EndOfCommit last={last} off={ended} onRead={() => setViewed(commit, true)} />
               )}
@@ -608,19 +639,26 @@ const FileBlock = memo(function FileBlock({
   /** The commit's one file, whose counts are the chapter's, said just above. */
   only: boolean;
 }) {
-  const { owners } = useDerived();
   const { setFileViewed } = usePageActions();
   const fileViewed = usePageSelect((data) => isFileViewedIn(data, commit, file.path));
   const revealed = usePageSelect((data) => isRevealedIn(data, commit.index, file.path));
   const tally = useCoverage()?.files.get(fileKey(commit.index, file.path));
-  const own = fileStats(file, commit.index, owners);
+  const own = useReviewSelect(
+    (view) => fileStats(file, commit.index, derivedOf(view.state).owners),
+    sameValue,
+  );
+  const draft = useReviewSelect((view) => view.shown.files.get(file.path), sameValue);
+  const unitKeys = useReviewSelect(
+    (view) => file.parts.map(({ unit }) => view.shown.keys.get(unit.id) ?? unit.id),
+    sameList,
+  );
   const n = commit.index + 1;
   // Said in the bar, so a file with nothing to read takes one row.
   const facts = file.parts.flatMap(({ unit }) =>
     unit.kind === "hunk" ? [] : [describeUnit(unit)],
   );
-  const hunks = file.parts.flatMap(({ ref, unit }) =>
-    unit.kind === "hunk" ? [{ ref, unit }] : [],
+  const hunks = file.parts.flatMap(({ ref, unit }, at) =>
+    unit.kind === "hunk" ? [{ ref, unit, key: unitKeys[at] ?? unit.id }] : [],
   );
   return (
     // Files that are only their bar stack as rows, with no gap between them.
@@ -635,6 +673,7 @@ const FileBlock = memo(function FileBlock({
           name={`Read ${file.path} in commit ${n}`}
         />
         <FilePath path={file.path} />
+        {draft === undefined ? null : <DraftChip at={draft.at} />}
         {only ? null : <Stats added={own.added} removed={own.removed} />}
         {facts.map((fact) => (
           <span key={fact} className="meta shrink-0 text-muted-foreground">
@@ -648,25 +687,39 @@ const FileBlock = memo(function FileBlock({
       </FileBar>
       {fileViewed && !revealed
         ? null
-        : hunks.map(({ ref, unit }, i) => (
-            // Keyed by where the hunk starts in the base, which a fix on the branch leaves
-            // alone, so a new version patches its rows in place.
-            <HunkBlock
-              key={unit.oldStart}
-              unitRef={ref}
-              hunk={unit}
-              commit={commit}
-              later={i > 0}
-            />
+        : hunks.map(({ ref, unit, key }, i) => (
+            // Keyed by the rows it holds, which a save or a new version mostly leaves alone, so
+            // both patch its rows in place.
+            <HunkBlock key={key} unitRef={ref} hunk={unit} commit={commit} later={i > 0} />
           ))}
     </div>
   );
 });
 
+/** What the hunk's own part of a commit says, apart from the commit around it. */
+const aboutUnit = (commit: ProjectedCommit, unit: UnitId) => [
+  commit.index,
+  commit.message,
+  (commit.concerns ?? []).filter((k) => k.unit === unit),
+];
+
 /**
  * One hunk and what is said about it as a whole: the agent's narration, a diagram, answers from
  * the last version. The narration and answers are notes beside the hunk's caption.
  */
+function sameHunkBlock(
+  a: { unitRef: UnitRef; hunk: Unit; commit: ProjectedCommit; later: boolean },
+  b: { unitRef: UnitRef; hunk: Unit; commit: ProjectedCommit; later: boolean },
+): boolean {
+  return (
+    a.hunk === b.hunk &&
+    a.later === b.later &&
+    (a.unitRef === b.unitRef || sameValue(a.unitRef, b.unitRef)) &&
+    (a.commit === b.commit ||
+      sameValue(aboutUnit(a.commit, a.hunk.id), aboutUnit(b.commit, b.hunk.id)))
+  );
+}
+
 const HunkBlock = memo(function HunkBlock({
   unitRef,
   hunk,
@@ -709,7 +762,7 @@ const HunkBlock = memo(function HunkBlock({
       <Hunk hunk={hunk} commit={commit} />
     </div>
   );
-});
+}, sameHunkBlock);
 
 /** The end of a chapter not yet read: one way on, at the text's own edge. */
 /** Once the review has ended it keeps its room but says nothing, so no chapter moves. */

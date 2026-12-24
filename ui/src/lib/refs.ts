@@ -10,7 +10,7 @@ export type RefTarget = { readonly commit: number; readonly unit: UnitId; readon
 /**
  * "on": the page shows the lines; commit is where the whole range reads, and the jump lands on
  * its first target there. "off": the branch leaves the lines alone, so only the quote shows them.
- * "stale": the tip moved since the agent wrote it, so the lines may be different code now.
+ * "stale": the tip moved since the agent wrote it, or a save changed what its lines say.
  */
 export type PlacedRef =
   | {
@@ -43,6 +43,106 @@ export function refNumberOf(text: string, refs: readonly CodeRef[]): number | nu
 const within = (n: number | null | undefined, span: CodeRef["lines"]) =>
   n !== null && n !== undefined && span !== null && n >= span.start && n <= span.end;
 
+type Line = { readonly text: string; readonly tip: number | null };
+
+/** Row text as a quote has it: without its line ending, and read as UTF-8 where it is bytes. */
+function reads(text: string, quote: string): boolean {
+  const line = text.replace(/\r?\n$/, "");
+  if (line === quote) return true;
+  const bytes = Uint8Array.from(line, (c) => c.charCodeAt(0) & 0xff);
+  return new TextDecoder().decode(bytes) === quote;
+}
+
+/** Each hunk of a path as the commit a ref was written against reads it. */
+function readings(
+  ref: CodeRef,
+  commits: readonly ProjectedCommit[],
+  units: ReadonlyMap<UnitId, Unit>,
+  owners: ReadonlyMap<UnitId, ReadonlyMap<number, number>>,
+  numbers: ReadonlyMap<UnitId, readonly LineNumber[]>,
+): Line[][] {
+  const k = typeof ref.at === "number" ? ref.at - 1 : commits.length - 1;
+  return [...units.values()].flatMap((unit) => {
+    if (unit.kind !== "hunk" || unit.path !== ref.path) return [];
+    const own = ownersOf(unit, owners);
+    const at = numbers.get(unit.id) ?? [];
+    const lines = unit.body.flatMap((line, row): Line[] => {
+      const written = line.op === " " ? undefined : (own[line.change] ?? commits.length);
+      const there = written === undefined || (line.op === "+" ? written <= k : written > k);
+      return there ? [{ text: line.text, tip: at[row]?.new ?? null }] : [];
+    });
+    return [lines];
+  });
+}
+
+/** The row names of each shown hunk, where the server gives them. */
+type Names = ReadonlyMap<UnitId, readonly string[]>;
+
+/** The ref where its named rows now are, "stale" when one is gone or reads otherwise, or null. */
+function byName(
+  ref: CodeRef,
+  units: ReadonlyMap<UnitId, Unit>,
+  numbers: ReadonlyMap<UnitId, readonly LineNumber[]>,
+  names: Names,
+): CodeRef | "stale" | null {
+  const { rows } = ref;
+  if (rows === undefined || names.size === 0) return null;
+  const found = new Map<string, { text: string; tip: number | null }>();
+  for (const unit of units.values()) {
+    if (unit.kind !== "hunk" || unit.path !== ref.path) continue;
+    const ids = names.get(unit.id) ?? [];
+    unit.body.forEach((line, i) => {
+      const id = ids[i];
+      if (id === undefined || line.op === "-") return;
+      found.set(id, { text: line.text, tip: numbers.get(unit.id)?.[i]?.new ?? null });
+    });
+  }
+  const now = rows.map((id) => found.get(id));
+  const first = now[0]?.tip;
+  if (first === undefined || first === null) return "stale";
+  const same = now.every((line, i) => {
+    const words = ref.quote[i];
+    return line !== undefined && (words === undefined || reads(line.text, words));
+  });
+  return same ? { ...ref, lines: { start: first, end: first + rows.length - 1 } } : "stale";
+}
+
+/**
+ * The ref's tip lines where its quoted words now are: itself while they are where it says, moved
+ * when they are found in one other place, "stale" when its lines read something else. Saves move
+ * lines without moving the tip a ref was written on.
+ */
+function follow(
+  ref: CodeRef,
+  commits: readonly ProjectedCommit[],
+  units: ReadonlyMap<UnitId, Unit>,
+  owners: ReadonlyMap<UnitId, ReadonlyMap<number, number>>,
+  numbers: ReadonlyMap<UnitId, readonly LineNumber[]>,
+  names: Names,
+): CodeRef | "stale" {
+  const { lines: span, quote } = ref;
+  if (span === null || quote.length === 0 || ref.at === "base") return ref;
+  const read = readings(ref, commits, units, owners, numbers);
+  // The server's names of the rows tell lines that read the same apart; the quote cannot.
+  const known = byName(ref, units, numbers, names);
+  if (known !== null) return known;
+  const found = read.flatMap((hunk) =>
+    hunk.flatMap((_, from) =>
+      quote.every((words, i) => reads(hunk[from + i]?.text ?? "\0", words))
+        ? [hunk.slice(from, from + quote.length).find((l) => l.tip !== null)?.tip ?? null]
+        : [],
+    ),
+  );
+  if (found.includes(span.start)) return ref;
+  const [only] = found;
+  if (found.length === 1 && only !== undefined && only !== null) {
+    return { ...ref, lines: { start: only, end: only + (span.end - span.start) } };
+  }
+  // Nowhere to be seen is no news when the page does not hold the ref's lines at all.
+  const held = read.some((hunk) => hunk.some((l) => l.tip !== null && within(l.tip, span)));
+  return found.length > 0 || held ? "stale" : ref;
+}
+
 /** Where a ref's lines show on the page for this plan and tip. */
 export function placeRef(
   ref: CodeRef,
@@ -51,8 +151,11 @@ export function placeRef(
   units: ReadonlyMap<UnitId, Unit>,
   owners: ReadonlyMap<UnitId, ReadonlyMap<number, number>>,
   numbers: ReadonlyMap<UnitId, readonly LineNumber[]>,
+  names: Names = new Map(),
 ): PlacedRef {
   if (ref.tip !== tip) return { kind: "stale", ref };
+  const followed = follow(ref, commits, units, owners, numbers, names);
+  if (followed === "stale") return { kind: "stale", ref };
   const found: { unit: UnitId; row: number; owner: number; shownIn: (c: number) => boolean }[] = [];
   for (const unit of units.values()) {
     if (unit.kind !== "hunk" || unit.path !== ref.path) continue;
@@ -65,8 +168,8 @@ export function placeRef(
     unit.body.forEach((line, row) => {
       const n = at[row];
       const hit =
-        (line.op !== "-" && within(n?.new, ref.lines)) ||
-        (line.op !== "+" && within(n?.old, ref.old));
+        (line.op !== "-" && within(n?.new, followed.lines)) ||
+        (line.op !== "+" && within(n?.old, followed.old));
       const owner = line.op === " " ? first : own[line.change];
       if (hit && owner !== undefined)
         found.push({ unit: unit.id, row, owner, shownIn: shownIn(row) });

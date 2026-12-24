@@ -1,5 +1,5 @@
 import { parseLoc } from "./coverage.ts";
-import { isRepoPath, isSha, isUnitId } from "./diff.ts";
+import { isRepoPath, isRowId, isSha, isUnitId } from "./diff.ts";
 import {
   diagramProblem,
   isArray,
@@ -54,12 +54,15 @@ export function isReplyId(value: unknown): value is ReplyId {
   return typeof value === "string" && REPLY_ID.test(value);
 }
 
+/** More rows than a comment picks or remembers around it. */
+const MAX_ANCHOR_ROWS = 5_000;
+
 function isIndex(v: unknown): v is number {
   return typeof v === "number" && Number.isInteger(v) && v >= 0;
 }
 
 function parseAnchor(v: unknown): Anchor | string {
-  if (!isFields<"kind" | "unit" | "commit" | "changes" | "offsets">(v)) {
+  if (!isFields<"kind" | "unit" | "commit" | "changes" | "offsets" | "rows" | "near">(v)) {
     return "anchor is not an object";
   }
   if (v.kind === "plan") return { kind: "plan" };
@@ -68,9 +71,18 @@ function parseAnchor(v: unknown): Anchor | string {
   if (v.kind === "message" || v.kind === "position") return { kind: v.kind, commit };
   if (v.kind !== "hunk") return "anchor.kind is unknown";
   if (typeof v.unit !== "string" || !isUnitId(v.unit)) return "anchor.unit is not a unit id";
+  const ids = (value: unknown) =>
+    isArray(value) && value.length <= MAX_ANCHOR_ROWS && value.every(isRowId) ? value : null;
+  const rows = v.rows === undefined ? undefined : ids(v.rows);
+  const near = v.near === undefined ? undefined : ids(v.near);
+  if (rows === null || near === null) return "anchor.rows and anchor.near are lists of row ids";
+  const named = {
+    ...(rows === undefined ? {} : { rows: rows.filter(isRowId) }),
+    ...(near === undefined ? {} : { near: near.filter(isRowId) }),
+  };
   if (v.changes === null) {
     if (v.offsets !== undefined) return "anchor.offsets needs anchor.changes to be a list";
-    return { kind: "hunk", unit: v.unit, commit, changes: null };
+    return { kind: "hunk", unit: v.unit, commit, changes: null, ...named };
   }
   if (!isArray(v.changes) || !v.changes.every(isIndex)) {
     return "anchor.changes is not null or a list of change indices";
@@ -84,7 +96,7 @@ function parseAnchor(v: unknown): Anchor | string {
   if (!offsets.every((o, i) => i === 0 || o > (offsets[i - 1] ?? 0))) {
     return "anchor.offsets is not strictly ascending";
   }
-  return { kind: "hunk", unit: v.unit, commit, changes, offsets };
+  return { kind: "hunk", unit: v.unit, commit, changes, offsets, ...named };
 }
 
 /** A place written as a ref string (`path:a-b`, tip lines) or as { path, start, end }. */
@@ -216,7 +228,7 @@ function parseSpan(v: unknown): LineSpan | null | string {
   return { start: v.start, end: v.end };
 }
 
-type RefFields = "n" | "path" | "start" | "end" | "at" | "quote" | "tip" | "lines" | "old";
+type RefFields = "n" | "path" | "start" | "end" | "at" | "quote" | "tip" | "lines" | "old" | "rows";
 
 function parseCodeRef(v: unknown): CodeRef | string {
   if (!isFields<RefFields>(v)) return "expected an object";
@@ -231,7 +243,22 @@ function parseCodeRef(v: unknown): CodeRef | string {
   const old = parseSpan(v.old);
   if (typeof lines === "string") return `lines: ${lines}`;
   if (typeof old === "string") return `old: ${old}`;
-  return { n, path, start, end, at, quote: quote.filter(isString), tip, lines, old };
+  const { rows } = v;
+  if (rows !== undefined && !(isArray(rows) && rows.every(isRowId))) {
+    return "rows is not a list of row ids";
+  }
+  return {
+    n,
+    path,
+    start,
+    end,
+    at,
+    quote: quote.filter(isString),
+    tip,
+    lines,
+    old,
+    ...(rows === undefined ? {} : { rows: rows.filter(isRowId) }),
+  };
 }
 
 /** refs as stored beside an agent's words: absent, or a list numbered 1, 2, 3 in order. */

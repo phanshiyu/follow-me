@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
+import { storedComment } from "../lib/draft.ts";
 import { figureTurn } from "../lib/drawings.ts";
 import { flash } from "../lib/jump.ts";
 import { useSeen } from "../lib/seen.ts";
@@ -26,7 +27,7 @@ import { ago, exactTime, timeOf } from "../lib/time.ts";
 import { plainText } from "../lib/unread.ts";
 import { useNow } from "../lib/useNow.ts";
 import type { CodeRef, WireComment } from "../lib/wire.ts";
-import { usePageActions, useResolved } from "../page.tsx";
+import { usePageActions, usePageSelect, useResolved } from "../page.tsx";
 import { useActions, useAgent, useReviewSelect } from "../store.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { Conversation } from "./Conversation.tsx";
@@ -577,9 +578,12 @@ export function ThreadCard({
 }) {
   const { run } = useActions();
   const resolved = useResolved();
-  const { setLocallyResolved } = usePageActions();
-  const [replying, setReplying] = useState(false);
-  const [editing, setEditing] = useState(false);
+  // Open in the page's store: a save can move the thread to another row, which remounts it.
+  const { setLocallyResolved, setOpenBox } = usePageActions();
+  const replying = usePageSelect((data) => data.boxes.has(`reply|${comment.id}`));
+  const editing = usePageSelect((data) => data.boxes.has(`edit|${comment.id}`));
+  const setReplying = (on: boolean) => setOpenBox(`reply|${comment.id}`, on);
+  const setEditing = (on: boolean) => setOpenBox(`edit|${comment.id}`, on);
   const [deleting, setDeleting] = useState(false);
   // The server takes resolves of any thread; a mark this browser kept before that goes too.
   const resolve = (on: boolean) => {
@@ -629,6 +633,11 @@ export function ThreadCard({
       >
         {comment.severity === undefined ? null : <SeverityChip severity={comment.severity} />}
         {chip}
+        {comment.shifted ? (
+          <span className="draft-chip" title="The lines this was about were edited or removed">
+            code changed
+          </span>
+        ) : null}
         {mine && !editing ? (
           <OwnMenu
             onEdit={() => {
@@ -657,7 +666,8 @@ export function ThreadCard({
                     {
                       label: "Save",
                       primary: true,
-                      run: (d) => run(() => api.update({ ...comment, body: d.body })),
+                      run: (d) =>
+                        run(() => api.update({ ...storedComment(comment), body: d.body })),
                     },
                   ]}
                 />

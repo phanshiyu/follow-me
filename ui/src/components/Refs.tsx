@@ -490,10 +490,11 @@ function RefChip({
 export function usePlaced(refs: readonly CodeRef[]): readonly PlacedRef[] {
   const tip = useReviewSelect((view) => view.state.anchor.tip);
   const commits = useReviewSelect((view) => view.state.commits);
+  const names = useReviewSelect((view) => view.shown.rows);
   const { units, owners, numbers } = useDerived();
   return useMemo(
-    () => refs.map((ref) => placeRef(ref, tip, commits, units, owners, numbers)),
-    [refs, tip, commits, units, owners, numbers],
+    () => refs.map((ref) => placeRef(ref, tip, commits, units, owners, numbers, names)),
+    [refs, tip, commits, units, owners, numbers, names],
   );
 }
 

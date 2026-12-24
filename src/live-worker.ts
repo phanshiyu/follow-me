@@ -4,7 +4,7 @@
  * changed. A file is compared with the tip by hashing it here, so no git command reads the tree.
  */
 import { parentPort } from "node:worker_threads";
-import { isSha, projectFile, splitLines, storedHunks, withStoredFiles } from "./diff.ts";
+import { projectFile, splitLines, storedHunks, withStoredFiles } from "./diff.ts";
 import {
   EVERY_COMMIT,
   linesAt,
@@ -34,6 +34,7 @@ import {
 } from "./git.ts";
 import { serializePlanFile, validatePlan } from "./plan.ts";
 import { type FrozenPlan, frozenPlan, readSavedDraft, writeSavedDraft } from "./session.ts";
+import { changedLines, draftHunks, placeholder } from "./shown.ts";
 import type {
   Diff,
   DraftChange,
@@ -44,9 +45,10 @@ import type {
   FileRows,
   NameOnly,
   PlanVersion,
+  ProjectedCommit,
   RepoPath,
-  Sha,
   TextFile,
+  TextHunk,
   Unit,
   UnitId,
 } from "./types.ts";
@@ -406,6 +408,19 @@ function plannedOf(state: State, path: RepoPath): FileRows {
   return plainRows(path, splitLines(state.tipBytes.get(path) ?? ""));
 }
 
+/**
+ * What was on the page before this plan, for lines it shows that the plan lacks to keep their
+ * names. It carries names only, not the commits of the version before.
+ */
+function shownBefore(state: State, path: RepoPath): FileRows | null {
+  const before = state.frozen.diff.lineage?.get(path);
+  if (before === undefined) return null;
+  const rows = before.rows.flatMap((row) =>
+    row.op === "-" ? [] : [{ op: " " as const, id: row.id, text: row.text }],
+  );
+  return { path, nextId: before.nextId, rows };
+}
+
 /** Folds the text now on disk, or a deletion, into the file's rows. */
 function place(state: State, path: RepoPath, text: string | null): void {
   const tip = state.tipBytes.get(path);
@@ -419,7 +434,11 @@ function place(state: State, path: RepoPath, text: string | null): void {
   }
   const planned = plannedOf(state, path);
   const lines = text === null ? [] : splitLines(text);
-  const next = stepRows(planned, state.rows.get(path) ?? planned, lines);
+  const next = stepRows(
+    planned,
+    state.rows.get(path) ?? shownBefore(state, path) ?? planned,
+    lines,
+  );
   const same =
     text !== null && linesAt(planned.rows, EVERY_COMMIT).join("") === text && state.tree.has(path);
   forget(state, path);
@@ -535,13 +554,6 @@ function draftedDiff(state: State, rows: ReadonlyMap<RepoPath, FileRows>): Diff 
   return { ...rest, tip: placeholder(diff.tip), textFiles, units };
 }
 
-/** An id of the repository's hash that stands for something git does not hold. */
-function placeholder(like: Sha): Sha {
-  const zero = "0".repeat(like.length);
-  if (!isSha(zero)) throw new Error(`no placeholder for ${like}`);
-  return zero;
-}
-
 /** Some drafted files as units of a checked plan, with what each commit now says. */
 function placing(
   state: State,
@@ -560,12 +572,11 @@ function placing(
     frozen: true,
   });
   if (!verdict.ok) throw new Error(`the draft does not check: ${verdict.issues[0]?.kind}`);
-  const byPath = new Map<
-    RepoPath,
-    { units: DraftFile["units"][number][]; refs: DraftFile["refs"][number][] }
-  >([...rows.keys()].map((path) => [path, { units: [], refs: [] }]));
+  const byPath = new Map<RepoPath, { hunks: TextHunk[]; refs: DraftFile["refs"][number][] }>(
+    [...rows.keys()].map((path) => [path, { hunks: [], refs: [] }]),
+  );
   for (const unit of overlaid.units.values()) {
-    if (unit.kind === "hunk") byPath.get(unit.path)?.units.push(unit);
+    if (unit.kind === "hunk") byPath.get(unit.path)?.hunks.push(unit);
   }
   for (const commit of verdict.plan.commits) {
     for (const ref of commit.refs) {
@@ -573,11 +584,19 @@ function placing(
       if (path !== undefined) byPath.get(path)?.refs.push({ commit: commit.index, ref });
     }
   }
-  const files = [...byPath].sort(([a], [b]) => (a < b ? -1 : 1));
-  return {
-    files: files.map(([path, parts]) => ({ path, ...parts })),
-    commits: verdict.plan.commits.map(said),
-  };
+  const files = [...rows]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([path, file]): DraftFile => {
+      const { hunks = [], refs = [] } = byPath.get(path) ?? {};
+      const planned = plannedOf(state, path);
+      const units = draftHunks(
+        planned,
+        file,
+        hunks.sort((a, b) => a.oldStart - b.oldStart),
+      );
+      return { path, units, changed: changedLines(planned, file), refs };
+    });
+  return { files, commits: verdict.plan.commits.map(said) };
 }
 
 /** Whether a plan can hold a drafted file: an empty file added or removed has no line to take. */
@@ -619,15 +638,8 @@ function placedFiles(state: State): Pick<DraftView, "files" | "commits"> {
   }
 }
 
-function said(c: DraftCommit): DraftCommit {
-  return {
-    index: c.index,
-    message: c.message,
-    ...(c.narration === undefined ? {} : { narration: c.narration }),
-    ...(c.diagram === undefined ? {} : { diagram: c.diagram }),
-    ...(c.concerns === undefined ? {} : { concerns: c.concerns }),
-    ...(c.offers === undefined ? {} : { offers: c.offers }),
-  };
+function said({ changes: _changes, ...commit }: ProjectedCommit): DraftCommit {
+  return commit;
 }
 
 /** What the view is made from besides the lines: which files are drafted, gone or only named. */

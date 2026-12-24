@@ -15,6 +15,8 @@ import { basename, dirname, join } from "node:path";
 import { parseChecks, parseDraft, parseReview } from "./comments.ts";
 import { freshFiles, parseCoverage, serializeCoverage, staleFiles } from "./coverage.ts";
 import { isPlanPath, isRowId, isSha, withStoredFiles } from "./diff.ts";
+import { linesAt } from "./draft.ts";
+import { plannedRows } from "./draft-plan.ts";
 import { type Evolution, evolvePlan } from "./evolve.ts";
 import {
   branchExists,
@@ -40,10 +42,12 @@ import {
   type ValidPlan,
   validatePlan,
 } from "./plan.ts";
+import { draftedFrom, idsOfUnit, placeAnchor, planHunkRows } from "./shown.ts";
 import type {
   Applied,
   CarriedRef,
   Checks,
+  Comment,
   Coverage,
   Diff,
   FileCoverage,
@@ -51,6 +55,7 @@ import type {
   LockToken,
   PlanFile,
   PlanVersion,
+  ProjectedCommit,
   RepoPath,
   Review,
   ReviewMode,
@@ -60,6 +65,7 @@ import type {
   SessionComment,
   Sha,
   StoredFile,
+  UnitId,
 } from "./types.ts";
 
 export class BranchMovedError extends Error {
@@ -821,7 +827,7 @@ export async function frozenPlan(dir: string, version: PlanVersion): Promise<Fro
   const file = parsePlanFile(readJson(path));
   if (Array.isArray(file)) throw new SessionFileError(`${path} is not a plan`);
   const loaded = await loadDiff(root, file.base, file.tip);
-  const diff = await diffWithStored(root, loaded, file.files ?? []);
+  const diff = withLineage(dir, version, await diffWithStored(root, loaded, file.files ?? []));
   const verdict = validatePlan(diff, serializePlanFile(file), { frozen: true });
   if (!verdict.ok) throw new SessionFileError(`${path} does not fit its commits`);
   return { root, branch: anchor.branch, plan: verdict.plan, diff };
@@ -853,16 +859,16 @@ function parseSavedRows(v: unknown, left: number): Row[] | null {
   return rows;
 }
 
-/** The draft rows saved for this plan version; null when there are none or they cannot be read. */
-export function readSavedDraft(dir: string, version: PlanVersion): SavedDraft | null {
+/** Rows of files as written here; null when there are none or they cannot be read. */
+function readRows(path: string, schema: string): SavedDraft | null {
   let raw: unknown;
   try {
-    raw = readJson(draftViewPath(dir, version));
+    raw = readJson(path);
   } catch (error) {
     if (error instanceof SessionFileError) return null;
     throw error;
   }
-  if (!isFields<"schema" | "files">(raw) || raw.schema !== "follow-me/view@1") return null;
+  if (!isFields<"schema" | "files">(raw) || raw.schema !== schema) return null;
   const { files } = raw;
   if (!isArray(files) || files.length > MAX_SAVED_FILES) return null;
   const found = new Map<RepoPath, FileRows>();
@@ -880,18 +886,59 @@ export function readSavedDraft(dir: string, version: PlanVersion): SavedDraft | 
   return { files: found };
 }
 
-export function writeSavedDraft(dir: string, version: PlanVersion, draft: SavedDraft): void {
-  const files = [...draft.files.values()].map((file) => ({
+export function readSavedDraft(dir: string, version: PlanVersion): SavedDraft | null {
+  return readRows(draftViewPath(dir, version), "follow-me/view@1");
+}
+
+function writeRows(path: string, schema: string, rows: ReadonlyMap<RepoPath, FileRows>): void {
+  const files = [...rows.values()].map((file) => ({
     path: file.path,
     nextId: file.nextId,
     rows: file.rows.map((r) =>
       r.op === " " ? [r.op, r.id, r.text] : [r.op, r.id, r.text, r.commit],
     ),
   }));
-  writeText(
-    draftViewPath(dir, version),
-    `${JSON.stringify({ schema: "follow-me/view@1", files })}\n`,
+  writeText(path, `${JSON.stringify({ schema, files })}\n`);
+}
+
+/** The lines shown before a plan version, whose names its rows take. */
+function lineagePath(dir: string, version: PlanVersion): string {
+  return join(dir, "reviews", `v${version}.from.json`);
+}
+
+/** A diff with the lineage its plan version was opened with. */
+export function withLineage(dir: string, version: PlanVersion, diff: Diff): Diff {
+  const lineage = readRows(lineagePath(dir, version), "follow-me/from@1")?.files;
+  return lineage === undefined ? diff : { ...diff, lineage };
+}
+
+/**
+ * Writes down, once, what was shown before this plan version: the version before it, as its draft
+ * last had each file. Every reader of the new plan then names its rows alike.
+ */
+export async function keepLineage(session: Session, version: PlanVersion): Promise<void> {
+  const path = lineagePath(session.dir, version);
+  const before = session
+    .plans()
+    .filter((p) => p.version < version)
+    .at(-1);
+  if (before === undefined || existsSync(path)) return;
+  const made = await diffOfPlan(session, before);
+  if (made === null) return;
+  const diff = withLineage(session.dir, before.version, made);
+  const verdict = validatePlan(diff, serializePlanFile(before.file), { frozen: true });
+  if (!verdict.ok) return;
+  const shown = new Map<RepoPath, FileRows>(
+    [...diff.textFiles.values()].map((file) => [file.path, plannedRows(verdict.plan, diff, file)]),
   );
+  for (const [file, rows] of readSavedDraft(session.dir, before.version)?.files ?? []) {
+    shown.set(file, rows);
+  }
+  writeRows(path, "follow-me/from@1", shown);
+}
+
+export function writeSavedDraft(dir: string, version: PlanVersion, draft: SavedDraft): void {
+  writeRows(draftViewPath(dir, version), "follow-me/view@1", draft.files);
 }
 
 /**
@@ -1032,4 +1079,59 @@ export async function cleanSessions(
   }
   if (!opts.dryRun) for (const path of found) rmSync(path, { recursive: true, force: true });
   return found;
+}
+
+/** The plan as the page shows it: the draft saved beside the review lies over it. */
+export type ShownPlan = {
+  readonly diff: Diff;
+  readonly commits: readonly ProjectedCommit[];
+  /** A comment with its lines where they are now. */
+  place(comment: Comment): Comment;
+  /** A drafted file as commit `n` (1-based) leaves it; undefined for a file the draft left be. */
+  textAt(path: RepoPath, n: number): string | null | undefined;
+};
+
+export function shownPlan(session: Session, version: PlanVersion): ShownPlan {
+  const plain: ShownPlan = {
+    diff: session.diff,
+    commits: [],
+    place: (comment) => comment,
+    textAt: () => undefined,
+  };
+  const stored = session.plans().find((p) => p.version === version);
+  if (stored === undefined) return plain;
+  const verdict = validatePlan(session.diff, serializePlanFile(stored.file), { frozen: true });
+  if (!verdict.ok) return plain;
+  const { plan } = verdict;
+  const named = withLineage(session.dir, version, session.diff);
+  const saved = readSavedDraft(session.dir, version);
+  if (saved === null || saved.files.size === 0) return { ...plain, commits: plan.commits };
+  const { diff, commits } = draftedFrom(session.diff, plan.commits, saved.files);
+  const planRows = planHunkRows(
+    [...session.diff.textFiles.values()].map((file) => ({
+      hunks: file.hunks,
+      rows: plannedRows(plan, named, file),
+    })),
+  );
+  const shown = {
+    units: diff.units,
+    idsOf: (unit: UnitId) => idsOfUnit(diff.units.get(unit)) ?? planRows.get(unit),
+    commits,
+  };
+  return {
+    diff,
+    commits,
+    place: (comment) => {
+      const place = placeAnchor(comment, planRows, shown);
+      if (place === null) return comment;
+      const { changed: _changed, ...to } = place;
+      return { ...comment, anchor: { kind: "hunk", ...to } };
+    },
+    textAt: (path, n) => {
+      const file = saved.files.get(path);
+      if (file === undefined) return undefined;
+      const text = linesAt(file.rows, n - 1).join("");
+      return text === "" && diff.textFiles.get(path)?.base === null ? null : text;
+    },
+  };
 }

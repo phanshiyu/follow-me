@@ -34,6 +34,7 @@ import { CommandPalette } from "./CommandPalette.tsx";
 import { CommitSection } from "./CommitSection.tsx";
 import { useUncoveredSteps } from "./Coverage.tsx";
 import { GoToProvider, useDefinitions } from "./Definition.tsx";
+import { DraftDock, DraftPill, MovedLines, UncommittedNames } from "./Draft.tsx";
 import { useDrawPick } from "./Drawings.tsx";
 import { Finish } from "./Finish.tsx";
 import { Tip, WriteButton } from "./Gate.tsx";
@@ -352,7 +353,7 @@ function SubmitButton({ onOpen }: { onOpen: () => void }) {
  * covering it: a new plan version until the reviewer has seen it, and a failure or the end.
  */
 function Banners() {
-  const { error, ended, reconnecting, arrived, dismissArrived } = useReview();
+  const { error, ended, reconnecting, arrived, dismissArrived, upgraded } = useReview();
   // Said once when it arrives; the bar itself is not a live region, so it is not read twice.
   useEffect(() => {
     if (arrived !== null) announce(`${arrived}. The page now shows the new version.`);
@@ -371,6 +372,19 @@ function Banners() {
           </Button>
         </section>
       )}
+      {upgraded && !ended ? (
+        <section
+          aria-label="follow-me was updated"
+          className="banner-in flex min-h-8 items-center justify-center gap-3 border-border border-b bg-background px-4 py-1 text-ui"
+        >
+          <span className="min-w-0 font-serif text-[15px] italic">
+            follow-me was updated. Reload to get the new page; what you typed is kept.
+          </span>
+          <Button variant="outline" size="xs" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
+        </section>
+      ) : null}
       {error === null && !ended ? null : (
         <div
           role="alert"
@@ -402,6 +416,7 @@ function Banners() {
           </span>
         </div>
       ) : null}
+      {reconnecting || ended ? null : <MovedLines />}
     </>
   );
 }
@@ -628,6 +643,7 @@ function Page() {
                       {definitions.back === null ? null : (
                         <span className="sm:hidden">{definitions.back}</span>
                       )}
+                      <DraftPill />
                       <AgentPill />
                       <ChecksPill />
                       <UnreadMenu />
@@ -654,12 +670,14 @@ function Page() {
                       {commits.map((commit, i) => (
                         <CommitSection key={keys[i]} commit={commit} />
                       ))}
+                      <UncommittedNames />
                     </MarginMode>
                     <Finish onSubmit={() => setSubmitOpen(true)} />
                     <WalkthroughBar />
                   </div>
                 </main>
               </div>
+              <DraftDock />
               {definitions.layer}
               <Notices />
               <KeySheet open={sheetOpen} onOpenChange={setSheetOpen} />

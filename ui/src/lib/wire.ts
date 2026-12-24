@@ -9,11 +9,13 @@ import type {
   CommentId,
   ConcernDecision,
   ConcernId,
+  DraftState,
   OfferId,
+  ProjectedCommit as PlanCommit,
   PlanVersion,
   PreviousVersion,
-  ProjectedCommit,
   ReviewMode,
+  RowId,
   SessionAnchor,
   Severity,
   Unit,
@@ -27,18 +29,24 @@ export type {
   CodeRef,
   Comment,
   CommentId,
+  CommentPlace,
   CommentResponse,
   CommitSection as Section,
   ConcernDecision,
   ConcernId,
+  DraftCommit,
+  DraftFile,
+  DraftFrame,
+  DraftName,
+  DraftState,
   HunkLine,
   OfferId,
   PlacedConcern,
   PlacedOffer as Offer,
   PreviousVersion,
-  ProjectedCommit,
   Reply,
   RepoPath,
+  RowId,
   ServerEvent,
   Severity,
   StateMap,
@@ -48,8 +56,14 @@ export type {
   UnitRef,
 } from "../../../src/types.ts";
 
-/** Every comment reaches the agent as it is saved, so the page ignores any `pending` mark. */
-export type WireComment = Omit<Comment, "pending">;
+/** A commit as shown. viewKey names what it changes, when a draft lies over the plan. */
+export type ProjectedCommit = PlanCommit & { readonly viewKey?: string };
+
+/**
+ * Every comment reaches the agent as it is saved, so the page ignores any `pending` mark. shifted
+ * marks one whose lines a draft has since edited or removed.
+ */
+export type WireComment = Omit<Comment, "pending"> & { readonly shifted?: boolean };
 
 /** GET api/state. */
 export type State = {
@@ -59,6 +73,11 @@ export type State = {
   readonly planHash: string;
   readonly commits: readonly ProjectedCommit[];
   readonly units: readonly Unit[];
+  /** A row id per body line of each hunk of the plan; absent from an older server. */
+  readonly rows?: Readonly<Record<string, readonly RowId[]>>;
+  /** The server's follow-me version, and the working draft; absent from an older server. */
+  readonly app?: string;
+  readonly draft?: DraftState | null;
   readonly comments: readonly WireComment[];
   readonly concerns: readonly ConcernDecision[];
   readonly resolved: readonly CommentId[];
