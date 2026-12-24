@@ -63,8 +63,11 @@ before `update-ref`, so a refused or failed apply leaves no refs and no objects.
 ### Syntax gate
 
 A sliced commit may fail to build or pass tests, but every file it writes should still parse.
-After validation, `check` and `apply` hand each `write` change of each commit to a checker chosen
-by extension and run on a temp file with the projected bytes: `node --check` for `.js .mjs .cjs`,
+After validation, every `write` change of each commit is checked by extension. One worker thread
+parses `.js .mjs .cjs .ts .mts .cts .json` (`src/syntax-worker.ts`): it compiles the source without
+running it and answers only whether it parses. It takes one file at a time, none over 4 MB, and is
+replaced when a file holds it for 5 s. A file it does not pass, and every other language, goes to a checker process run on a temp file with the projected bytes, whose verdict and message
+stand: `node --check` for `.js .mjs .cjs`,
 `module.stripTypeScriptTypes` in a child node for `.ts .mts .cts` (`node --check` does not strip
 types, so it rejects valid TypeScript), `JSON.parse` for `.json`, `sh -n` or `bash -n` for
 `.sh .bash` (bash when the shebang or extension says so), and `python3 -I -m py_compile` for `.py`
@@ -82,12 +85,38 @@ Any other failure prints as `commit <n>: <path>: <message>`, with commits counte
 issue `check` prints; `check` exits 1 and `apply` refuses
 unless `--allow-syntax-errors`. The gate reads only the `ValidPlan`, so it adds no git calls.
 
+### URL first
+
+The syntax checks and the split take seconds on a large branch, so the bare entry and `split` do not
+wait for them. They freeze the valid plan, host it and print the URL, then run the checks and write
+`<branch>-split` (`src/checks.ts`). A plan the validator rejects still stops before hosting. A file
+that does not parse is marked on the page and ends the call with a `next:` line. The plan is frozen
+by then, so the fix is a rewritten `draft.json`: the next call freezes it as a new version and swaps
+the page to it, comments and all. A swap for any other reason also moves the page first and writes the
+split after. `apply` still refuses before it writes anything.
+
+`checks/vN.json` records each version's run: `running` with the process id, then `done` with the
+files that do not parse and why the split was not written. So:
+
+- A CLI killed in the middle leaves `running` with its pid and start time. The next `follow-me`
+  sees that no such process runs, even if the id is in use again, runs the checks again and writes
+  the split; `writeBranch` is safe to repeat.
+- Two runs can be in flight, the older one still checking a plan the page has moved past. Every
+  write of the split holds `split.lock` and first asks whether its plan is still the latest, so the
+  branch never moves back.
+- A report waits for a run that is still writing the split, so it does not come back first.
+- `apply` with a page open swaps the page before it writes, so a write git refuses is recorded and
+  shown there. `--allow-syntax-errors` on a blocked page writes the split of the plan it shows.
+- A review submitted or ended in the middle changes nothing for the run, which belongs to the CLI,
+  not the server. The split is written as usual and the call ends with the report. If files do not
+  parse, the report says the split was not written.
+
 ## Review loop
 
 `.follow-me/<branch-slug>/` holds `session.json` (the anchor), `draft.json`
 (planner output), `plans/vN.json` (frozen on apply, deduplicated by hash),
 `reviews/vN.json` (written once when a review ends), `reviews/vN.draft.json` (autosave of an
-unfinished review), `applied.json` and, while apply runs or the review server hosts the session,
+unfinished review), `checks/vN.json`, `applied.json` and, while apply runs or the review server hosts the session,
 `lock`.
 One writer per file.
 
@@ -633,10 +662,11 @@ files stay the durable record written as it goes (`reviews/vN.draft.json`) and a
 The user never types a follow-me command; the agent runs `follow-me` with no command, and each call is
 idempotent and returns. It syncs the skill into every detected harness, opens the session (re-extracting
 if the tip moved), and then does the first thing that applies: if the review is already hosted, it just
-listens; if the draft is invalid or fails the syntax gate, it prints the issues; if there is no plan for
+listens (first taking a rewritten draft when the open plan has files that do not parse); if the draft
+is invalid, it prints the issues; if there is no plan for
 the tip, it writes `prompt.md` and says where; if the plan already has a review, it prints the report;
-otherwise it applies (author mode) or only freezes (reviewer mode), starts or attaches the server, opens
-the browser on that first launch only, and listens. Mode is a split already applied, else whether the
+otherwise it freezes the plan, starts or attaches the server, opens the browser on that first launch
+only, checks syntax, writes the split (author mode), and listens. Mode is a split already applied, else whether the
 configured `user.email` wrote every commit of the branch (`--author` and `--reviewer` override).
 
 After it launches the page the entry prints `follow-me is interactive: keep running it until it prints
@@ -696,8 +726,9 @@ edits the original branch, commits, and runs `follow-me`. The tip has moved, so:
    with their bodies, unchanged units one line each with their commit in the draft, and every open
    comment by id, quoted (at most six rows) only when the hunk it was on changed; and
    the entry prints `next: assign the new units in draft.json, then run follow-me again`.
-4. Once it validates (at once when nothing vanished or appeared), the entry checks syntax, applies
-   under the server's lock (only freezes for a walk), swaps the open page with `api/version` and
+4. Once it validates (at once when nothing vanished or appeared), the entry freezes it, swaps the
+   open page with `api/version`, then checks syntax and applies under the server's lock (a walk
+   writes nothing), and
    prints `swapped the open page to plan v<N+1>; carried M comments, K changed` and where each
    changed thread now points. The agent then answers with `follow-me reply <id>`.
 
