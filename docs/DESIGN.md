@@ -274,10 +274,11 @@ wire and are displayed by tip line number (`describeLines`).
 
 A commit and any unit may carry `diagram`, Mermaid source, beside `narration`. It parses like
 narration, and `parsePlanFile` rejects one whose first line does not name a Mermaid diagram type.
-The page draws a commit's diagram full width under its message and a unit's full width above its
-hunk; a click opens it in a lightbox that zooms and pans. There is no side panel: a diagram is never
-narrower than the code it explains. See "Drawings" for when the agent draws.
-Mermaid is bundled with the page and loaded only when there is a diagram to draw; one that does not render shows Mermaid's error text in its place.
+The page draws a commit's diagram under its message and a unit's above its hunk, across the text
+column and the margin; a click opens it in a lightbox that zooms and pans. There is no side panel: a
+diagram is never narrower than the code it explains. See "Drawings" for when the agent draws.
+Mermaid is bundled with the page and loaded only when there is a diagram to draw. A diagram that
+does not render says so in one line, with Mermaid's error text and the source folded under it.
 
 ### Staying quick on a large branch
 
@@ -295,52 +296,60 @@ and `ui/src/components/Work.test.tsx` counts the work:
   still there for the browser's find. Its height is an estimate until then, or the height it had
   when last drawn, so every jump, and the place kept across a new plan version, goes through
   `ui/src/lib/scroll.ts`. It corrects the landing while the page takes its real size, in the frame
-  that changes it, and a later jump calls off one still gliding.
-  A margin is laid out when its commit comes near.
+  that changes it, and a later jump calls off one still gliding. A margin is laid out, and a file
+  bar asked whether it is stuck, only when its commit comes near.
 - Syntax colour and word marks are on the hunks within a screen and a half of the viewport only.
 
 `node scripts/bench-page.ts <dir>` times it in Chrome on such a branch and gates nothing.
 
 ### The look: Margin
 
-The page reads as a manuscript (`ui/src/index.css` holds every token). Warm paper and ink in a
-light and a night palette, Newsreader for titles, commit messages and the agent's words, Geist for
-the controls and the reviewer's words, Geist Mono for code. Ochre marks structure (numerals, where
-the reader is), violet ink the agent, amber what waits on a decision, vermilion only blockers and
-errors, emerald and rose the diff. Coverage is drawn in muted ink, and a concern colours nothing
-but its severity, since the rest of it is the agent speaking. A commit is a chapter with its number hanging in the left gutter and a sticky running
-head; a hunk is captioned code on a tinted paper with a lit rule at the gutter's edge, word marks
-set as a proofreader's (highlighter under added words, a pen stroke through removed ones), and a
-bracket in the gutter over the rows a concern (violet) or thread (ochre) names. A blocker nobody
-has decided is marked in vermilion, on its bracket, its index dot and its spine tick, and the
-marks' names say blocker. A file deleted whole
-is set in muted ink with no token colours. The coverage bar lies over the gutter's first pixels, so
-showing or hiding coverage moves no code. The header carries the branch's
-spine, one segment per commit. The agent's tables are set like the notes: hairline rules, small-caps
-heads, tabular figures. A body cell of prose longer than 16 characters keeps 16ch (`markdown.ts`
-marks it), so a column never crushes below a reading width, and code in a cell never breaks. A
-table or code block wider than its column scrolls sideways in its own frame and fades the edge with
-more beyond it: the `scroll-fade-x` mask on the frame's own scroll timeline, so no listener and no
-paper colour, and a frame that fits does not fade. Focused, its ring sits inside the frame and the
-mask keeps a 2px band for it, since a mask clips whatever is drawn outside.
+The page reads as a manuscript (`ui/src/index.css` holds every token). Warm paper and ink in a light
+and a night palette, Newsreader for titles, commit messages and the agent's words, Geist for the
+controls and the reviewer's words, Geist Mono for code. Ochre marks structure (numerals, where the
+reader is), violet ink the agent, amber what waits on a decision, vermilion only blockers and
+errors, emerald and rose the diff. Coverage is drawn in muted ink, and a concern colours nothing but
+its severity, since the rest of it is the agent speaking. A commit is a chapter with its number
+hanging in the left gutter, or leading its kicker line where the gutter is too narrow; the kicker
+names the section and the type of a conventional title. Its Read box and ⋯ stay under the page
+header while it is read, and the bar of the file being read sticks on the same row, so the two cost
+36px between them, and while a file's bar is in that row it is the row's ground; the title is said
+once, on the page, since the header and the index already name the commit being read. A window under
+500px tall lets both scroll away. A chapter ends in one row, Mark read & continue. A hunk is
+captioned code on a tinted paper with a lit rule at the gutter's edge, word marks set as a
+proofreader's (highlighter under added words, a pen stroke through removed ones), and a bracket in
+the gutter over the rows a concern (violet) or thread (ochre) names. A blocker nobody has decided is
+marked in vermilion, on its bracket, its index dot and its spine tick, and the marks' names say
+blocker. A file deleted whole is set in muted ink with no token colours. The coverage bar lies over
+the gutter's first pixels, so showing or hiding coverage moves no code. The header carries the
+branch's spine, one segment per commit. The agent's tables are set like the notes: hairline rules,
+small-caps heads, tabular figures. A body cell of prose longer than 16 characters keeps 16ch
+(`markdown.ts` marks it), so a column never crushes below a reading width, and code in a cell never
+breaks. A table or code block wider than its column scrolls sideways in its own frame and fades the
+edge with more beyond it: the `scroll-fade-x` mask on the frame's own scroll timeline, so no
+listener and no paper colour, and a frame that fits does not fade. Focused, its ring sits inside the
+frame and the mask keeps a 2px band for it, since a mask clips whatever is drawn outside.
 
-On a wide page (1280px with the index open, 1100px without) each commit is a text column and a
-margin, and every note (threads, concerns, carried threads, answers, narration, the comment box)
-sits in the margin level with its row (`components/Margin.tsx`, `lib/margin.ts`). Notes stay in the
-DOM right after their row, so reading order and the rows' listbox are unchanged; an engine per
-commit measures rows and notes in one read pass and positions the notes in one write pass, on
-resize, font loads and notes coming or going. Notes stack in reading order 8px apart and may run on
-beside the next hunk; a block only grows when a later note would be pushed off its row, and the
-last block grows so no note leaves the commit. A thread's conversation (its opening words and
-replies) is capped at 60% of the screen and scrolls inside itself past that (`Conversation.tsx`),
-so a long talk never shoves the notes below it; who opened the thread, the waiting line and Reply
-and Resolve stay outside the cap. It rests on the newest words, the bottom or the newest turn's
-first line when that turn is taller than the frame, and follows each reply unless the reader has
-scrolled up; a fade marks an edge with more beyond it, the wheel goes on to the page at either end,
-and only a frame that scrolls is a named region the keyboard stops on. A hairline leader joins each
-note to its row, and hovering or focusing either lights both; on a row only the gutter takes the
-tint, so an added row and a removed one still read apart. Below the breakpoint notes fall back
-inline under their rows.
+On a wide page (1280px with the index open, 1100px without) each commit with something to say beside
+its code is a text column, at most about 760px, and a margin, and every note (threads, concerns,
+carried threads, answers, narration, the comment box) sits in the margin level with its row
+(`components/Margin.tsx`, `lib/margin.ts`). Notes stay in the DOM right after their row, so reading
+order and the rows' listbox are unchanged; an engine per commit measures rows and notes in one read
+pass and positions the notes in one write pass, on resize, font loads and notes coming or going.
+Notes stack in reading order 8px apart and may run on beside the next hunk; a hunk's block only
+grows when a later note would be pushed off its row, never the commit's opening, and room is added
+after the chapter's end only for a note that runs past it. A thread's conversation (its opening
+words and replies) is capped at 60% of the screen and scrolls inside itself past that
+(`Conversation.tsx`), so a long talk never shoves the notes below it; who opened the thread, the
+waiting line and Reply and Resolve stay outside the cap. The newest turn with a drawing or a table
+also stands outside it, shown whole, with what came before scrolling above it and what came after
+below. A conversation rests on the newest words, the bottom or the newest turn's first line when
+that turn is taller than the frame, and follows each reply unless the reader has scrolled up; a fade
+marks an edge with more beyond it, the wheel goes on to the page at either end, and only a frame
+that scrolls is a named region the keyboard stops on. A hairline leader joins each note to its row,
+short of bare words, and none runs to a thread folded to one line; hovering or focusing either
+lights both; on a row only the gutter takes the tint, so an added row and a removed one still read
+apart. Below the breakpoint notes fall back inline under their rows.
 
 Type, labels and corners each come from a short list. Text is set at 11, 13, 15, 17, 20, 26, 34 or
 48px; Tailwind's `xs`, `sm` and `base` are mapped onto that scale, and code in a sentence is 0.875em
@@ -492,14 +501,21 @@ where it judges one helps, and the reviewer can ask for one anywhere, at any tim
   every table and code block scrolls sideways in its own frame, which is a named keyboard stop only
   while it scrolls, so nothing is ever cut off.
 - **Breaking out spans the margin too.** On a wide page every thread that takes the full-width
-  place (a diagram, a table, wide code, a waiting request) spans the text column and the margin
-  together (`MarginSpan` in `components/Margin.tsx`), so its words get the page's whole width
-  rather than the code's. The margin engine treats it as a barrier no note shares a line with:
-  notes whose rows come after it start at its bottom edge, and when a note above would run into it
-  the engine adds room above it (its padding-top) and moves it, and everything after it, down,
-  never the note. Room is measured and set in the engine's same read and write passes, so it
-  follows replies, resizes and fonts like the blocks' own room. Below the breakpoint it keeps to
-  the text column.
+  place (a diagram, a table, wide code, a waiting request), and every diagram of the plan, spans
+  the text column and the margin together (`MarginSpan` in `components/Margin.tsx`), so it gets
+  the page's whole width rather than the code's. The margin engine treats it as a barrier no note
+  shares a line with: notes whose rows come after it start at its bottom edge, and a note above that
+  would run into it is set in line, in the text column under its own row. Nothing is ever pushed
+  down to make room, so no blank stretch of code opens above a reply. Which notes are in line is
+  worked out again on every pass from a page with none, so it follows replies, resizes and fonts.
+  Below the breakpoint a spanning thread keeps to the text column.
+- **Sizes of a diagram** (`lib/diagramSize.ts`). A diagram is shown at its own size, and shrunk to
+  its column while that keeps its smallest text at 11px or more, the smallest size on the type
+  scale. If all of it would need smaller text, it is not squeezed: it is shown with its text at 12px
+  and scrolls sideways, fading the cut edge. It has no height limit. The viewBox is cropped to what
+  is drawn, 12px around, badges included. The lightbox's Fit enlarges a small drawing up to 250%,
+  and it opens the same way: fitted, or at 12px text from the drawing's start. Its toolbar zooms,
+  fits and copies the Mermaid source; nothing under a drawing repeats the source.
 - **Waiting on the page.** A request on picked rows waits as a note in the margin beside them, like
   any question, then, drawn, takes the full width under the same rows. A request with no rows (an
   accepted offer, a whole hunk, a commit) waits where its drawing will land, so pressing a chip never
@@ -559,13 +575,16 @@ drawing request (see "Drawings").
   and transition.
 - **Transition coverage.** The page marks each transition from the run over its `at`: with per-test
   runs a test takes it when that test ran every executable line there, and the edge is green with
-  the count of such tests or red and dashed with ✕ when none does; with an aggregate run only, green
-  when every line ran, else red, with no test names; grey (Mermaid's own) with no lines, no run, or
-  a stale file. Because an edge's tests are those that ran every line of its `at`, the skill maps a
-  transition to the line that performs it, never its guard (which every test runs), a self-loop to the
-  line only that path runs (its `return`), and a state to the code that runs in it, else the line that
-  enters it. Edges are found in Mermaid's SVG by the states nearest their two ends, then by label;
-  the transition table, with its Tests column, stays the way to every transition.
+  the count of such tests or muted and dashed with ✕ when none does; with an aggregate run only,
+  green when every line ran, else muted and dashed, with no test names; grey (Mermaid's own) with no
+  lines, no run, or a stale file. Because an edge's tests are those that ran every line of its `at`,
+  the skill maps a transition to the line that performs it, never its guard (which every test runs),
+  a self-loop to the line only that path runs (its `return`), and a state to the code that runs in
+  it, else the line that enters it. Edges are found in Mermaid's SVG by the states nearest their two
+  ends, then by label; the transition table, with a Tests column once runs are per test, stays the
+  way to every transition. A state's mark is its own border, solid, dashed or dotted, with a badge;
+  an edge's badge sits above its label. A run without per-test detail adds "Ask for per-test
+  coverage" to the commit's ⋯ menu.
 - **Not driven by any one test.** With per-test runs, the page lists sequences from the initial
   state (`[*] -->`, else the map's first state) to a final one (`--> [*]`, or a state nothing
   leaves), up to five transitions with none repeated, each step of which some test takes but no one

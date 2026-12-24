@@ -77,6 +77,7 @@ export function useDrawCurrent(): (() => void) | null {
 /** Full width in the text column: a diagram is never narrower than the code it explains. */
 const WIDE = "ml-0 max-w-none";
 
+/** The agent's offer to draw, one italic line; × shows while the line is in use. */
 function Chip({
   offer,
   onAccept,
@@ -87,20 +88,21 @@ function Chip({
   onDismiss: () => void;
 }) {
   return (
-    <div className="flex max-w-[680px] items-center gap-1 border-border border-y border-dashed py-0.5 pr-0.5 text-muted-foreground">
+    <div className="group/offer flex items-start gap-1 text-muted-foreground">
       <button
         type="button"
         title="Ask the agent to draw it"
         onClick={onAccept}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-sm py-0.5 text-left font-serif text-[15px] italic outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+        className="flex min-w-0 items-start gap-2 rounded-sm text-left font-serif text-entry italic leading-6 underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
       >
-        <WorkflowIcon aria-hidden className="size-4 shrink-0 text-violet-ink" />
-        <span className="truncate">{chipText(offer.label)}</span>
+        <WorkflowIcon aria-hidden className="mt-1 size-4 shrink-0 text-violet-ink" />
+        <span className="line-clamp-2">{chipText(offer.label)}</span>
       </button>
       <Button
         variant="ghost"
         size="icon-xs"
         aria-label={`Dismiss offer: ${offer.label}`}
+        className="opacity-0 focus-visible:opacity-100 group-hover/offer:opacity-100 [@media(hover:none)]:opacity-100"
         onClick={onDismiss}
       >
         <XIcon />

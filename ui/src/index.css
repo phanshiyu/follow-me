@@ -734,7 +734,6 @@
  * WCAG 2.2 AA.
  */
 :root {
-  --running-h: 2.25rem;
   --paper: oklch(0.985 0.008 85);
   --ink: oklch(0.24 0.02 60);
   --ink-muted: oklch(0.48 0.02 60);
@@ -1237,6 +1236,10 @@
 .prose-fm :is(th, td):last-child {
   padding-right: 0;
 }
+/* A state table mixes names, code and badges in one row, which line up on their baseline. */
+.prose-fm.sm-table td {
+  vertical-align: baseline;
+}
 .prose-fm tr:last-child td {
   border-bottom: 0;
 }
@@ -1601,15 +1604,21 @@ body:has([data-manuscript="margin"]) .toast-stack > article {
     --margin-gap: 48px;
   }
 }
+/* Past this the margin takes the extra, so the text column stops near 760px. */
+@media (min-width: 1600px) {
+  [data-manuscript] {
+    --margin-w: 444px;
+  }
+}
 [data-manuscript="margin"] {
   padding-right: calc(var(--margin-w) + var(--margin-gap));
   /* The commit clips its overflow, not its notes' hairline edge. */
   overflow-clip-margin: 4px;
 }
 /*
- * A thread that breaks out of the margin spans the text column and the margin, so a table or a
- * diagram gets the page's whole width. Its own box holds its card's margins, so the engine measures
- * what it takes, and room the engine adds above it (padding-top) never collapses away.
+ * A thread or drawing that breaks out of the margin spans the text column and the margin, so a
+ * table or a diagram gets the page's whole width. Its own box holds its card's margins, so the
+ * engine measures what it takes.
  */
 [data-span] {
   display: flow-root;
@@ -1617,22 +1626,41 @@ body:has([data-manuscript="margin"]) .toast-stack > article {
 [data-manuscript="margin"] [data-span="margin"] {
   margin-right: calc(-1 * (var(--margin-w) + var(--margin-gap)));
 }
-/* Unplaced for at most a frame: see-through rather than hidden, so focus can still land in it. */
-[data-note="margin"] {
+/*
+ * A file's bar in the running head's row is that row's ground. The head is painted over the whole
+ * of the commit's body, so it gives up its own ground and hairline, or it would cover the bar.
+ */
+section:has([data-file-head][data-stuck]) > [data-running-head] {
+  background: transparent;
+  border-color: transparent;
+}
+/* A file's bar stuck under the header covers the margin too, so nothing slides past beside it. */
+[data-manuscript="margin"] [data-file-head][data-stuck] {
+  margin-right: calc(-1 * (var(--margin-w) + var(--margin-gap)));
+}
+/*
+ * A note the engine sets in line, because it would run into something spanning, is left as it
+ * stands on a narrow page. Unplaced for at most a frame: see-through rather than hidden, so focus
+ * can still land in it.
+ */
+[data-note][data-set-inline] {
+  display: flow-root;
+}
+[data-note="margin"]:not([data-set-inline]) {
   position: absolute;
   z-index: 5;
   width: var(--margin-w);
   opacity: 0;
 }
-[data-note="margin"][data-placed] {
+[data-note="margin"][data-placed]:not([data-set-inline]) {
   opacity: 1;
 }
 /* In the margin a card is the note's own width, with the note's spacing. */
-[data-note="margin"] > * {
+[data-note="margin"]:not([data-set-inline]) > * {
   margin: 0;
   max-width: none;
 }
-[data-note="margin"] > * + * {
+[data-note="margin"]:not([data-set-inline]) > * + * {
   margin-top: 8px;
 }
 [data-leaders] path {

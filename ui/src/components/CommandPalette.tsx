@@ -129,7 +129,7 @@ function useEntries(actions: { submit: () => void; keys: () => void }): readonly
     const doing = [
       ...(next === null
         ? []
-        : [act("next", `Next unviewed commit (${next + 1})`, () => scrollToCommit(next), "n")]),
+        : [act("next", `Next unread commit (${next + 1})`, () => scrollToCommit(next), "n")]),
       act("submit", "Submit review", actions.submit, SUBMIT_KEYS),
       // On a phone the index is hidden whatever its setting, so there is nothing to toggle.
       ...(phone

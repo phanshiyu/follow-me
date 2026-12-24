@@ -46,9 +46,9 @@ const drawing = "flowchart LR\n  a --> b";
 
 test("the chip names the thing to draw after the words the page adds", () => {
   expect(chipText("Draw UploadButton as a state machine")).toBe(
-    "Agent can draw: UploadButton as a state machine",
+    "Draw UploadButton as a state machine",
   );
-  expect(chipText("The upload flow")).toBe("Agent can draw: The upload flow");
+  expect(chipText("The upload flow")).toBe("Draw the upload flow");
 });
 
 test("a commit offer is a chip under the message and a unit offer one above its hunk", () => {

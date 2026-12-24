@@ -35,37 +35,9 @@ function usePostOnCommit(commit: number): (draft: Draft) => Promise<boolean> {
     );
 }
 
-/** What Ask the agent sends when the run has no per-test detail. */
+/** What the commit's menu asks the agent when the run has no per-test detail. */
 export const PER_TEST_ASK =
   "Paths and sequences need one coverage run per test. Please run the tests one at a time with coverage and pass each run with `follow-me coverage <lcov> --test <id>`.";
-
-/**
- * Under a state machine marked from an aggregate run: says what per-test runs would add, and asks
- * the agent for them as a question, so the request goes through the normal thread loop.
- */
-export function PerTestAsk({ commit }: { commit: number }) {
-  const post = usePostOnCommit(commit);
-  const [asked, setAsked] = useState(false);
-  return (
-    <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
-      <span>Paths and sequences need one coverage run per test.</span>
-      {asked ? (
-        <span>Asked the agent.</span>
-      ) : (
-        <Button
-          variant="link"
-          size="xs"
-          className="h-auto p-0 text-xs"
-          onClick={async () => {
-            if (await post({ body: PER_TEST_ASK, kind: "ask", severity: null })) setAsked(true);
-          }}
-        >
-          Ask the agent
-        </Button>
-      )}
-    </p>
-  );
-}
 
 /**
  * The sequences from the initial state each step of which has a test but no one test takes whole,

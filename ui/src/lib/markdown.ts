@@ -3,6 +3,7 @@
 
 import DOMPurify from "dompurify";
 import { Marked, Renderer, type Token, type Tokens, type TokensList } from "marked";
+import { curly } from "./title.ts";
 
 export type Block =
   | { readonly kind: "html"; readonly html: string }
@@ -11,6 +12,14 @@ export type Block =
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const RENDERER = {
+  /** Prose takes ’ for an apostrophe; code, which has renderers of its own, is left as written. */
+  text(this: Renderer, token: Tokens.Text | Tokens.Escape): string {
+    const nested = "tokens" in token && token.tokens !== undefined;
+    return Renderer.prototype.text.call(
+      this,
+      nested ? token : { ...token, text: curly(token.text) },
+    );
+  },
   html: ({ text }: { text: string }) => escapeHtml(text),
   image: ({ text }: { text: string }) => escapeHtml(text),
   /** A table sits in a frame of its own, which scrolls sideways when the table is wider. */
@@ -152,6 +161,22 @@ export function blocksOf(text: string, numberOf?: RefNumber): Block[] {
  * note is 300 to 340px, and code in it sets about 8px a character.
  */
 export const MARGIN_CODE_COLUMNS = 48;
+
+/** Whether markdown holds a table, or a mermaid fence, which is drawn: something to show whole. */
+export function hasFigure(text: string): boolean {
+  const figure = (tokens: readonly Token[]): boolean =>
+    tokens.some((token) => {
+      if (token.type === "table") return true;
+      if (token.type === "code" && "lang" in token) {
+        return String(token.lang ?? "").trim() === "mermaid";
+      }
+      if (token.type === "list" && "items" in token && Array.isArray(token.items)) {
+        return figure(token.items);
+      }
+      return figure(childrenOf(token));
+    });
+  return figure(marked.lexer(text));
+}
 
 /**
  * Whether markdown holds something wider than a margin note can show: a table, or a code block

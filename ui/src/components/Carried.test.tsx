@@ -103,11 +103,11 @@ test("a new plan version shows its banner, keeps the commit in place and carries
 
 test("a new version keeps the commit in place even when one above it is drawn only after", async () => {
   const { server } = await renderReview(aState({ commits: v3().commits }));
-  await goToCommit(/^8 · Step 8/);
-  const top = () => document.getElementById("commit-8")?.getBoundingClientRect().top ?? 0;
+  await goToCommit(/^7 · Step 7/);
+  const top = () => document.getElementById("commit-7")?.getBoundingClientRect().top ?? 0;
   const before = top();
-  // Commit 2 is far above and not drawn, so it keeps the height it last had, without the thread
-  // the new version carries to it. The browser draws it in a frame of its own choosing.
+  // Commit 2 is far above and not drawn, so it keeps the height it last had, without what the new
+  // version adds to it. The browser draws it in a frame of its own choosing.
   const late = document.querySelector<HTMLElement>("#commit-2 [data-manuscript]");
   if (late === null) throw new Error("commit 2");
   await expect
@@ -132,12 +132,18 @@ test("a new version keeps the commit in place even when one above it is drawn on
   });
   watch.observe(document.body, { childList: true, subtree: true });
 
-  server.on("GET", "/api/state", () => v3());
+  const next = v3();
+  const longer = next.commits.map((commit) =>
+    commit.index === 1
+      ? { ...commit, message: `Guard add\n\n${"One more reason for it.\n\n".repeat(6)}` }
+      : commit,
+  );
+  server.on("GET", "/api/state", () => ({ ...next, commits: longer }));
   server.push({
     type: "version",
     version: JSON.parse("3"),
     hash: "h3",
-    carried: v3().carried ?? [],
+    carried: next.carried ?? [],
   });
   await expect.poll(() => painted.length).toBe(1);
   expect(late.offsetHeight).toBeGreaterThan(height + 100);

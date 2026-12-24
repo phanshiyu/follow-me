@@ -6,7 +6,15 @@ import {
   CopyIcon,
   EllipsisIcon,
 } from "lucide-react";
-import { memo, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -24,15 +32,17 @@ import { drawCommit, fullWidth } from "../lib/drawings.ts";
 import { estimatedHeight } from "../lib/estimate.ts";
 import { sameList } from "../lib/external.ts";
 import { commitStats, ownersOf } from "../lib/rows.ts";
+import { useScrollCheck } from "../lib/scrollCheck.ts";
 import { badgesOf } from "../lib/stack.ts";
-import { chipOf, conventional } from "../lib/title.ts";
+import { hasPerTest } from "../lib/stateMachine.ts";
+import { chipOf, conventional, curly } from "../lib/title.ts";
 import type { ProjectedCommit, Unit, UnitId } from "../lib/wire.ts";
 import {
   chromePx,
   isFileViewedIn,
   isRevealedIn,
   isViewedIn,
-  scrollToCommit,
+  RUNNING_HEAD_PX,
   useCoverage,
   usePageActions,
   usePageSelect,
@@ -56,14 +66,28 @@ import { CommitCoverage, FileCoverage, FileStale } from "./Coverage.tsx";
 import { Diagram } from "./Diagram.tsx";
 import { Drawings, useAskDrawing } from "./Drawings.tsx";
 import { boxActions, Hunk } from "./Hunk.tsx";
-import { Manuscript, MarginMode, MarginNote, useInMargin } from "./Margin.tsx";
+import { Manuscript, MarginMode, MarginNote, MarginSpan, useInMargin } from "./Margin.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { PER_TEST_ASK } from "./NotDriven.tsx";
 import { Dot, Signature, ThreadCard } from "./Thread.tsx";
 
+const EXECUTABLE = "100755";
+
 function describeUnit(unit: Exclude<Unit, { kind: "hunk" }>): string {
-  if (unit.kind === "mode") return `mode change ${unit.from} → ${unit.to}`;
+  if (unit.kind === "mode") {
+    if (unit.to === EXECUTABLE) return "Made executable";
+    if (unit.from === EXECUTABLE) return "No longer executable";
+    return `Mode change ${unit.from} → ${unit.to}`;
+  }
   const change = unit.before === null ? "added" : unit.after === null ? "deleted" : "changed";
-  return `${unit.reason} file ${change}`;
+  const what = {
+    binary: "Binary file",
+    symlink: "Symlink",
+    gitlink: "Submodule",
+    empty: "Empty file",
+    typechange: "File type",
+  }[unit.reason];
+  return `${what} ${change}`;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -83,7 +107,7 @@ export function TitleText({
   roomy?: boolean;
 }) {
   const parts = conventional(title);
-  if (parts === null) return <span className={className}>{title}</span>;
+  if (parts === null) return <span className={className}>{curly(title)}</span>;
   return (
     <span className={cn("min-w-0", className)}>
       <span
@@ -96,23 +120,27 @@ export function TitleText({
         {chipOf(parts)}
       </span>
       <span className="sr-only">{title.slice(0, title.length - parts.rest.length)}</span>
-      {parts.rest}
+      {curly(parts.rest)}
     </span>
   );
 }
 
-/** The agent's note in its own voice: a violet aside with the agent's mark. */
+/** The agent's note in its own voice: a violet rule beside its mark and its words. */
 function AgentNote({ children, small = false }: { children: string; small?: boolean }) {
   return (
-    <aside aria-label="Agent's note" className={cn("max-w-[66ch]", small && "max-w-[72ch]")}>
+    <aside
+      aria-label="Agent's note"
+      className={cn(
+        "max-w-[66ch] border-[var(--ref-violet)] border-l-2 pl-3",
+        small && "max-w-[72ch]",
+      )}
+    >
       <p className="meta mb-1 flex items-center gap-1.5 text-muted-foreground">
         <Signature author="agent" />
         <Dot />
         <span>{small ? "on this hunk" : "on this commit"}</span>
       </p>
-      <p className="voice-agent whitespace-pre-wrap border-[var(--ref-violet)] border-l-2 pl-3">
-        {children}
-      </p>
+      <p className="voice-agent whitespace-pre-wrap">{curly(children)}</p>
     </aside>
   );
 }
@@ -138,6 +166,7 @@ function fileStats(
 }
 
 function Stats({ added, removed }: { added: number; removed: number }) {
+  if (added === 0 && removed === 0) return null;
   return (
     <span className="shrink-0 font-medium font-sans text-ui not-italic tabular-nums">
       {added > 0 ? <span className="text-add">+{added}</span> : null}
@@ -147,80 +176,110 @@ function Stats({ added, removed }: { added: number; removed: number }) {
   );
 }
 
-/** A path in mono: the directory muted, the file's own name in ink. */
+/** The counts after "1 file", with their dot; nothing for a commit that adds and removes no line. */
+function Counted({ added, removed }: { added: number; removed: number }) {
+  if (added === 0 && removed === 0) return null;
+  return (
+    <>
+      {" · "}
+      <Stats added={added} removed={removed} />
+    </>
+  );
+}
+
+/**
+ * A path in mono: the directory muted, the file's own name in ink. A long one gives up the end of
+ * its folder, never the name.
+ */
 function FilePath({ path }: { path: string }) {
   const cut = path.lastIndexOf("/") + 1;
   return (
-    <span className="min-w-0 truncate font-mono text-[13px]" title={path}>
-      <span className="text-muted-foreground">{path.slice(0, cut)}</span>
-      <span className="font-medium text-foreground">{path.slice(cut)}</span>
+    <span className="flex min-w-0 font-mono text-[13px]" title={path}>
+      <span className="min-w-0 truncate text-muted-foreground">{path.slice(0, cut)}</span>
+      <span className="max-w-full shrink-0 truncate font-medium text-foreground">
+        {path.slice(cut)}
+      </span>
     </span>
   );
 }
 
-/** The running head's height; the file headings stick under it. */
-const RUNNING_PX = 36;
+/** A window too short to give a fifth of itself to sticky bars lets them scroll away. */
+const SHORT = "[@media(max-height:499px)]:static";
 
 /**
- * The chapter's running head: sticky under the page header, it keeps Viewed and ⋯ beside the
- * chapter's opening, and once the title has scrolled under it reads "4 · Add a token bucket"
- * over a hairline.
+ * The chapter's Read box and ⋯, which stay under the page header while the chapter is read. They
+ * share their row with the file bar stuck there, so the two cost one row between them. While a bar
+ * is in the row it is the row's ground, and only the controls keep their own (see index.css).
  */
 function RunningHead({
-  n,
-  title,
   heading,
   children,
 }: {
-  n: number;
-  title: string;
   heading: RefObject<HTMLHeadingElement | null>;
   children: ReactNode;
 }) {
   const [stuck, setStuck] = useState(false);
-  // Read on scroll, a frame at a time: an observer misses a jump that carries the title from
-  // below the screen to above it in one go.
-  useEffect(() => {
-    let frame = 0;
-    const check = () => {
-      frame = 0;
+  useScrollCheck(
+    useCallback(() => {
       const element = heading.current;
       if (element !== null)
-        setStuck(element.getBoundingClientRect().bottom < chromePx() + RUNNING_PX);
-    };
-    const onScroll = () => {
-      if (frame === 0) frame = requestAnimationFrame(check);
-    };
-    check();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [heading]);
+        setStuck(element.getBoundingClientRect().bottom < chromePx() + RUNNING_HEAD_PX);
+    }, [heading]),
+  );
   return (
     <div
       data-running-head
       data-stuck={stuck ? "" : undefined}
       className={cn(
-        "pointer-events-none sticky top-[var(--chrome-h,3.25rem)] z-20 flex h-9 items-center gap-2 border-b border-transparent [&>*]:pointer-events-auto",
-        "-mr-[var(--page-pr)] -ml-[var(--page-pl)] pr-[var(--page-pr)] pl-[var(--page-pl)] transition-[background-color,border-color] duration-150",
-        stuck && "border-border bg-background/90 backdrop-blur-md",
+        "pointer-events-none sticky top-[var(--chrome-h,3.25rem)] z-20 flex h-9 items-center justify-end border-b border-transparent",
+        stuck && "border-border bg-background",
+        SHORT,
       )}
     >
-      <p
-        aria-hidden
+      <div
         className={cn(
-          "min-w-0 truncate font-serif text-entry text-foreground transition-opacity duration-150",
-          stuck ? "opacity-100" : "pointer-events-none opacity-0",
+          "pointer-events-auto flex h-full items-center gap-1",
+          stuck && "bg-background pl-2",
         )}
       >
-        <span className="text-ochre-ink italic oldstyle-nums">{n}</span>
-        <span className="text-muted-foreground"> · </span>
-        {title}
-      </p>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A file's bar, sticky under the page header so a long file never loses its name. In the row under
+ * the header it draws a hairline, takes the margin's width too, so nothing slides past beside it,
+ * and leaves its right end to the running head's controls.
+ */
+function FileBar({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  /** Any part of the bar is in that row: stuck there, arriving from below or leaving. */
+  const [inRow, setInRow] = useState(false);
+  useScrollCheck(
+    useCallback(() => {
+      const element = ref.current;
+      // A bar in a commit skipped off screen is not asked where it is, which would draw it.
+      if (element?.checkVisibility({ contentVisibilityAuto: true }) !== true) return;
+      const box = element.getBoundingClientRect();
+      const row = chromePx();
+      setInRow(window.scrollY > 0 && box.top < row + RUNNING_HEAD_PX && box.bottom > row);
+    }, []),
+  );
+  return (
+    <div
+      ref={ref}
+      data-file-head
+      data-stuck={inRow ? "" : undefined}
+      className={cn(
+        // Over the coverage marks, which are at 10; the commit's body is its own stacking layer,
+        // so the running head is above all of it whatever is said here.
+        "group/file sticky top-[var(--chrome-h,3.25rem)] z-[15] flex h-9 items-center gap-2 border-b border-transparent text-ui",
+        inRow && "border-border bg-background pr-32 max-sm:pr-28",
+        SHORT,
+      )}
+    >
       {children}
     </div>
   );
@@ -234,7 +293,8 @@ function CopyPath({ path }: { path: string }) {
       size="icon-xs"
       aria-label={copied ? `Copied ${path}` : `Copy path ${path}`}
       title={copied ? "Copied" : "Copy path"}
-      className="text-muted-foreground"
+      // Shown while the bar is in use; a screen with no pointer to hover always shows it.
+      className="text-muted-foreground opacity-0 focus-visible:opacity-100 group-hover/file:opacity-100 [@media(hover:none)]:opacity-100"
       onClick={() => {
         void navigator.clipboard.writeText(path).then(() => {
           setCopied(true);
@@ -247,6 +307,23 @@ function CopyPath({ path }: { path: string }) {
   );
 }
 
+/** Whether a state machine drawn on this commit is marked from a run without per-test detail. */
+function usePerTestMissing(commit: number): boolean {
+  return useReviewSelect((view) => {
+    if (view.coverage === null || hasPerTest(view.coverage)) return false;
+    const here = [
+      ...view.state.comments.filter((c) => c.anchor.kind !== "plan" && c.anchor.commit === commit),
+      ...placementsOf(view.state)
+        .filter((p) => p.commit === commit)
+        .map((p) => p.comment),
+    ];
+    return (
+      !here.some((c) => c.body === PER_TEST_ASK) &&
+      here.some((c) => (c.replies ?? []).some((r) => (r.map?.transitions?.length ?? 0) > 0))
+    );
+  });
+}
+
 export const CommitSection = memo(function CommitSection({ commit }: { commit: ProjectedCommit }) {
   const { run } = useActions();
   const { units, owners } = useDerived();
@@ -255,6 +332,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
   const askDrawing = useAskDrawing();
   const total = useReviewSelect((view) => view.state.commits.length);
   const split = useReviewSelect((view) => view.state.mode === "split");
+  const perTestMissing = usePerTestMissing(commit.index);
   const shownUnits = commit.refs.map((r) => r.unit);
   const [box, setBox] = useState<{ anchor: "message" | "position"; kind: BoxKind } | null>(null);
   /** The reader opened this Viewed commit, so its code eases in rather than appearing at once. */
@@ -336,14 +414,13 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
     talked;
   const heading = useRef<HTMLHeadingElement>(null);
   const parts = conventional(title);
-  const titleRest = parts === null ? title : parts.rest;
+  const titleRest = curly(parts === null ? title : parts.rest);
   const titlePrefix = parts === null ? "" : title.slice(0, title.length - parts.rest.length);
-  const kicker =
-    parts !== null
-      ? chipOf(parts)
-      : commit.section === undefined
-        ? `Commit ${n} of ${total}`
-        : sectionLabel(commit.section);
+  // The section, then the type of a conventional title, when the commit has them.
+  const kicker = [
+    ...(commit.section === undefined ? [] : [sectionLabel(commit.section)]),
+    ...(parts === null ? [] : [chipOf(parts)]),
+  ];
   const showAll = () => {
     setEased(true);
     for (const file of files) reveal(commit.index, file.path);
@@ -352,26 +429,23 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
     setEased(false);
     for (const file of files) conceal(commit.index, file.path);
   };
+  const askPerTest = () =>
+    void post("message")({ body: PER_TEST_ASK, kind: "ask", severity: null });
   return (
     <section
       id={label}
       data-commit={commit.index}
       aria-labelledby={`commit-${n}-heading`}
-      // The last section, with the finish card under it, fills the viewport so every commit can scroll to the top.
+      // The last section, with the finish card under it, fills the viewport so every commit can
+      // scroll to the top. Folded away it has no code to scroll to.
       className={cn(
-        "relative scroll-mt-[var(--chrome-h,3.25rem)] last-of-type:min-h-[calc(100vh-var(--chrome-h,3.25rem)-var(--finish-h,0px))]",
+        "relative scroll-mt-[var(--chrome-h,3.25rem)]",
+        !collapsed &&
+          "last-of-type:min-h-[calc(100vh-var(--chrome-h,3.25rem)-var(--finish-h,0px))]",
         collapsed ? "pb-6" : "pb-4",
       )}
     >
-      <RunningHead n={n} title={title} heading={heading}>
-        <Check
-          className="ml-auto"
-          checked={viewed}
-          onChange={(on) => setViewed(commit, on)}
-          name={`Viewed commit ${n}`}
-        >
-          Viewed
-        </Check>
+      <RunningHead heading={heading}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -385,11 +459,14 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuItem onSelect={() => setBox({ anchor: "message", kind: "ask" })}>
-              Comment on the commit message
+              Comment on the message
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void askDrawing(drawCommit(commit))}>
               Draw this commit
             </DropdownMenuItem>
+            {perTestMissing ? (
+              <DropdownMenuItem onSelect={askPerTest}>Ask for per-test coverage</DropdownMenuItem>
+            ) : null}
             {split ? (
               <DropdownMenuItem onSelect={() => setBox({ anchor: "position", kind: "flag" })}>
                 Move this commit…
@@ -397,34 +474,61 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
+        <Check checked={viewed} onChange={(on) => setViewed(commit, on)} name={`Read commit ${n}`}>
+          Read
+        </Check>
       </RunningHead>
-      {/* The running head's own row overlays this one, so Viewed sits level with the label. */}
-      <header className="relative -mt-9 flex items-start gap-3 pt-2 pr-36 max-sm:pr-28">
+      {/* The running head's own row overlays this one, so Read sits level with the label. */}
+      <header className="relative -mt-9 flex items-start gap-3 pt-2">
         <span
           aria-hidden
           data-folio
-          className="shrink-0 rounded-sm font-serif text-[34px] text-ochre italic leading-[40px] oldstyle-nums folio:absolute folio:top-[22px] folio:right-[calc(100%+22px)] folio:text-folio"
+          className={cn(
+            "hidden shrink-0 rounded-sm font-serif text-ochre italic oldstyle-nums folio:absolute folio:top-[22px] folio:right-[calc(100%+22px)] folio:block",
+            // Two figures at the full size would reach the index's edge.
+            n < 10 ? "text-folio" : "text-title",
+          )}
         >
           {n}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="meta flex h-5 items-center gap-2 text-muted-foreground">{kicker}</p>
+          <p className="meta flex h-5 items-center gap-2 overflow-hidden whitespace-nowrap pr-36 text-muted-foreground max-sm:pr-28">
+            {/* Below the folio's width the number leads this line, so everything shares an edge. */}
+            <span
+              aria-hidden
+              data-folio
+              className="rounded-sm font-serif text-entry text-ochre-ink italic oldstyle-nums folio:hidden"
+            >
+              {n}
+            </span>
+            {kicker.map((part, i) => (
+              <Fragment key={part}>
+                <span className={cn(i === 0 && "folio:hidden")}>
+                  <Dot />
+                </span>
+                <span>{part}</span>
+              </Fragment>
+            ))}
+          </p>
           {/* Focus lands here when the page moves to this commit, so Tab carries on from it. */}
           <h2
             ref={heading}
             id={`commit-${n}-heading`}
             tabIndex={-1}
-            className="mt-1 rounded-sm font-medium font-serif text-chapter text-foreground tracking-[-0.01em] outline-none [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+            className="mt-1 font-medium font-serif text-chapter text-foreground tracking-[-0.01em] outline-none [overflow-wrap:anywhere]"
           >
             <span className="sr-only">{titlePrefix}</span>
             {titleRest}
           </h2>
-          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-ui">
-            <span className="tabular-nums">
-              {summary[0]} · <Stats added={stats.added} removed={stats.removed} />
-            </span>
-            <CommitCoverage commit={commit.index} />
-          </p>
+          {viewed ? null : (
+            <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-ui">
+              <span className="tabular-nums">
+                {summary[0]}
+                <Counted added={stats.added} removed={stats.removed} />
+              </span>
+              <CommitCoverage commit={commit.index} />
+            </p>
+          )}
         </div>
       </header>
       {viewed ? (
@@ -440,7 +544,8 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
             <span className="sr-only">
               {collapsed ? "Show" : "Hide"} commit {n}:{" "}
             </span>
-            {summary[0]} · <Stats added={stats.added} removed={stats.removed} />
+            {summary[0]}
+            <Counted added={stats.added} removed={stats.removed} />
             {summary.slice(1).map((part) => ` · ${part}`)}
           </span>
           {collapsed ? (
@@ -462,12 +567,12 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
           {/* clip, not hidden: hidden would make a scroller and unstick the file bars. */}
           <MarginMode on={marginOn && hasNotes}>
             <Manuscript
-              className="min-h-0 min-w-0 space-y-4 overflow-clip pt-4"
+              className="min-h-0 min-w-0 space-y-4 overflow-clip pt-5"
               skippedHeight={(width, margin) =>
                 estimatedHeight(commit, files, owners, width, margin)
               }
             >
-              <div data-margin-block className="flex flex-col gap-4">
+              <div data-margin-block="opening" className="flex flex-col gap-4 empty:hidden">
                 {body === "" ? null : (
                   <div
                     data-margin-anchor
@@ -503,22 +608,16 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
                   </MarginNote>
                 )}
                 {commit.diagram?.trim() ? (
-                  <Diagram source={commit.diagram} title={`Diagram of commit ${n}`} />
+                  <MarginSpan>
+                    <Diagram source={commit.diagram} title={`Diagram of commit ${n}`} />
+                  </MarginSpan>
                 ) : null}
                 <Drawings commit={commit} unit={null} />
               </div>
               {files.map((file) => (
-                <FileBlock key={file.path} file={file} commit={commit} />
+                <FileBlock key={file.path} file={file} commit={commit} only={files.length === 1} />
               ))}
-              {viewed ? null : (
-                <EndOfCommit
-                  n={n}
-                  open={open}
-                  last={last}
-                  onViewed={() => setViewed(commit, true)}
-                  onSkip={() => scrollToCommit(commit.index + 1)}
-                />
-              )}
+              {viewed ? null : <EndOfCommit last={last} onRead={() => setViewed(commit, true)} />}
             </Manuscript>
           </MarginMode>
         </div>
@@ -531,9 +630,12 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
 const FileBlock = memo(function FileBlock({
   file,
   commit,
+  only,
 }: {
   file: FileGroup;
   commit: ProjectedCommit;
+  /** The commit's one file, whose counts are the chapter's, said just above. */
+  only: boolean;
 }) {
   const { owners } = useDerived();
   const { setFileViewed } = usePageActions();
@@ -542,44 +644,50 @@ const FileBlock = memo(function FileBlock({
   const tally = useCoverage()?.files.get(fileKey(commit.index, file.path));
   const own = fileStats(file, commit.index, owners);
   const n = commit.index + 1;
+  // Said in the bar, so a file with nothing to read takes one row.
+  const facts = file.parts.flatMap(({ unit }) =>
+    unit.kind === "hunk" ? [] : [describeUnit(unit)],
+  );
+  const hunks = file.parts.flatMap(({ ref, unit }) =>
+    unit.kind === "hunk" ? [{ ref, unit }] : [],
+  );
   return (
-    <div className="space-y-1">
-      {/* Sticks under the running head, so a long file never loses its name. */}
-      <div
-        data-file-head
-        className="sticky top-[calc(var(--chrome-h,3.25rem)+var(--running-h))] z-10 flex h-9 items-center gap-2 bg-background/90 text-ui backdrop-blur-sm"
-      >
+    // Files that are only their bar stack as rows, with no gap between them.
+    <div
+      data-bare={hunks.length === 0 ? "" : undefined}
+      className="space-y-1 [&[data-bare]:has(+[data-bare])]:mb-0"
+    >
+      <FileBar>
+        <Check
+          checked={fileViewed}
+          onChange={(on) => setFileViewed(commit, file.path, on)}
+          name={`Read ${file.path} in commit ${n}`}
+        />
         <FilePath path={file.path} />
-        <CopyPath path={file.path} />
-        <Stats added={own.added} removed={own.removed} />
+        {only ? null : <Stats added={own.added} removed={own.removed} />}
+        {facts.map((fact) => (
+          <span key={fact} className="meta shrink-0 text-muted-foreground">
+            {fact}
+          </span>
+        ))}
         <FileCheck commit={commit.index} path={file.path} />
         <FileCoverage tally={tally} />
         <FileStale path={file.path} />
-        <Check
-          className="ml-auto"
-          checked={fileViewed}
-          onChange={(on) => setFileViewed(commit, file.path, on)}
-          name={`Viewed ${file.path} in commit ${n}`}
-        >
-          Viewed
-        </Check>
-      </div>
+        <CopyPath path={file.path} />
+      </FileBar>
       {fileViewed && !revealed
         ? null
-        : file.parts.map(({ ref, unit }) =>
-            unit.kind === "hunk" ? (
-              // Keyed by where the hunk starts in the base, which a fix on the branch leaves
-              // alone, so a new version patches its rows in place.
-              <HunkBlock key={unit.oldStart} unitRef={ref} hunk={unit} commit={commit} />
-            ) : (
-              <div
-                key={ref.unit}
-                className="meta border-border border-t py-2.5 text-muted-foreground"
-              >
-                {describeUnit(unit)}
-              </div>
-            ),
-          )}
+        : hunks.map(({ ref, unit }, i) => (
+            // Keyed by where the hunk starts in the base, which a fix on the branch leaves
+            // alone, so a new version patches its rows in place.
+            <HunkBlock
+              key={unit.oldStart}
+              unitRef={ref}
+              hunk={unit}
+              commit={commit}
+              later={i > 0}
+            />
+          ))}
     </div>
   );
 });
@@ -592,10 +700,13 @@ const HunkBlock = memo(function HunkBlock({
   unitRef,
   hunk,
   commit,
+  later,
 }: {
   unitRef: ProjectedCommit["refs"][number];
   hunk: Extract<Unit, { kind: "hunk" }>;
   commit: ProjectedCommit;
+  /** Not the first hunk of its file, so it stands off from the one above. */
+  later: boolean;
 }) {
   const narration = unitRef.narration?.trim() ?? "";
   const answers = useReviewSelect(
@@ -609,7 +720,7 @@ const HunkBlock = memo(function HunkBlock({
     sameList,
   );
   return (
-    <div data-margin-block className="flex flex-col gap-2">
+    <div data-margin-block className={cn("flex flex-col gap-2", later && "pt-4")}>
       {narration === "" && answers.length === 0 ? null : (
         <MarginNote anchor="block" className="space-y-2">
           {narration === "" ? null : <AgentNote small>{narration}</AgentNote>}
@@ -619,7 +730,9 @@ const HunkBlock = memo(function HunkBlock({
         </MarginNote>
       )}
       {unitRef.diagram?.trim() ? (
-        <Diagram source={unitRef.diagram} title={`Diagram of ${hunk.path}`} />
+        <MarginSpan>
+          <Diagram source={unitRef.diagram} title={`Diagram of ${hunk.path}`} />
+        </MarginSpan>
       ) : null}
       <Drawings commit={commit} unit={hunk.id} />
       <Hunk hunk={hunk} commit={commit} />
@@ -627,62 +740,25 @@ const HunkBlock = memo(function HunkBlock({
   );
 });
 
-/** The end of an unviewed commit: mark it Viewed and move on, or skip ahead without marking. */
-function EndOfCommit({
-  n,
-  open,
-  last,
-  onViewed,
-  onSkip,
-}: {
-  n: number;
-  open: number;
-  last: boolean;
-  onViewed: () => void;
-  onSkip: () => void;
-}) {
+/** The end of a chapter not yet read: one way on, at the text's own edge. */
+function EndOfCommit({ last, onRead }: { last: boolean; onRead: () => void }) {
   return (
-    <div data-chapter-end className="flex flex-col items-center gap-3 pt-10 pb-6 text-center">
-      {/* An asterism, set from the serif's own asterisks: two over one. */}
-      <span
-        aria-hidden
-        className="grid grid-cols-2 place-items-center gap-x-1 font-serif text-[34px] text-ochre leading-[16px]"
+    <div data-chapter-end className="pt-6 pb-4">
+      <Button
+        variant="link"
+        size="sm"
+        className="group/next h-8 gap-1.5 px-0 font-medium text-foreground text-ui hover:no-underline"
+        onClick={onRead}
+        aria-keyshortcuts="v"
       >
-        <span>*</span>
-        <span>*</span>
-        <span className="col-span-2">*</span>
-      </span>
-      <p className="smallcaps font-serif text-entry text-muted-foreground">
-        End of commit {n}
-        {open > 0 ? ` · ${plural(open, "open thread")}` : ""}
-      </p>
-      <span className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-        <Button
-          variant="link"
-          size="sm"
-          className="group/next h-8 gap-1.5 px-0 font-medium text-foreground text-ui hover:no-underline"
-          onClick={onViewed}
-          aria-keyshortcuts="v"
-        >
-          <span className="underline decoration-[1.5px] decoration-ochre underline-offset-[5px] group-hover/next:decoration-foreground">
-            {last ? "Mark read" : "Mark read & continue"}
-          </span>
-          {last ? null : <ArrowDownIcon aria-hidden />}
-          <kbd className="ml-1 rounded-sm border border-border px-1 font-mono text-caption text-muted-foreground">
-            v
-          </kbd>
-        </Button>
-        {last ? null : (
-          <Button
-            variant="link"
-            size="sm"
-            className="h-8 px-0 text-muted-foreground text-ui hover:text-foreground"
-            onClick={onSkip}
-          >
-            Skip to commit {n + 1}
-          </Button>
-        )}
-      </span>
+        <span className="underline decoration-[1.5px] decoration-ochre underline-offset-[5px] group-hover/next:decoration-foreground">
+          {last ? "Mark read" : "Mark read & continue"}
+        </span>
+        {last ? null : <ArrowDownIcon aria-hidden />}
+        <kbd className="ml-1 rounded-sm border border-border px-1 font-mono text-caption text-muted-foreground">
+          v
+        </kbd>
+      </Button>
     </div>
   );
 }

@@ -18,7 +18,7 @@ test("the running head carries one spine segment per commit, the current one in 
 
 test("reading a commit fills its segment with ink, on the title page and in the running head", async () => {
   await renderReview(aLongState());
-  await page.getByRole("checkbox", { name: "Viewed commit 2" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 2" }).click();
   const title = document.querySelector<HTMLElement>('section[aria-label="Branch"] [data-spine]');
   await expect.poll(() => fills(title)[1]?.className).toContain("scale-x-100");
   expect(fills(headSpine())[1]?.className).toContain("bg-foreground");
@@ -27,7 +27,7 @@ test("reading a commit fills its segment with ink, on the title page and in the 
     .element(
       page
         .getByRole("list", { name: "Commits" })
-        .getByRole("button", { name: /^2 · Guard add · viewed/ }),
+        .getByRole("button", { name: /^2 · Guard add · read/ }),
     )
     .toBeInTheDocument();
 });

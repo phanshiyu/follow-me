@@ -9,6 +9,16 @@ const CALM_FRAMES = 4;
 const MAX_FRAMES = 40;
 
 let cancel: (() => void) | null = null;
+/** The correction of the jump in flight, if any. */
+let again: (() => void) | null = null;
+
+/**
+ * For whoever has just made something taller or shorter outside a frame, such as the margin making
+ * room under a commit: a jump in flight corrects at once, not at the next frame.
+ */
+export function keepPlace(): void {
+  again?.();
+}
 
 /** Moves the page by `off()` if the target is out of place, and says whether it had to. */
 function correct(off: () => number): boolean {
@@ -38,12 +48,14 @@ export function settle(target: Element, off: () => number): void {
   // The page changes size in a frame's layout, after its frame callbacks have run, such as when the
   // browser draws a commit it had skipped. Corrected here, that frame is painted in place; left to
   // the next tick, the reader would see one frame of the page out of place.
-  const resized = new ResizeObserver(() => {
+  const inPlace = () => {
     if (gone()) return stop();
     if (correct(off)) calm = 0;
     at = window.scrollY;
-  });
+  };
+  const resized = new ResizeObserver(inPlace);
   const stop = () => {
+    again = null;
     resized.disconnect();
     cancelAnimationFrame(frame);
     for (const type of OWN) window.removeEventListener(type, stop, true);
@@ -62,6 +74,7 @@ export function settle(target: Element, off: () => number): void {
   };
   for (const type of OWN) window.addEventListener(type, stop, true);
   cancel = stop;
+  again = inPlace;
   resized.observe(document.body);
   frame = requestAnimationFrame(tick);
 }

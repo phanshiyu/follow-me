@@ -1,4 +1,4 @@
-import { CheckIcon, CopyIcon, Maximize2Icon, MinusIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, Maximize2Icon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -10,7 +10,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { cropDrawing, type Drawing, inlineScale, readableScale } from "../lib/diagramSize.ts";
 import { currentTheme, onThemeChange, placeholderHeight, renderDiagram } from "../lib/mermaid.ts";
 
 /**
@@ -23,10 +25,6 @@ export type Picks = {
   readonly onPick: (value: string, near: Element) => void;
 };
 
-/** Fitted inside the page, never drawn larger than Mermaid made it. */
-const FIT =
-  "flex justify-center [&_svg]:h-auto [&_svg]:max-h-[360px] [&_svg]:max-w-full xl:[&_svg]:max-h-[480px]";
-
 const FOCUS =
   "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]";
 
@@ -35,23 +33,64 @@ function picked(event: MouseEvent | KeyboardEvent): Element | null {
   return event.target instanceof Element ? event.target.closest("[data-pick]") : null;
 }
 
+/** A press below the frame's content but inside its box is on its sideways scrollbar. */
+function onScrollbar(event: MouseEvent | KeyboardEvent, frame: HTMLElement | null): boolean {
+  if (!("clientY" in event) || frame === null || event.target !== frame) return false;
+  return event.clientY - frame.getBoundingClientRect().top >= frame.clientHeight;
+}
+
 /** The page's theme, followed as it changes. */
 function useTheme() {
   return useSyncExternalStore(onThemeChange, currentTheme);
 }
 
-/** The width and height Mermaid drew a diagram at, from its viewBox. */
-function sizeOf(svg: string): { readonly w: number; readonly h: number } | null {
-  const box = /viewBox="([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)"/.exec(svg);
-  const w = Number(box?.[3]);
-  const h = Number(box?.[4]);
-  return w > 0 && h > 0 ? { w, h } : null;
+/** Sizes the drawn SVG in `content` to the width of `frame`; says whether it then scrolls. */
+function useFitted(
+  svg: string | null,
+  decorate: ((root: HTMLElement) => void) | undefined,
+  frame: { readonly current: HTMLElement | null },
+  content: { readonly current: HTMLElement | null },
+): boolean {
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const box = frame.current;
+    const inner = content.current;
+    if (svg === null || box === null || inner === null) return;
+    decorate?.(inner);
+    const drawing = inner.querySelector("svg");
+    if (drawing === null) return;
+    let size: Drawing | null = null;
+    const refit = () => {
+      // Measured once it is laid out, which a diagram in a closed disclosure is not yet.
+      size ??= cropDrawing(drawing);
+      if (size === null || box.clientWidth === 0) return;
+      const scale = inlineScale(size, box.clientWidth);
+      drawing.style.width = `${size.w * scale}px`;
+      drawing.style.height = `${size.h * scale}px`;
+      setScrolls(size.w * scale > box.clientWidth + 1);
+    };
+    // A font that lands late changes what the labels take up.
+    const again = () => {
+      size = null;
+      refit();
+    };
+    refit();
+    const watch = new ResizeObserver(refit);
+    watch.observe(box);
+    document.fonts.addEventListener("loadingdone", again);
+    return () => {
+      watch.disconnect();
+      document.fonts.removeEventListener("loadingdone", again);
+    };
+  }, [svg, decorate, frame, content]);
+  return scrolls;
 }
 
 /**
- * A Mermaid diagram at full content width, fitted to at most 480px tall (360px below 1280px).
- * Clicking opens it in a lightbox that zooms and pans. With `picks`, its parts are buttons in
- * both places, and Enlarge has its own button. Its source sits in a disclosure under it.
+ * A Mermaid diagram, as large as Mermaid drew it where the column allows, and shrunk to fit only
+ * while its text stays 11px; past that it is shown with its text at 12px and scrolls sideways,
+ * fading the edge with more beyond. Clicking opens it in a lightbox that zooms and pans. With `picks`, its parts
+ * are buttons in both places. Inside a card it has no frame of its own.
  */
 export function Diagram({
   source,
@@ -67,6 +106,7 @@ export function Diagram({
   const [failure, setFailure] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const inline = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   /** A pick in the lightbox closes it; focus must not go back and scroll the page to the diagram. */
   const leaving = useRef(false);
   /** A drag that panned the lightbox is not a click on the part it ended on. */
@@ -89,13 +129,14 @@ export function Diagram({
     };
   }, [source, theme]);
   const decorate = picks?.decorate;
-  useLayoutEffect(() => {
-    if (svg !== null && inline.current !== null) decorate?.(inline.current);
-  }, [svg, decorate]);
+  const scrolls = useFitted(svg, decorate, scroller, inline);
   const pickInline = (event: MouseEvent | KeyboardEvent) => {
     const part = picked(event);
     if (part === null) {
-      if (event.type === "click") setOpen(true);
+      // Not while it is still drawing, which would open an empty box, and not for a press on the
+      // scrollbar, which is for scrolling.
+      if (event.type === "click" && svg !== null && !onScrollbar(event, scroller.current))
+        setOpen(true);
       return;
     }
     event.preventDefault();
@@ -118,11 +159,22 @@ export function Diagram({
 
   if (failure !== null && svg === null) {
     return (
-      <figure className="rounded-lg border border-dashed p-3 text-sm">
-        <figcaption className="mb-1 text-muted-foreground text-xs">
-          The diagram did not render: {failure}
+      <figure>
+        <figcaption className="font-serif text-entry text-muted-foreground italic">
+          The diagram did not render.
         </figcaption>
-        <pre className="overflow-x-auto font-mono text-xs">{source}</pre>
+        <details className="mt-1">
+          <summary
+            className={`meta w-fit cursor-pointer rounded-sm text-muted-foreground ${FOCUS}`}
+          >
+            What went wrong
+          </summary>
+          <pre className="mt-1 overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs">
+            {failure}
+            {"\n\n"}
+            {source}
+          </pre>
+        </details>
       </figure>
     );
   }
@@ -136,52 +188,62 @@ export function Diagram({
     ) : (
       <div
         ref={inline}
-        className={FIT}
+        className="mx-auto w-max [&_svg]:block"
         // Mermaid renders under securityLevel "strict", which sanitises the SVG it returns.
         // biome-ignore lint/security/noDangerouslySetInnerHtml: see above
         dangerouslySetInnerHTML={{ __html: svg }}
       />
     );
   return (
-    <figure className="space-y-1">
+    <figure>
       <figcaption className="sr-only">{title}</figcaption>
-      {picks === undefined ? (
-        <button
-          type="button"
+      {/*
+       * A press anywhere on the drawing enlarges it; the corner button does the same for the
+       * keyboard. The frame cannot be a button itself, since it holds that one, the drawing's parts
+       * and a region that scrolls.
+       */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Enlarge is its own button too */}
+      <div
+        data-diagram-frame
+        // It wears the scroll region's focus ring, which that region's own fade would cut away.
+        className="group/diagram relative cursor-zoom-in rounded-md border bg-card p-3 transition-[border-color] hover:border-ring has-[[role=region]:focus-visible]:outline-2 has-[[role=region]:focus-visible]:outline-[var(--focus)] has-[[role=region]:focus-visible]:outline-offset-2 has-[[role=region]:focus-visible]:outline-solid in-[article]:border-transparent in-[article]:bg-transparent"
+        onClick={pickInline}
+        onKeyDown={picks === undefined ? undefined : pickInline}
+      >
+        <div
+          ref={scroller}
+          {...(scrolls
+            ? { role: "region", "aria-label": `${title}, scrolls sideways`, tabIndex: 0 }
+            : {})}
+          className={cn(
+            "overflow-x-auto outline-none [scrollbar-width:thin]",
+            scrolls && "scroll-fade-x",
+          )}
+        >
+          {drawn}
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className={cn(
+            "absolute top-1.5 right-1.5 bg-card/90",
+            // A drawing with parts to press keeps it in sight; a plain one is a press anywhere.
+            picks === undefined &&
+              "opacity-0 focus-visible:opacity-100 group-hover/diagram:opacity-100 [@media(hover:none)]:opacity-100",
+          )}
           aria-label={`Enlarge ${title}`}
           disabled={svg === null}
-          onClick={() => setOpen(true)}
-          className={`block w-full cursor-zoom-in rounded-lg border bg-card p-3 transition-[border-color] hover:border-ring ${FOCUS}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpen(true);
+          }}
         >
-          {drawn}
-        </button>
-      ) : (
-        // The parts are the buttons; a click between them enlarges, as a plain diagram does.
-        // biome-ignore lint/a11y/noStaticElementInteractions: Enlarge is its own button too
-        <div
-          className="relative cursor-zoom-in rounded-lg border bg-card p-3"
-          onClick={pickInline}
-          onKeyDown={pickInline}
-        >
-          {drawn}
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="absolute top-2 right-2"
-            aria-label={`Enlarge ${title}`}
-            disabled={svg === null}
-            onClick={(event) => {
-              event.stopPropagation();
-              setOpen(true);
-            }}
-          >
-            <Maximize2Icon />
-          </Button>
-        </div>
-      )}
-      <Source source={source} />
+          <Maximize2Icon />
+        </Button>
+      </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
+          showCloseButton={false}
           className="flex h-[90vh] w-[95vw] max-w-none flex-col sm:max-w-none"
           onCloseAutoFocus={(event) => {
             if (!leaving.current) return;
@@ -192,6 +254,7 @@ export function Diagram({
           {open && svg !== null ? (
             <Lightbox
               svg={svg}
+              source={source}
               title={title}
               decorate={decorate}
               dragged={dragged}
@@ -204,36 +267,23 @@ export function Diagram({
   );
 }
 
-/** The Mermaid source under a diagram, closed until asked for, with Copy. */
-function Source({ source }: { source: string }) {
+/** Copies the Mermaid source of the drawing in the lightbox. */
+function CopySource({ source }: { source: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <details className="group text-xs">
-      <summary
-        className={`w-fit cursor-pointer select-none rounded-sm px-1 text-muted-foreground hover:text-foreground ${FOCUS}`}
-      >
-        Diagram source
-      </summary>
-      <div className="relative mt-1">
-        <pre className="max-h-64 overflow-auto rounded-md bg-muted px-3 py-2 pr-10 font-mono text-xs leading-5">
-          {source}
-        </pre>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="absolute top-1.5 right-1.5"
-          aria-label={copied ? "Copied" : "Copy diagram source"}
-          onClick={() => {
-            void navigator.clipboard.writeText(source).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            });
-          }}
-        >
-          {copied ? <CheckIcon /> : <CopyIcon />}
-        </Button>
-      </div>
-    </details>
+    <Button
+      size="xs"
+      variant="ghost"
+      onClick={() => {
+        void navigator.clipboard.writeText(source).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+    >
+      {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+      {copied ? "Copied" : "Copy source"}
+    </Button>
   );
 }
 
@@ -242,35 +292,59 @@ type View = { readonly scale: number; readonly x: number; readonly y: number };
 const MIN_SCALE = 0.1;
 const MAX_SCALE = 8;
 const STEP = 1.25;
+/** How far Fit enlarges a small drawing. */
+const MAX_FIT = 2.5;
+/** The room Fit and the opening view keep around the drawing. */
+const STAGE_PAD = 16;
 
 /**
- * The diagram in the lightbox: fitted at first, never larger than drawn; + and − (or Ctrl or Cmd
- * with the wheel, or a pinch) zoom at the pointer, the wheel and a drag pan, 0 fits again.
+ * The diagram in the lightbox, fitted at first and enlarged if it is small. If fitting it would
+ * put its text under 11px, it opens with its text at 12px, at its start, to be panned. + and − (or Ctrl or
+ * Cmd with the wheel, or a pinch) zoom at the pointer, the wheel and a drag pan, 0 fits.
  */
 function Lightbox({
   svg,
+  source,
   title,
   decorate,
   dragged,
   onPick,
 }: {
   svg: string;
+  source: string;
   title: string;
   decorate: ((root: HTMLElement) => void) | undefined;
   dragged: { current: boolean };
   onPick: ((event: MouseEvent | KeyboardEvent) => void) | undefined;
 }) {
-  const size = sizeOf(svg) ?? { w: 800, h: 600 };
   const frame = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<Drawing | null>(null);
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
 
-  const fitView = useCallback(() => {
+  /** The view at `scale`: centred where the drawing fits, else from its start. */
+  const viewAt = useCallback(
+    (scale: number) => {
+      const box = frame.current?.getBoundingClientRect();
+      if (box === undefined || size === null) return;
+      const place = (room: number, length: number) =>
+        length + 2 * STAGE_PAD <= room ? (room - length) / 2 : STAGE_PAD;
+      setView({ scale, x: place(box.width, size.w * scale), y: place(box.height, size.h * scale) });
+    },
+    [size],
+  );
+  const fitScale = useCallback(() => {
     const box = frame.current?.getBoundingClientRect();
-    if (box === undefined) return;
-    const scale = Math.min(1, (box.width - 32) / size.w, (box.height - 32) / size.h);
-    setView({ scale, x: (box.width - size.w * scale) / 2, y: (box.height - size.h * scale) / 2 });
-  }, [size.w, size.h]);
-  useLayoutEffect(fitView, [fitView]);
+    if (box === undefined || size === null) return 1;
+    return Math.min(
+      MAX_FIT,
+      (box.width - 2 * STAGE_PAD) / size.w,
+      (box.height - 2 * STAGE_PAD) / size.h,
+    );
+  }, [size]);
+  const fitView = useCallback(() => viewAt(fitScale()), [viewAt, fitScale]);
+  useLayoutEffect(() => {
+    if (size !== null) viewAt(readableScale(size, fitScale()));
+  }, [size, viewAt, fitScale]);
 
   /** Zooms by `factor` keeping the point (cx, cy) of the frame where it is; centre by default. */
   const zoom = useCallback((factor: number, cx?: number, cy?: number) => {
@@ -283,11 +357,7 @@ function Lightbox({
       return { scale, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
     });
   }, []);
-  const actual = () => {
-    const box = frame.current?.getBoundingClientRect();
-    if (box === undefined) return;
-    setView({ scale: 1, x: (box.width - size.w) / 2, y: (box.height - size.h) / 2 });
-  };
+  const actual = () => viewAt(1);
 
   // Wheel and drag are listened for on the frame itself: the wheel must be able to stop the
   // browser's own zoom, which a passive React listener cannot.
@@ -296,7 +366,11 @@ function Lightbox({
       if (node === null) return;
       frame.current = node;
       const content = node.firstElementChild;
-      if (content instanceof HTMLElement) decorate?.(content);
+      if (content instanceof HTMLElement) {
+        decorate?.(content);
+        const drawing = content.querySelector("svg");
+        if (drawing !== null) setSize(cropDrawing(drawing));
+      }
       const onWheel = (event: WheelEvent) => {
         event.preventDefault();
         const box = node.getBoundingClientRect();
@@ -365,9 +439,9 @@ function Lightbox({
 
   return (
     <div ref={keys} className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2 pr-10">
-        <DialogTitle className="text-sm">{title}</DialogTitle>
-        <div className="ml-auto flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <DialogTitle className="min-w-0 truncate text-sm">{title}</DialogTitle>
+        <div className="ml-auto flex h-7 items-center gap-1">
           <Button
             size="icon-xs"
             variant="ghost"
@@ -376,22 +450,30 @@ function Lightbox({
           >
             <MinusIcon />
           </Button>
-          <output
-            aria-live="polite"
-            aria-label="Zoom"
-            className="w-12 text-center text-muted-foreground text-xs tabular-nums"
+          <Button
+            size="xs"
+            variant="ghost"
+            aria-label="Actual size"
+            title="Actual size"
+            className="w-14"
+            onClick={actual}
           >
-            {Math.round(view.scale * 100)}%
-          </output>
+            <output aria-live="polite" aria-label="Zoom" className="tabular-nums">
+              {Math.round(view.scale * 100)}%
+            </output>
+          </Button>
           <Button size="icon-xs" variant="ghost" aria-label="Zoom in" onClick={() => zoom(STEP)}>
             <PlusIcon />
           </Button>
           <Button size="xs" variant="ghost" onClick={fitView}>
             Fit
           </Button>
-          <Button size="xs" variant="ghost" onClick={actual}>
-            Actual size
-          </Button>
+          <CopySource source={source} />
+          <DialogClose asChild>
+            <Button size="icon-xs" variant="ghost" aria-label="Close">
+              <XIcon />
+            </Button>
+          </DialogClose>
         </div>
       </div>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the parts inside are buttons */}
@@ -399,13 +481,13 @@ function Lightbox({
         ref={attach}
         onClick={onPick}
         onKeyDown={onPick}
-        className="relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden rounded-md bg-background active:cursor-grabbing"
+        className="relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden rounded-md bg-card active:cursor-grabbing"
       >
         <div
           className="absolute top-0 left-0 origin-top-left [&_svg]:h-full [&_svg]:w-full [&_svg]:max-w-none!"
           style={{
-            width: size.w,
-            height: size.h,
+            width: size?.w,
+            height: size?.h,
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
           }}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: the same sanitised SVG as inline.

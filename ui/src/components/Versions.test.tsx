@@ -137,7 +137,7 @@ test("two commits with one title keep their message boxes apart", async () => {
   });
   const open = async (n: number) => {
     await page.getByRole("button", { name: `More on commit ${n}` }).click();
-    await page.getByRole("menuitem", { name: "Comment on the commit message" }).click();
+    await page.getByRole("menuitem", { name: "Comment on the message" }).click();
     // Typing before the menu has gone would go to the menu.
     await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
   };

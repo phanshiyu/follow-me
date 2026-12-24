@@ -99,7 +99,7 @@ test("the overview names the branch, shows progress per commit and carries on wh
   const bars = page.getByRole("list", { name: "Commits" }).getByRole("button");
   await expect.poll(() => bars.all().length).toBe(8);
 
-  await page.getByRole("checkbox", { name: "Viewed commit 1" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 1" }).click();
   const overview = page.getByRole("region", { name: "Branch" });
   await expect.element(overview.getByText("1 of 8 read")).toBeVisible();
   window.scrollTo(0, 0);
@@ -216,8 +216,8 @@ test("u and U step through open threads both ways, saying which one of how many"
 
 test("marking a commit viewed says so and names the next one", async () => {
   await renderReview(aState());
-  await page.getByRole("checkbox", { name: "Viewed commit 1" }).click();
-  await expect.poll(announced).toBe("Viewed. Next: commit 2 of 2.");
+  await page.getByRole("checkbox", { name: "Read commit 1" }).click();
+  await expect.poll(announced).toBe("Read. Next: commit 2 of 2.");
 });
 
 test("after the last commit a card says where the review stands, and all viewed is a moment", async () => {
@@ -228,10 +228,10 @@ test("after the last commit a card says where the review stands, and all viewed 
   await end.getByRole("button", { name: /^Next unread: commit 1/ }).click();
   await expect.poll(() => document.activeElement).toBe(heading(1));
 
-  await page.getByRole("checkbox", { name: "Viewed commit 1" }).click();
-  await page.getByRole("checkbox", { name: "Viewed commit 2" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 1" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 2" }).click();
   await expect.element(end.getByRole("heading", { name: "All 2 read" })).toBeVisible();
-  await expect.poll(announced).toBe("All 2 commits viewed. Submit when you're ready.");
+  await expect.poll(announced).toBe("All 2 commits read. Submit when you're ready.");
   await expect
     .element(page.getByRole("region", { name: "Branch" }).getByText("All 2 read"))
     .toBeVisible();

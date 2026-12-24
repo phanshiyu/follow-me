@@ -25,3 +25,16 @@ export function chipOf(parts: Conventional): string {
   const type = `${parts.type}${parts.breaking ? "!" : ""}`;
   return parts.scope === null ? type : `${type} · ${parts.scope}`;
 }
+
+/**
+ * Straight apostrophes between letters set as ’, for serif titles and prose: at title size the
+ * straight one stands out. Code spans in backticks are left as written.
+ */
+export function curly(text: string): string {
+  return text
+    .split(/(`[^`\n]*`)/)
+    .map((part) =>
+      part.startsWith("`") && part.length > 1 ? part : part.replace(/(?<=\p{L})'(?=\p{L})/gu, "’"),
+    )
+    .join("");
+}

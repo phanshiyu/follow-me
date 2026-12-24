@@ -72,7 +72,7 @@ test("the open index lists commits under their sections, marks them, and follows
     .not.toBeInTheDocument();
   await expect.element(page.getByRole("heading", { name: "Step 5", level: 2 })).toBeInViewport();
 
-  await page.getByRole("checkbox", { name: "Viewed commit 5" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 5" }).click();
   await expect.element(index().getByText("1 of 8 read · 1 open thread")).toBeVisible();
   await expect
     .element(index().getByRole("progressbar", { name: "Commits read" }))

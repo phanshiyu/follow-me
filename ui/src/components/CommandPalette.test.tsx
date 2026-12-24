@@ -85,7 +85,7 @@ test("the next unread commit leads the list, so Enter on an empty box does not s
   await userEvent.keyboard("{Control>}k{/Control}");
   await expect
     .element(page.getByRole("option", { selected: true }))
-    .toMatchTextContent(/^Next unviewed commit/);
+    .toMatchTextContent(/^Next unread commit/);
   const actions = page.getByRole("group", { name: "Actions" });
   await expect.element(actions.getByRole("option").nth(1)).toMatchTextContent(/^Submit review/);
   await expect.element(page.getByRole("group", { name: "Commits" })).toBeVisible();

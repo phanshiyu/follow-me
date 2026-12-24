@@ -122,7 +122,7 @@ async function withGaps() {
   await renderReview(state, (server) =>
     server.on("GET", "/api/coverage", () => aCoverage({ files })),
   );
-  await page.getByRole("checkbox", { name: "Viewed commit 7" }).click();
+  await page.getByRole("checkbox", { name: "Read commit 7" }).click();
   await expect
     .element(page.getByRole("listbox", { name: "Rows of src/seven.js" }))
     .not.toBeInTheDocument();
@@ -151,7 +151,7 @@ test("x and X step through the added lines the run missed, opening a Viewed comm
   await landedOn(four);
   await userEvent.keyboard("x");
   await landedOn(seven);
-  await expect.element(page.getByRole("checkbox", { name: "Viewed commit 7" })).toBeChecked();
+  await expect.element(page.getByRole("checkbox", { name: "Read commit 7" })).toBeChecked();
   await userEvent.keyboard("x");
   await landedOn(two);
   await userEvent.keyboard("X");

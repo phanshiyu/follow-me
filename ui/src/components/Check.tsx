@@ -13,7 +13,8 @@ export function Check({
   checked: boolean;
   onChange: (checked: boolean) => void;
   name: string;
-  children: ReactNode;
+  /** The visible word; a box without one is named only to a screen reader and by its tooltip. */
+  children?: ReactNode;
   className?: string;
 }) {
   const id = useId();
@@ -21,8 +22,9 @@ export function Check({
   return (
     <label
       htmlFor={id}
+      title={children === undefined ? name : undefined}
       className={cn(
-        "-mx-1.5 flex h-7 shrink-0 cursor-pointer select-none items-center gap-2 rounded-md px-1.5 text-muted-foreground text-xs hover:bg-muted/60 hover:text-foreground",
+        "-ml-1.5 mr-0 flex h-7 shrink-0 cursor-pointer select-none items-center gap-2 rounded-md px-1.5 text-muted-foreground text-xs hover:bg-muted/60 hover:text-foreground",
         className,
       )}
     >

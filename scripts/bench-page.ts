@@ -84,8 +84,8 @@ async function measure(browser: Browser, url: string): Promise<Run> {
       page.getByRole("button", { name: "Flag", exact: true }).click(),
     );
     await press("close it", () => page.keyboard.press("Escape"));
-    await press("tick Viewed", () =>
-      page.locator("#commit-1 [data-running-head]").getByText("Viewed").click(),
+    await press("tick Read", () =>
+      page.locator("#commit-1 [data-running-head]").getByText("Read", { exact: true }).click(),
     );
 
     // Jumps, to a commit near and then far, and where each lands.
