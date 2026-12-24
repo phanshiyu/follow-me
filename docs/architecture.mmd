@@ -1,6 +1,6 @@
 %% follow-me architecture contract (designed).
 %% Solid arrow = dependency the design allows. Dotted arrow = planned. -->|test| = test code only.
-%% 16 nodes: two programs, each layered.
+%% 17 nodes: two programs, each layered.
 %% Read left to right: entry points first, foundations last.
 %% Two stacks: the Node CLI and review server (src/), and the browser page (ui/). They share only src/types.ts, through ui/src/lib/wire.ts.
 flowchart LR
@@ -18,6 +18,7 @@ flowchart LR
     server["server: the one review server per user, its session registry, JSON API, static page and its HTTP client"]
     install["install: sync the skill into each detected harness"]
     agent["agent: planner prompt, events, show and consolidated report text"]
+    checks["checks: once a plan's page is up, parse its files, write its split and record both"]
   end
 
   subgraph node-state["Node: review state"]
@@ -100,6 +101,7 @@ flowchart LR
   %% map ui-components: ui/src/components/
   %% map ui-state: ui/src/store.tsx, ui/src/page.tsx
   %% map agent: src/prompt.ts
+  %% map checks: src/checks.ts
   %% map install: src/install.ts, src/harness.ts
   %% map session: src/session.ts, src/comments.ts, src/links.ts
   %% map evidence: src/coverage.ts, src/definition.ts, src/refs.ts
@@ -112,6 +114,7 @@ flowchart LR
   cli --> server
   cli --> agent
   cli --> install
+  cli --> checks
   cli --> session
   cli --> evidence
   cli --> git
@@ -133,6 +136,10 @@ flowchart LR
   server --> types
   ui-components --> ui-state
   ui-components --> ui-lib
+  checks --> session
+  checks --> git
+  checks --> domain
+  checks --> types
   agent --> evidence
   agent --> domain
   agent --> types

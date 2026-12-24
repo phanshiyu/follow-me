@@ -490,10 +490,11 @@ test("split with a valid draft applies it and hosts the review in the background
   assert.match(out[1] ?? "", /^ok: 1 commit, plan [0-9a-f]{12}$/);
   assert.deepEqual(out.slice(2), [
     "  1  feat: everything  (9 units, 8 files)",
+    // The page is up before the split is written.
+    `follow-me review: ${url}`,
     `created feature-split at ${head.slice(0, 12)} from plan v1 (1 commit)`,
     "signing: off",
     `proof: feature-split^{tree} ${tree} equals feature^{tree} ${tree}`,
-    `follow-me review: ${url}`,
     "next: end the review on the page, then follow-me report",
     "",
   ]);
@@ -1365,7 +1366,9 @@ test("apply swaps the open page to the new plan in place and keeps the old comme
 
   const applied = run(repo.dir, "apply");
   assert.equal(applied.code, 0, applied.err);
-  assert.ok(applied.out.includes(`\nfollow-me review: ${url}\n`));
+  // The page swaps to the new version first, then the split is written.
+  assert.ok(applied.out.startsWith(`follow-me review: ${url}\n`), applied.out);
+  assert.match(applied.out, /\nunchanged feature-split at /);
   assert.ok(applied.out.includes("the page now shows plan v2; the comments on v1 are saved\n"));
   assert.ok(applied.out.endsWith("next: run follow-me again; the reviewer is still working\n"));
 
@@ -2377,4 +2380,297 @@ test("reply and explain store the code their words point at, and refuse every re
     /src\/lib\.js:3-2 ends before it starts/,
   );
   await fetch(new URL("api/end", url), { method: "POST" });
+});
+
+/** An own-branch fixture with a draft that puts every unit in one commit. */
+async function drafted(t: TestContext) {
+  const skillHome = mkdtempSync(join(tmpdir(), "follow-me-skillhome-"));
+  t.after(() => rmSync(skillHome, { recursive: true, force: true }));
+  // The server counts its idle time from before anyone registers; 200ms is too little when loaded.
+  const cli = cliIn(t, { HOME: skillHome, FOLLOW_ME_IDLE_MS: "5000" });
+  const repo = makeFixtureRepo();
+  t.after(repo.cleanup);
+  git(repo.dir, "config", "user.email", "fixture@example.com");
+  assert.equal(cli.run(repo.dir, "extract").code, 0);
+  const diff = await loadDiff(repo.dir, "main", "feature");
+  writeWholeDraft(repo.dir, repo.base, repo.branch, [...diff.units.keys()]);
+  return { ...cli, repo, diff, skillHome };
+}
+
+/** A --syntax command that holds the checks until `release` is called, then passes every file. */
+function gate(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "follow-me-gate-"));
+  const open = join(dir, "open");
+  t.after(() => {
+    // A check a failed test left waiting ends now.
+    writeFileSync(open, "");
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return {
+    args: [
+      "--syntax",
+      `while [ -d '${dir}' ] && [ ! -f '${open}' ]; do sleep 0.05; done; : {file}`,
+    ],
+    release: () => writeFileSync(open, ""),
+  };
+}
+
+async function api(url: string, path: string, body?: object) {
+  const res = await fetch(new URL(path, url), {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text();
+  assert.equal(res.ok, true, `${path}: ${text}`);
+  return JSON.parse(text);
+}
+
+const splitExists = (dir: string): boolean => git(dir, "branch", "--list", "feature-split") !== "";
+
+test("follow-me prints the URL and serves the page before it checks or writes anything", async (t) => {
+  const { repo, spawnCli } = await drafted(t);
+  const held = gate(t);
+  const cli = spawnCli(repo.dir, "--no-open", "--wait", "0", ...held.args);
+  const url = await cli.url;
+  const state = await api(url, "api/state");
+  assert.deepEqual([state.mode, state.version, state.checks], ["split", 1, null]);
+  assert.equal(splitExists(repo.dir), false);
+
+  held.release();
+  assert.deepEqual(await cli.exited, [0, null]);
+  assert.equal(splitExists(repo.dir), true);
+  assert.match(cli.out(), /^follow-me review: \S+\ncreated feature-split at /);
+});
+
+test("a file that does not parse is marked on the open page, and a fixed draft swaps in", async (t) => {
+  const { repo, diff, run } = await drafted(t);
+  const guard = [...diff.units.values()].find((u) => u.path === "src/guard.js")?.id;
+  assert.ok(guard);
+  const rest = [...diff.units.keys()].filter((id) => id !== guard);
+  const sub = join(repo.dir, ".follow-me", "feature");
+  const broken = {
+    schema: "follow-me/plan@1",
+    base: repo.base,
+    tip: repo.branch,
+    commits: [
+      { message: "feat: open assertNumber", units: [`${guard}:0-1`] },
+      { message: "feat: close it and the rest", units: [guard, ...rest] },
+    ],
+    responses: [],
+  };
+  writeFileSync(join(sub, "draft.json"), JSON.stringify(broken));
+
+  const opened = run(repo.dir, "--no-open", "--wait", "0");
+  assert.equal(opened.code, 1, opened.out + opened.err);
+  const [, url] = SESSION_URL.exec(opened.out) ?? [];
+  assert.ok(url, opened.out);
+  const fix =
+    "next: the reviewer is still working; fix .follow-me/feature/draft.json so every file parses, then run follow-me again; the page takes it as a new plan version and keeps the comments\n";
+  assert.ok(opened.out.includes("commit 1: src/guard.js: line 3: SyntaxError"), opened.out);
+  assert.ok(opened.out.endsWith(fix), opened.out);
+  assert.equal(splitExists(repo.dir), false);
+  const marked = (await api(url, "api/state")).checks;
+  assert.deepEqual(
+    [marked.blocked, marked.failure, marked.issues.map((i: { path: string }) => i.path)],
+    [true, null, ["src/guard.js"]],
+  );
+
+  // What the reviewer says meanwhile is heard, and the fix is still asked for.
+  const note = (
+    await api(url, "api/comments", {
+      anchor: { kind: "plan" },
+      context: { commitMessage: "feat: open assertNumber", path: null },
+      body: "keep this",
+      kind: "question",
+    })
+  ).id;
+  const heard = run(repo.dir, "--wait", "0");
+  assert.match(heard.out, /keep this/);
+  assert.ok(heard.out.endsWith(fix), heard.out);
+
+  writeWholeDraft(repo.dir, repo.base, repo.branch, [...diff.units.keys()]);
+  const fixed = run(repo.dir, "--wait", "0");
+  assert.equal(fixed.code, 0, fixed.out + fixed.err);
+  assert.match(fixed.out, /^swapped the open page to plan v2; carried 1 comment, 0 changed\n/);
+  assert.match(fixed.out, /\ncreated feature-split at /);
+  const state = await api(url, "api/state");
+  assert.deepEqual(
+    [state.version, state.checks],
+    [2, { issues: [], blocked: false, failure: null }],
+  );
+  assert.deepEqual(
+    state.carried.map((c: { comment: { id: string } }) => c.comment.id),
+    [note],
+  );
+});
+
+test("a follow-me killed during the checks is finished by the next one", async (t) => {
+  const { repo, spawnCli, run } = await drafted(t);
+  const held = gate(t);
+  const cli = spawnCli(repo.dir, "--no-open", "--wait", "0", ...held.args);
+  await cli.url;
+  cli.child.kill("SIGKILL");
+  await cli.exited;
+  assert.equal(splitExists(repo.dir), false);
+
+  const next = run(repo.dir, "--no-open", "--wait", "0");
+  assert.equal(next.code, 0, next.out + next.err);
+  assert.match(next.out, /^finishing the checks of plan v1, which a stopped follow-me left\n/);
+  assert.match(next.out, /\ncreated feature-split at /);
+  assert.equal(run(repo.dir, "--wait", "0").out.includes("finishing"), false);
+});
+
+test("a review submitted or ended during the checks still gets its split and its report", async (t) => {
+  for (const end of ["api/submit", "api/end"]) {
+    const { repo, spawnCli } = await drafted(t);
+    const held = gate(t);
+    const cli = spawnCli(repo.dir, "--no-open", "--wait", "5", ...held.args);
+    const url = await cli.url;
+    await api(url, end, {});
+    held.release();
+    assert.deepEqual(await cli.exited, [0, null], cli.out());
+    assert.equal(splitExists(repo.dir), true, end);
+    assert.ok(
+      cli.out().endsWith("next: done; the user can port it with follow-me report --json\n"),
+      cli.out(),
+    );
+  }
+});
+
+test("a split branch follow-me did not write is reported once the page is up", async (t) => {
+  const { repo, run } = await drafted(t);
+  git(repo.dir, "branch", "feature-split", "main");
+  const opened = run(repo.dir, "--no-open", "--wait", "0");
+  assert.equal(opened.code, 0, opened.out + opened.err);
+  const [, url] = SESSION_URL.exec(opened.out) ?? [];
+  assert.ok(url, opened.out);
+  assert.match(opened.out, /feature-split not written: branch feature-split already exists/);
+  assert.match((await api(url, "api/state")).checks.failure, /already exists/);
+});
+
+const sessionFile = (dir: string, ...path: string[]) => join(dir, ".follow-me", "feature", ...path);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("a run still checking an older plan does not move the split back over a newer one", async (t) => {
+  const { repo, diff, run, spawnCli } = await drafted(t);
+  const held = gate(t);
+  const first = spawnCli(repo.dir, "--no-open", "--wait", "0", ...held.args);
+  await first.url;
+  writeTwoCommitDraft(repo.dir, repo.base, repo.branch, [...diff.units.keys()]);
+  const second = run(repo.dir, "apply");
+  assert.equal(second.code, 0, second.out + second.err);
+  const newer = git(repo.dir, "rev-parse", "feature-split");
+
+  held.release();
+  await first.exited;
+  assert.equal(git(repo.dir, "rev-parse", "feature-split"), newer, first.out());
+  assert.equal(JSON.parse(readFileSync(sessionFile(repo.dir, "applied.json"), "utf8")).version, 2);
+  assert.match(first.out(), /feature-split not written: plan v2 is newer than v1/);
+});
+
+test("the split is written only by whoever holds its lock, and a dead holder is passed over", async (t) => {
+  const { repo, runAsync } = await drafted(t);
+  const lock = sessionFile(repo.dir, "split.lock");
+  const token = "00000000-0000-0000-0000-000000000000";
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, started: null, token }));
+  let finished = false;
+  const running = runAsync(repo.dir, "--no-open", "--wait", "0").then((r) => {
+    finished = true;
+    return r;
+  });
+  await sleep(2500);
+  assert.deepEqual([finished, splitExists(repo.dir)], [false, false]);
+  rmSync(lock);
+  assert.equal((await running).code, 0);
+  assert.equal(splitExists(repo.dir), true);
+
+  const gone = spawnSync("true").pid;
+  writeFileSync(lock, JSON.stringify({ pid: gone, started: null, token }));
+  const again = await runAsync(repo.dir, "apply");
+  assert.equal(again.code, 0, again.out + again.err);
+});
+
+test("the report does not come back before the split another run is writing", async (t) => {
+  for (const end of ["api/submit", "api/end"]) {
+    const { repo, spawnCli, runAsync } = await drafted(t);
+    const held = gate(t);
+    const first = spawnCli(repo.dir, "--no-open", "--wait", "0", ...held.args);
+    await api(await first.url, end, {});
+    let splitThen: boolean | null = null;
+    const second = runAsync(repo.dir, "--wait", "5").then((r) => {
+      splitThen = splitExists(repo.dir);
+      return r;
+    });
+    await sleep(2000);
+    held.release();
+    const report = await second;
+    assert.equal(report.code, 0, report.out + report.err);
+    assert.match(report.out, /next: done; /);
+    assert.equal(splitThen, true, `${end}: ${report.out}`);
+    await first.exited;
+  }
+});
+
+test("a split apply cannot write after swapping the page is recorded and shown there", async (t) => {
+  const { repo, diff, run } = await drafted(t);
+  const opened = run(repo.dir, "--no-open", "--wait", "0");
+  const [, url] = SESSION_URL.exec(opened.out) ?? [];
+  assert.ok(url, opened.out);
+  git(repo.dir, "branch", "-f", "feature-split", "main");
+  writeTwoCommitDraft(repo.dir, repo.base, repo.branch, [...diff.units.keys()]);
+  const applied = run(repo.dir, "apply");
+  assert.equal(applied.code, 1, applied.out + applied.err);
+  assert.match(applied.out, /feature-split not written: branch feature-split moved/);
+  const state = await api(url, "api/state");
+  assert.equal(state.version, 2);
+  assert.match(state.checks?.failure ?? "", /moved since the last apply/);
+});
+
+test("a killed run is finished even when another process now has its id", async (t) => {
+  const { repo, spawnCli, run } = await drafted(t);
+  const held = gate(t);
+  const cli = spawnCli(repo.dir, "--no-open", "--wait", "0", ...held.args);
+  await cli.url;
+  cli.child.kill("SIGKILL");
+  await cli.exited;
+  const record = sessionFile(repo.dir, "checks", "v1.json");
+  const left = JSON.parse(readFileSync(record, "utf8"));
+  // The id is in use again: by this test's own process.
+  writeFileSync(record, JSON.stringify({ ...left, pid: process.pid }));
+  const next = run(repo.dir, "--no-open", "--wait", "0");
+  assert.equal(next.code, 0, next.out + next.err);
+  assert.match(next.out, /^finishing the checks of plan v1/);
+  assert.equal(splitExists(repo.dir), true);
+});
+
+test("--allow-syntax-errors writes the split of an open page that was blocked", async (t) => {
+  const { repo, diff, run } = await drafted(t);
+  const guard = [...diff.units.values()].find((u) => u.path === "src/guard.js")?.id;
+  assert.ok(guard);
+  const rest = [...diff.units.keys()].filter((id) => id !== guard);
+  writeFileSync(
+    sessionFile(repo.dir, "draft.json"),
+    JSON.stringify({
+      schema: "follow-me/plan@1",
+      base: repo.base,
+      tip: repo.branch,
+      commits: [
+        { message: "feat: open assertNumber", units: [`${guard}:0-1`] },
+        { message: "feat: close it and the rest", units: [guard, ...rest] },
+      ],
+      responses: [],
+    }),
+  );
+  const opened = run(repo.dir, "--no-open", "--wait", "0");
+  assert.equal(opened.code, 1, opened.out);
+  const [, url] = SESSION_URL.exec(opened.out) ?? [];
+  assert.ok(url, opened.out);
+
+  const allowed = run(repo.dir, "--wait", "0", "--allow-syntax-errors");
+  assert.equal(allowed.code, 0, allowed.out + allowed.err);
+  assert.match(allowed.out, /warning: commit 1: src\/guard\.js/);
+  assert.equal(splitExists(repo.dir), true);
+  const state = await api(url, "api/state");
+  assert.deepEqual([state.checks.blocked, state.checks.issues.length], [false, 1]);
 });
