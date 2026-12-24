@@ -100,3 +100,56 @@ test("a new plan version shows its banner, keeps the commit in place and carries
   });
   await expect.element(changed.getByText("Merged into one assert.")).toBeVisible();
 });
+
+test("a new version keeps the commit in place even when one above it is drawn only after", async () => {
+  const { server } = await renderReview(aState({ commits: v3().commits }));
+  await goToCommit(/^8 · Step 8/);
+  const top = () => document.getElementById("commit-8")?.getBoundingClientRect().top ?? 0;
+  const before = top();
+  // Commit 2 is far above and not drawn, so it keeps the height it last had, without the thread
+  // the new version carries to it. The browser draws it in a frame of its own choosing.
+  const late = document.querySelector<HTMLElement>("#commit-2 [data-manuscript]");
+  if (late === null) throw new Error("commit 2");
+  await expect
+    .poll(() => late.querySelector("[data-code]")?.checkVisibility({ contentVisibilityAuto: true }))
+    .toBe(false);
+  const height = late.offsetHeight;
+  const painted: number[] = [];
+  const watch = new MutationObserver(() => {
+    if (document.querySelector('[aria-label="New plan version"]') === null) return;
+    watch.disconnect();
+    // Draw it in the next frame, after the page has put the reader back, and read where the
+    // reader is once the frame that draws it has been painted.
+    const grown = new ResizeObserver(() => {
+      if (late.offsetHeight === height) return;
+      grown.disconnect();
+      setTimeout(() => painted.push(top()));
+    });
+    grown.observe(late);
+    requestAnimationFrame(() => {
+      late.style.contentVisibility = "visible";
+    });
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+
+  server.on("GET", "/api/state", () => v3());
+  server.push({
+    type: "version",
+    version: JSON.parse("3"),
+    hash: "h3",
+    carried: v3().carried ?? [],
+  });
+  await expect.poll(() => painted.length).toBe(1);
+  expect(late.offsetHeight).toBeGreaterThan(height + 100);
+  expect(Math.abs((painted[0] ?? 0) - before)).toBeLessThan(2);
+
+  // Putting the notice away takes its room from above the reader, who stays put too. Pressed in
+  // place: the test driver's own click scrolls the page to reach a control in the sticky header.
+  const dismiss = page.getByRole("button", { name: "Got it" }).element();
+  if (!(dismiss instanceof HTMLElement)) throw new Error("Got it");
+  dismiss.click();
+  await expect
+    .element(page.getByRole("region", { name: "New plan version" }))
+    .not.toBeInTheDocument();
+  await expect.poll(() => Math.abs(top() - before)).toBeLessThan(2);
+});

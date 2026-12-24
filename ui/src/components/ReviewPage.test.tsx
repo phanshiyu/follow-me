@@ -1,6 +1,15 @@
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { aComment, aCoverage, aGuardedState, aReply, aState, HUNK } from "../test/factories.ts";
+import {
+  aComment,
+  aCoverage,
+  aGuardedState,
+  aLongState,
+  aReply,
+  aState,
+  HUNK,
+} from "../test/factories.ts";
+import { indexEntry } from "../test/pages.ts";
 import { renderReview } from "../test/render.tsx";
 
 afterEach(async () => {
@@ -358,4 +367,17 @@ test("once the review ends, a thread's Reply and Resolve say why they do nothing
     .getByRole("article", { name: "Question thread" })
     .getByRole("button", { name: "Resolve" });
   await expect.element(resolve).toHaveAttribute("aria-disabled", "true");
+});
+
+test("a jump still gliding does not take the reader back after a later one", async () => {
+  await renderReview(aLongState());
+  const chrome = () => document.querySelector("[data-chrome]")?.getBoundingClientRect().height ?? 0;
+  const top = () => document.getElementById("commit-2")?.getBoundingClientRect().top ?? 0;
+  // A click glides to commit 4; on the way, a jump without a glide, as a key makes, goes to 2.
+  await indexEntry(/^4 · Step 4/).click();
+  const second = indexEntry(/^2 · Guard add/).element();
+  if (!(second instanceof HTMLElement)) throw new Error("commit 2's entry");
+  second.click();
+  await new Promise((done) => setTimeout(done, 900));
+  expect(Math.abs(top() - chrome())).toBeLessThan(2);
 });
