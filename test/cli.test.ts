@@ -87,6 +87,8 @@ function cliIn(t: TestContext, extraEnv: Record<string, string> = {}) {
       });
       child.on("exit", (code) => reject(new Error(`exited ${code} before listening: ${out}`)));
     });
+    // A command that prints no page URL is no failure unless a test waits for one.
+    url.catch(() => {});
     return { child, url, out: () => out, exited };
   };
   return { home, run, runAsync, spawnCli };
@@ -1509,16 +1511,17 @@ test("check names commits from 1 in every issue, as the skill and the page do", 
 });
 
 test("watch --follow --json prints every event until the review ends, then exits 0", async (t) => {
-  const { runAsync, repo, url, served } = await reviewing(t);
+  const { spawnCli, repo, url, served } = await reviewing(t);
   await postJson(url, "api/comments", PLAN_COMMENT);
-  const following = runAsync(repo.dir, "watch", "--follow", "--json");
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  const following = spawnCli(repo.dir, "watch", "--follow", "--json");
+  // The first comment is older than the follower, so its line shows the follower is reading. Only
+  // then is it safe to end the review, however long it took to start.
+  await eventually("the follower prints the first comment", () => following.out().includes("\n"));
   await postJson(url, "api/comments", { ...PLAN_COMMENT, body: "And the second?" });
-  await new Promise((resolve) => setTimeout(resolve, 200));
   await fetch(new URL("api/end", url), { method: "POST" });
-  const seen = await following;
-  assert.equal(seen.code, 0, seen.err);
-  const events = seen.out
+  assert.deepEqual(await following.exited, [0, null], following.out());
+  const events = following
+    .out()
     .trim()
     .split("\n")
     .map((l) => JSON.parse(l));
