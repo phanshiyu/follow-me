@@ -160,8 +160,10 @@ import {
   type StoredReview,
   sessionComments,
   sessionDirOf,
+  shownPlan,
   sinceLastPlan,
 } from "./session.ts";
+import { idsOfUnit, rowsAround } from "./shown.ts";
 import { checkSyntax, type SyntaxReport } from "./syntax.ts";
 import type {
   Checks,
@@ -826,10 +828,7 @@ function skillFile(): { skillPath?: string } {
 
 /** The commits of a frozen plan as projected now, or none when it no longer fits the branch. */
 function projectedCommits(session: Session, version: PlanVersion): readonly ProjectedCommit[] {
-  const plan = session.plans().find((p) => p.version === version);
-  if (plan === undefined) return [];
-  const verdict = validatePlan(session.diff, serializePlanFile(plan.file), { frozen: true });
-  return verdict.ok ? verdict.plan.commits : [];
+  return shownPlan(session, version).commits;
 }
 
 /** Writes the one-commit-per-file draft with no agent. */
@@ -2184,6 +2183,8 @@ async function renderStored(
           },
         };
   const coverage = await coverageAt(session.root, session.dir, session.anchor.tip);
+  const shown = shownPlan(session, stored.version);
+  const review = { ...stored.review, comments: stored.review.comments.map(shown.place) };
   const opts = {
     branch: session.anchor.branch,
     responses,
@@ -2191,10 +2192,10 @@ async function renderStored(
     ...(coverage === null ? {} : { coverage }),
   };
   if (format === "json") {
-    const items = reportItems(stored.review, verdict.plan.commits, session.diff.units, opts);
+    const items = reportItems(review, shown.commits, shown.diff.units, opts);
     return `${JSON.stringify(items, null, 2)}\n`;
   }
-  return renderReport(stored.review, verdict.plan.commits, session.diff.units, opts);
+  return renderReport(review, shown.commits, shown.diff.units, opts);
 }
 
 /**
@@ -2371,7 +2372,8 @@ async function watch(cwd: string, args: Args): Promise<number> {
   let version = open.summary.version;
   const quoting = (events: readonly ServerEvent[]) => {
     for (const event of events) if (event.type === "version") version = event.version;
-    return { commits: projectedCommits(session, version), units: session.diff.units };
+    const shown = shownPlan(session, version);
+    return { commits: shown.commits, units: shown.diff.units };
   };
   if (args.flags.has("follow")) {
     let ended = false;
@@ -2515,7 +2517,9 @@ async function bodyRefs(
 ): Promise<readonly CodeRef[]> {
   const specs = refsIn(body);
   if (specs.length === 0) return [];
-  const { root, diff } = session;
+  const { root } = session;
+  const shown = shownPlan(session, version);
+  const { diff } = shown;
   const otherChanged = new Set(
     [...diff.units.values()].flatMap((u) => (diff.textFiles.has(u.path) ? [] : [u.path])),
   );
@@ -2532,7 +2536,7 @@ async function bodyRefs(
     textFiles: diff.textFiles,
     otherChanged,
     unchanged,
-    commits: projectedCommits(session, version),
+    commits: shown.commits,
     version,
   });
   if (problems.length > 0) {
@@ -2584,12 +2588,11 @@ function explainTarget(
   if (commitRaw === undefined && unitRaw === undefined) {
     return { anchor: { kind: "plan" }, context: { commitMessage: "", path: null } };
   }
-  const commits = projectedCommits(session, version);
+  const { commits, diff } = shownPlan(session, version);
   if (commits.length === 0) {
     throw new UsageError(`plan v${version} no longer fits ${session.anchor.branch}`);
   }
-  const unit =
-    unitRaw === undefined || !isUnitId(unitRaw) ? undefined : session.diff.units.get(unitRaw);
+  const unit = unitRaw === undefined || !isUnitId(unitRaw) ? undefined : diff.units.get(unitRaw);
   if (unitRaw !== undefined && unit === undefined) {
     throw new UsageError(`--unit ${unitRaw} is not a unit of this branch`);
   }
@@ -2628,13 +2631,17 @@ function explainTarget(
   const rows = unit.body.flatMap((line, offset) =>
     line.op !== " " && changes.includes(line.change) ? [{ line, offset }] : [],
   );
+  const offsets = rows.map((r) => r.offset);
+  const ids = idsOfUnit(unit);
   return {
     anchor: {
       kind: "hunk",
       unit: unit.id,
       commit: index,
       changes,
-      offsets: rows.map((r) => r.offset),
+      offsets,
+      // Lines of a draft are followed by their rows while saves replace the unit.
+      ...(ids === undefined ? {} : rowsAround(ids, offsets)),
     },
     context: {
       ...context,
@@ -2692,12 +2699,15 @@ const SHOW_MARGIN = 3;
  * base, or the tip when `at` is null. Read from the plan, so it works before any apply.
  */
 function showLines(session: Session, raw: string): string {
+  const latest = session.plans().at(-1);
+  const shown = latest === undefined ? null : shownPlan(session, latest.version);
   const spec = parseRefText(raw);
   if (spec === null) throw new UsageError(SHOW_USAGE);
   const { path: typed, start, end, at } = spec;
   if (end < start) throw new UsageError(`${raw} ends before it starts`);
   const path = Buffer.from(typed, "utf8").toString("latin1");
-  const file = [...session.diff.textFiles.values()].find((f) => f.path === path);
+  const diff = shown?.diff ?? session.diff;
+  const file = [...diff.textFiles.values()].find((f) => f.path === path);
   if (file === undefined) {
     return `${typed} is not a text file this branch changes; it reads the same in every commit, so read it from the working tree\n`;
   }
@@ -2710,8 +2720,7 @@ function showLines(session: Session, raw: string): string {
     text = file.base === null ? null : file.base.lines.join("");
     label = "the base";
   } else {
-    const latest = session.plans().at(-1);
-    const commits = latest === undefined ? [] : projectedCommits(session, latest.version);
+    const commits = shown?.commits ?? [];
     const n = at;
     if (n < 1 || n > commits.length) {
       throw new UsageError(`@${at} is not one of the ${commits.length} commits of the plan`);
@@ -2723,6 +2732,8 @@ function showLines(session: Session, raw: string): string {
         text = change.op === "write" ? change.bytes : null;
       }
     }
+    const drafted = shown?.textAt(file.path, n);
+    if (drafted !== undefined) text = drafted;
     label = `commit ${n}`;
   }
   if (text === null) return `${typed} does not exist in ${label}\n`;
@@ -2747,8 +2758,8 @@ async function showRef(cwd: string, args: Args): Promise<number> {
   const [ref, extra] = args.positionals;
   if (ref === undefined || extra !== undefined) throw new UsageError(SHOW_USAGE);
   const session = await openSession(cwd, sessionOpts(args));
-  const { units } = session.diff;
   const latest = session.plans().at(-1);
+  const { units } = latest === undefined ? session.diff : shownPlan(session, latest.version).diff;
   if (isUnitId(ref)) {
     const unit = units.get(ref);
     if (unit === undefined) {
@@ -2762,8 +2773,9 @@ async function showRef(cwd: string, args: Args): Promise<number> {
     for (const { version, comments } of await knownComments(session)) {
       const comment = comments.find((c) => c.id === ref);
       if (comment === undefined) continue;
-      const ctx = { commits: projectedCommits(session, version), units };
-      process.stdout.write(renderShownComment(comment, ctx, version));
+      const shown = shownPlan(session, version);
+      const ctx = { commits: shown.commits, units: shown.diff.units };
+      process.stdout.write(renderShownComment(shown.place(comment), ctx, version));
       return 0;
     }
     throw new UsageError(`no comment ${ref} in this session`);

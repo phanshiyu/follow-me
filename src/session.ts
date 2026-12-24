@@ -15,6 +15,7 @@ import { basename, dirname, join } from "node:path";
 import { parseChecks, parseDraft, parseReview } from "./comments.ts";
 import { freshFiles, parseCoverage, serializeCoverage, staleFiles } from "./coverage.ts";
 import { isPlanPath, isRowId, isSha, withStoredFiles } from "./diff.ts";
+import { linesAt } from "./draft.ts";
 import { plannedRows } from "./draft-plan.ts";
 import { type Evolution, evolvePlan } from "./evolve.ts";
 import {
@@ -41,10 +42,12 @@ import {
   type ValidPlan,
   validatePlan,
 } from "./plan.ts";
+import { draftedFrom, idsOfUnit, placeAnchor, planHunkRows } from "./shown.ts";
 import type {
   Applied,
   CarriedRef,
   Checks,
+  Comment,
   Coverage,
   Diff,
   FileCoverage,
@@ -52,6 +55,7 @@ import type {
   LockToken,
   PlanFile,
   PlanVersion,
+  ProjectedCommit,
   RepoPath,
   Review,
   ReviewMode,
@@ -61,6 +65,7 @@ import type {
   SessionComment,
   Sha,
   StoredFile,
+  UnitId,
 } from "./types.ts";
 
 export class BranchMovedError extends Error {
@@ -1074,4 +1079,59 @@ export async function cleanSessions(
   }
   if (!opts.dryRun) for (const path of found) rmSync(path, { recursive: true, force: true });
   return found;
+}
+
+/** The plan as the page shows it: the draft saved beside the review lies over it. */
+export type ShownPlan = {
+  readonly diff: Diff;
+  readonly commits: readonly ProjectedCommit[];
+  /** A comment with its lines where they are now. */
+  place(comment: Comment): Comment;
+  /** A drafted file as commit `n` (1-based) leaves it; undefined for a file the draft left be. */
+  textAt(path: RepoPath, n: number): string | null | undefined;
+};
+
+export function shownPlan(session: Session, version: PlanVersion): ShownPlan {
+  const plain: ShownPlan = {
+    diff: session.diff,
+    commits: [],
+    place: (comment) => comment,
+    textAt: () => undefined,
+  };
+  const stored = session.plans().find((p) => p.version === version);
+  if (stored === undefined) return plain;
+  const verdict = validatePlan(session.diff, serializePlanFile(stored.file), { frozen: true });
+  if (!verdict.ok) return plain;
+  const { plan } = verdict;
+  const named = withLineage(session.dir, version, session.diff);
+  const saved = readSavedDraft(session.dir, version);
+  if (saved === null || saved.files.size === 0) return { ...plain, commits: plan.commits };
+  const { diff, commits } = draftedFrom(session.diff, plan.commits, saved.files);
+  const planRows = planHunkRows(
+    [...session.diff.textFiles.values()].map((file) => ({
+      hunks: file.hunks,
+      rows: plannedRows(plan, named, file),
+    })),
+  );
+  const shown = {
+    units: diff.units,
+    idsOf: (unit: UnitId) => idsOfUnit(diff.units.get(unit)) ?? planRows.get(unit),
+    commits,
+  };
+  return {
+    diff,
+    commits,
+    place: (comment) => {
+      const place = placeAnchor(comment, planRows, shown);
+      if (place === null) return comment;
+      const { changed: _changed, ...to } = place;
+      return { ...comment, anchor: { kind: "hunk", ...to } };
+    },
+    textAt: (path, n) => {
+      const file = saved.files.get(path);
+      if (file === undefined) return undefined;
+      const text = linesAt(file.rows, n - 1).join("");
+      return text === "" && diff.textFiles.get(path)?.base === null ? null : text;
+    },
+  };
 }
