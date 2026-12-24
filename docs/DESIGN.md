@@ -316,8 +316,10 @@ and `ui/src/components/Work.test.tsx` counts the work:
   a row's base line or added words), so a new plan version patches rows in place. Words typed on
   picked rows are filed under the same names.
 - A commit's body is `content-visibility: auto`: off screen it is not drawn, though its text is
-  still there for the browser's find. Its height is an estimate until then, so every jump goes
-  through `ui/src/lib/scroll.ts`, which corrects the landing while the page takes its real size.
+  still there for the browser's find. Its height is an estimate until then, or the height it had
+  when last drawn, so every jump, and the place kept across a new plan version, goes through
+  `ui/src/lib/scroll.ts`. It corrects the landing while the page takes its real size, in the frame
+  that changes it.
   A margin is laid out when its commit comes near.
 - Syntax colour and word marks are on the hunks within a screen and a half of the viewport only.
 

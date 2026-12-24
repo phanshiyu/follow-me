@@ -10,6 +10,14 @@ const MAX_FRAMES = 40;
 
 let cancel: (() => void) | null = null;
 
+/** Moves the page by `off()` if the target is out of place, and says whether it had to. */
+function correct(off: () => number): boolean {
+  const by = off();
+  if (Math.abs(by) < 1) return false;
+  window.scrollBy(0, by);
+  return true;
+}
+
 /**
  * Keeps correcting a jump while the page around it takes its real size. `off` is how far `target`
  * still is from where it belongs. Any other scroll ends it, as the reader's input does, and so
@@ -24,16 +32,27 @@ export function settle(target: Element, off: () => number): void {
   let frames = 0;
   let calm = 0;
   let frame = 0;
+  // A glide this jump cut short can still move the page in the first frame, so that is not taken
+  // for someone else's scroll; the reader's own input ends the correction at any time.
+  const gone = () => (frames > 0 && window.scrollY !== at) || !target.isConnected;
+  // The page changes size in a frame's layout, after its frame callbacks have run, such as when the
+  // browser draws a commit it had skipped. Corrected here, that frame is painted in place; left to
+  // the next tick, the reader would see one frame of the page out of place.
+  const resized = new ResizeObserver(() => {
+    if (gone()) return stop();
+    if (correct(off)) calm = 0;
+    at = window.scrollY;
+  });
   const stop = () => {
+    resized.disconnect();
     cancelAnimationFrame(frame);
     for (const type of OWN) window.removeEventListener(type, stop, true);
     root.style.removeProperty("overflow-anchor");
     cancel = null;
   };
   const tick = () => {
-    if (window.scrollY !== at || !target.isConnected) return stop();
-    const by = off();
-    if (Math.abs(by) >= 1) window.scrollBy(0, by);
+    if (gone()) return stop();
+    correct(off);
     // Held still: on target, or as near as the end of the document lets it come.
     calm = window.scrollY === at ? calm + 1 : 0;
     at = window.scrollY;
@@ -43,6 +62,7 @@ export function settle(target: Element, off: () => number): void {
   };
   for (const type of OWN) window.addEventListener(type, stop, true);
   cancel = stop;
+  resized.observe(document.body);
   frame = requestAnimationFrame(tick);
 }
 
