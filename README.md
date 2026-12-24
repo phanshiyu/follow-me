@@ -152,7 +152,7 @@ directory) and the server record under `~/.local/state/follow-me`.
 ## Development
 
 ```sh
-npm install
+npm ci                          # needs npm 11.17 or later, and runs no install scripts
 npm run check                   # biome, strict tsc, and node --test, the same as CI
 node bin/follow-me.ts <command> # run the CLI from source
 ```

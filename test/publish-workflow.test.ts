@@ -174,6 +174,24 @@ test("audit.yml runs daily and on pushes to main, outside ci-ok, and keeps one i
   assert.match(audit, /gh issue (create|edit|close)/);
 });
 
+test("npm waits seven days before it picks a version, and runs no install script", () => {
+  // Exactly these lines: a committed min-release-age-exclude would exempt a package for good.
+  const settings = read(".npmrc")
+    .split("\n")
+    .filter((line) => line !== "" && !line.startsWith("#"));
+  assert.deepEqual(settings, ["min-release-age=7", "ignore-scripts=true"]);
+  // An older npm ignores the age (before 11.10) or cannot exempt one package (before 11.17).
+  assert.deepEqual(JSON.parse(read("package.json")).devEngines, {
+    packageManager: { name: "npm", version: ">=11.17.0", onFail: "error" },
+  });
+  // Nothing CI or a release runs may undo either setting.
+  const override =
+    /npm_config_|--min-release-age|--before\b|--no-ignore-scripts|ignore-scripts=false/i;
+  for (const [file, text] of Object.entries({ ...workflows, ...actions })) {
+    assert.doesNotMatch(text, override, file);
+  }
+});
+
 /** The decide job's script, as the runner would run it. */
 function decideScript(): string {
   const match = job("decide").match(

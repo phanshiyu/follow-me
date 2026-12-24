@@ -24,6 +24,24 @@ People run follow-me on branches that others wrote, so it trusts nothing in the 
 - A separate daily audit of `main` (`audit.yml`) keeps one issue open while `main` has an advisory, and closes it when `main` is clean.
 - GitHub's code scanning (CodeQL, extended queries), secret scanning with push protection, and Dependabot alerts are on. Dependabot only raises alerts; it opens no pull requests.
 
+## Against a bad release upstream
+
+A hijacked or malicious package version is usually found and pulled within days, so nothing here takes one straight away.
+
+- npm picks no version that has been public for less than seven days, transitive dependencies included (`min-release-age=7` in `.npmrc`). The age applies when npm chooses a version. `npm ci`, and `npm install` of what the lock file already holds, install the locked versions whatever their age.
+- npm older than 11.10 ignores that setting, and older than 11.17 cannot make an exception for one package, so `package.json` refuses both (`devEngines`). CI fails on them the same way a contributor's machine does.
+- No dependency's install script runs, on a contributor's machine, in CI or in the release build (`ignore-scripts=true`). Only `fsevents` has one in the lock file, and it ships the binary the script would build. The setting also skips `pre` and `post` scripts and `prepublishOnly`; releases run their gates as their own workflow steps.
+- Browsers are downloaded only by asking: the UI tests drive the installed Chrome, and `npx playwright install chromium` fetches Playwright's own build.
+
+To take a security fix that is younger than seven days by hand, name the one package:
+
+```sh
+npm install <name>@<fixed version> --save-dev --save-exact --min-release-age-exclude=<name>   # a direct dependency
+npm update <name> --min-release-age-exclude=<name>                                            # a transitive one
+```
+
+The exception is that command only. Its own dependencies still wait, and nothing is written to `.npmrc`.
+
 ## How dependencies are updated
 
 Renovate opens the pull requests (`renovate.json`). It waits three days after a release before proposing it, except for security fixes, which it proposes at once with a `security` label.
