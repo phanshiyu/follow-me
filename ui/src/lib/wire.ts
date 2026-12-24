@@ -4,6 +4,7 @@
 import type {
   AgentPresence,
   CarriedComment,
+  CheckResult,
   Comment,
   CommentId,
   ConcernDecision,
@@ -69,6 +70,8 @@ export type State = {
    */
   readonly carried?: readonly CarriedComment[];
   /** Hand-off items the reviewer left out of the merge request. */
+  /** What the checks behind the page found; null while they run, absent from an older server. */
+  readonly checks?: CheckResult | null;
   /** Offers the reviewer waved away; they never show again. */
   readonly dismissedOffers?: readonly OfferId[];
   /** Whether an agent is listening right now; absent from a server that does not say. */

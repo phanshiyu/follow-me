@@ -1445,6 +1445,12 @@ function renderEvent(event: ServerEvent, ctx: Context | null): string[] {
       return [`- the reviewer dismissed offer ${event.offer}`];
     case "version":
       return [`- plan v${event.version} is open`];
+    case "checks": {
+      if (event.failure !== null) return [`- the split was not written: ${event.failure}`];
+      const n = event.issues.length;
+      if (n === 0) return [`- plan v${event.version} passed its checks`];
+      return [`- plan v${event.version}: ${n} file${n === 1 ? " does" : "s do"} not parse`];
+    }
     case "coverage":
       return [`- the page shows coverage from ${event.tip.slice(0, 12)}`];
     case "submitted":

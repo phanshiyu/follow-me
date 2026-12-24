@@ -55,6 +55,12 @@ export function applyEvent(state: State, event: ServerEvent): State {
       const others = state.resolved.filter((id) => id !== event.commentId);
       return next({ resolved: event.resolved ? [...others, event.commentId] : others });
     }
+    case "checks": {
+      // Checks of a version this page does not show yet come with that version's state.
+      if (event.version !== state.version) return next({});
+      const { issues, blocked, failure } = event;
+      return next({ checks: { issues, blocked, failure } });
+    }
     case "offer-dismissed": {
       const others = (state.dismissedOffers ?? []).filter((id) => id !== event.offer);
       return next({ dismissedOffers: [...others, event.offer] });

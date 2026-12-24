@@ -586,11 +586,46 @@ export type ServerEvent = { readonly seq: number } & (
       readonly hash: string;
       readonly carried: readonly CarriedComment[];
     }
+  /** The checks of the open plan finished and found something to show, or cleared it. */
+  | ({ readonly type: "checks"; readonly version: PlanVersion } & CheckResult)
   /** The agent recorded a test run; the page reads it from api/coverage. */
   | { readonly type: "coverage"; readonly tip: Sha; readonly takenAt: string }
   /** The reviewer pressed Submit: the review is done, though the page stays open. */
   | { readonly type: "submitted" }
   | { readonly type: "ended"; readonly review: string }
+);
+
+/** A file that does not parse in a commit of the plan. */
+export type SyntaxIssue = {
+  /** 0-based. */
+  readonly commit: number;
+  readonly path: RepoPath;
+  readonly message: string;
+};
+
+/** What follow-me finds once the page of a plan is up: the syntax checks and the -split branch. */
+export type CheckResult = {
+  /** Files that do not parse in a commit before the last. */
+  readonly issues: readonly SyntaxIssue[];
+  /** The agent has to fix the plan: files do not parse and it did not allow that. */
+  readonly blocked: boolean;
+  /** Why the split branch was not written though nothing blocked it; else null. */
+  readonly failure: string | null;
+};
+
+/**
+ * Wire format of checks/v<version>.json. "running" names the process doing the work, by its id and
+ * when it started, so the next follow-me can finish it when that process is gone.
+ */
+export type Checks = {
+  readonly schema: "follow-me/checks@1";
+  readonly version: PlanVersion;
+  readonly hash: string;
+  /** The mode the plan was opened in; before the split is written nothing else says it. */
+  readonly mode: ReviewMode;
+} & (
+  | { readonly state: "running"; readonly pid: number; readonly started: string | null }
+  | ({ readonly state: "done" } & CheckResult)
 );
 
 /** Wire format of session.json. */

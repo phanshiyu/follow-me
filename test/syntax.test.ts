@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { createHook } from "node:async_hooks";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -239,4 +240,153 @@ test("the built-in checkers do not run from the checkout", async (t) => {
   });
   await checkSyntax(plan, {});
   assert.equal(existsSync(join(r.dir, "ran")), false);
+});
+
+/** Source that tries the worker's two parsers where they could disagree with node --check. */
+const SOURCES: ReadonlyMap<string, readonly string[]> = new Map([
+  [
+    "js",
+    [
+      "export const a = 1;\n",
+      "const a = require('x');\nmodule.exports = a;\n",
+      "#!/usr/bin/env node\nreturn 1\n",
+      "await 1\n",
+      "return\nimport x from 'y'\n",
+      "const require = 1;\n",
+      "const require = 1;\nawait 2\n",
+      "with (a) {}\n",
+      "with (a) {}\nexport {}\n",
+      "\ufeff#!/usr/bin/env node\n1\n",
+      "}); process.exit(3); (function () {\n",
+      "function f( {\n",
+      "const a = <div />;\n",
+      "let a;\nlet a;\n",
+      "console.log(import.meta.url);\n",
+      "x = 010;\nexport {}\n",
+      "new.target;\n",
+      "if (a) function f() {}\n",
+      "// caf\u00e9 \u2028 const = ;\n",
+    ],
+  ],
+  ["mjs", ["return 1\n", "await 1\n", "with (a) {}\n", "export default 1\n"]],
+  ["cjs", ["import x from 'y'\n", "return 1\n", "await 1\n", "const a = 010;\n"]],
+]);
+
+test("the worker passes exactly the JavaScript node --check passes", async (t) => {
+  const files = new Map<string, string>();
+  for (const [ext, sources] of SOURCES) {
+    sources.forEach((source, i) => {
+      files.set(`case${i}.${ext}`, source);
+    });
+  }
+  const r = inside(t, Object.fromEntries(files));
+  const report = await checkSyntax(await everything(r.dir), {});
+  const failed = new Set<string>(report.tip.map((i) => i.path));
+  const nodeFails = [...files.keys()].filter(
+    (path) => spawnSync(process.execPath, ["--check", join(r.dir, path)]).status !== 0,
+  );
+  assert.deepEqual([...files.keys()].filter((path) => failed.has(path)).sort(), nodeFails.sort());
+  assert.ok(nodeFails.length > 8 && nodeFails.length < files.size, `${nodeFails}`);
+});
+
+/** How many processes start while `run` does, whoever starts them. */
+async function processesDuring(run: () => Promise<unknown>): Promise<number> {
+  let started = 0;
+  const hook = createHook({
+    init: (_id, type) => {
+      if (type === "PROCESSWRAP") started++;
+    },
+  });
+  hook.enable();
+  try {
+    await run();
+  } finally {
+    hook.disable();
+  }
+  return started;
+}
+
+test("files that parse cost no process: JavaScript, TypeScript and JSON share one worker", async (t) => {
+  const r = inside(t, {
+    "a.js": "export const a = 1;\n",
+    "b.cjs": "module.exports = 1;\n",
+    "c.mjs": "export default 1;\n",
+    "d.ts": "export const d: number = 1;\n",
+    "e.cts": "enum E { F }\n",
+    "f.json": '{ "f": 1 }\n',
+  });
+  const plan = await everything(r.dir);
+  let report: Awaited<ReturnType<typeof checkSyntax>> | null = null;
+  assert.equal(
+    await processesDuring(async () => {
+      report = await checkSyntax(plan, {});
+    }),
+    0,
+  );
+  assert.deepEqual(report, { issues: [], tip: [], skipped: [], checked: 6 });
+  // The count does see a checker process.
+  assert.ok((await processesDuring(() => checkSyntax(plan, { override: "true" }))) > 0);
+});
+
+test("parsing never runs the code under review", async (t) => {
+  const marker = join(tmpdir(), `follow-me-ran-${process.pid}`);
+  t.after(() => rmSync(marker, { force: true }));
+  const write = `writeFileSync(${JSON.stringify(marker)}, "ran");\n`;
+  const r = inside(t, {
+    "a.cjs": `require("node:fs").${write}`,
+    "b.mjs": `import { writeFileSync } from "node:fs";\n${write}`,
+    "c.js": `}); require("node:fs").${write}(function () {\n`,
+    "d.ts": `import { writeFileSync } from "node:fs";\n${write}`,
+  });
+  const report = await checkSyntax(await everything(r.dir), {});
+  assert.deepEqual(
+    report.tip.map((i) => i.path),
+    ["c.js"],
+  );
+  assert.equal(existsSync(marker), false);
+});
+
+/** How many worker threads start while `run` does. */
+async function workersDuring(run: () => Promise<unknown>): Promise<number> {
+  let started = 0;
+  const hook = createHook({
+    init: (_id, type) => {
+      if (type === "WORKER") started++;
+    },
+  });
+  hook.enable();
+  try {
+    await run();
+  } finally {
+    hook.disable();
+  }
+  return started;
+}
+
+test("a file too large for the worker goes to the checker process alone", async (t) => {
+  const line = `export const a = "${"x".repeat(1000)}";\n`;
+  const big = Array.from({ length: 4500 }, (_, i) => line.replace("a =", `a${i} =`)).join("");
+  const r = inside(t, { "big.js": big, "small.js": "export const b = 1;\n" });
+  const plan = await everything(r.dir);
+  assert.equal(await processesDuring(() => checkSyntax(plan, {})), 1);
+});
+
+test("a file the worker takes too long over goes to the process, and the worker starts afresh", async (t) => {
+  // Each level doubles the time the TypeScript parser takes to give up on this.
+  const r = inside(t, {
+    "a.ts": "async<T>(a=".repeat(18),
+    "b.ts": "export const b: number = 1;\n",
+    "c.ts": "export const c: number = 2;\n",
+  });
+  const plan = await everything(r.dir);
+  let processes = 0;
+  let failed: readonly string[] = [];
+  const workers = await workersDuring(async () => {
+    processes = await processesDuring(async () => {
+      const report = await checkSyntax(plan, { parseTimeoutMs: 100 });
+      failed = report.tip.map((i) => i.path);
+    });
+  });
+  assert.deepEqual([processes, workers], [1, 2]);
+  assert.deepEqual(failed, ["a.ts"]);
 });

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -11,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { parseDraft, parseReview } from "./comments.ts";
+import { parseChecks, parseDraft, parseReview } from "./comments.ts";
 import { freshFiles, parseCoverage, serializeCoverage, staleFiles } from "./coverage.ts";
 import { isSha } from "./diff.ts";
 import { type Evolution, evolvePlan } from "./evolve.ts";
@@ -39,6 +40,7 @@ import {
 import type {
   Applied,
   CarriedRef,
+  Checks,
   Coverage,
   Diff,
   FileCoverage,
@@ -108,6 +110,41 @@ export function isAlive(pid: number): boolean {
   }
 }
 
+/**
+ * When ps says a process started, or null where it cannot say. The system reuses ids, so the id
+ * alone does not name a process. ps is named whole and run from the root, so nothing in the repo
+ * under review can stand in for it.
+ */
+function startOf(pid: number): string | null {
+  try {
+    const out = execFileSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
+      cwd: "/",
+      encoding: "utf8",
+      env: { LC_ALL: "C", TZ: "UTC" },
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return out === "" ? null : out;
+  } catch {
+    return null;
+  }
+}
+
+let started: string | null | undefined;
+
+/** startOf this process. */
+export function ownStart(): string | null {
+  if (started === undefined) started = startOf(process.pid);
+  return started;
+}
+
+/** Whether the process that wrote down this id and start is the one still running under the id. */
+export function stillRunning(pid: number, start: string | null): boolean {
+  if (!isAlive(pid)) return false;
+  if (start === null) return true;
+  const now = startOf(pid);
+  return now === null || now === start;
+}
+
 export function readLock(path: string): LockState {
   const raw = readJson(path);
   if (raw === undefined) return { kind: "free" };
@@ -155,9 +192,62 @@ function isCode(error: unknown, code: string): boolean {
 }
 
 /**
- * Takes <dir>/lock for this process. The lock is written whole to a temp file and linked into
- * place, which fails like open(wx) when the lock exists, so a reader never sees a half-written
- * lock. A lock whose pid is dead is taken over.
+ * Writes a lock whole to a temp file and links it into place, which fails like open(wx) when the
+ * lock exists, so a reader never sees a half-written lock. False when it exists.
+ */
+function linkLock(path: string, token: LockToken, content: string): boolean {
+  const temp = `${path}.${process.pid}.${token}.tmp`;
+  writeFileSync(temp, content);
+  try {
+    linkSync(temp, path);
+    return true;
+  } catch (error) {
+    if (!isCode(error, "EEXIST")) throw error;
+    return false;
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+/** How long a run waits for another to finish writing the split. */
+const SPLIT_WAIT_MS = 120_000;
+
+/**
+ * Takes <dir>/split.lock, held only over "is this still the latest plan?" and the write that
+ * follows, so two runs take turns. Waits for a holder, and passes over one that is gone.
+ */
+async function holdSplit(dir: string, branch: string): Promise<HeldLock> {
+  const path = join(dir, "split.lock");
+  const token = newToken();
+  refuseStateLinks(path);
+  mkdirSync(dir, { recursive: true });
+  const content = `${JSON.stringify({ pid: process.pid, started: ownStart(), token })}\n`;
+  const deadline = Date.now() + SPLIT_WAIT_MS;
+  while (!linkLock(path, token, content)) {
+    const held = readJson(path);
+    if (held === undefined) continue;
+    if (!isFields<"pid" | "started" | "token">(held) || typeof held.pid !== "number") {
+      throw new SessionFileError(`${path} is not a lock`);
+    }
+    const since = typeof held.started === "string" ? held.started : null;
+    if (!stillRunning(held.pid, since)) {
+      // Only the lock just judged is removed; another waiter may have replaced it already.
+      const now = readJson(path);
+      if (isFields<"token">(now) && now.token === held.token) rmSync(path, { force: true });
+      continue;
+    }
+    if (Date.now() > deadline) {
+      throw new SessionLockedError(
+        `the split of ${branch} is busy: pid ${held.pid} is writing it; wait for it or stop it`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return holding(path, token);
+}
+
+/**
+ * Takes <dir>/lock for this process. A lock whose pid is dead is taken over.
  */
 function acquireLock(dir: string, branch: string, command: string): HeldLock {
   const path = join(dir, "lock");
@@ -165,16 +255,7 @@ function acquireLock(dir: string, branch: string, command: string): HeldLock {
   refuseStateLinks(path);
   mkdirSync(dir, { recursive: true });
   for (let attempt = 0; ; attempt++) {
-    const temp = `${path}.${process.pid}.${token}.tmp`;
-    writeFileSync(temp, lockContent(command, token));
-    try {
-      linkSync(temp, path);
-      break;
-    } catch (error) {
-      if (!isCode(error, "EEXIST")) throw error;
-    } finally {
-      rmSync(temp, { force: true });
-    }
+    if (linkLock(path, token, lockContent(command, token))) break;
     const state = readLock(path);
     if (state.kind === "held" || attempt > 0) {
       const who = state.kind === "free" ? "another process" : `pid ${state.pid}`;
@@ -246,6 +327,9 @@ export type Session = {
   /** Writes plans/vN.json unless the latest plan has the same hash. */
   freeze(plan: ValidPlan): PlanVersion;
   applied(): Applied | null;
+  /** checks/vN.json: what became of that version's syntax checks and split, or null. */
+  checks(version: PlanVersion): Checks | null;
+  writeChecks(checks: Checks): void;
   /** coverage.json, the agent's last test run at the tip, or null before the first. */
   coverage(): Coverage | null;
   writeCoverage(coverage: Coverage): void;
@@ -253,6 +337,8 @@ export type Session = {
   clearCoverage(): void;
   /** Serializes apply and review on this session; throws SessionLockedError when busy. */
   lock(command: string): HeldLock;
+  /** Held over the check and the write of the split; waits its turn. */
+  holdSplit(): Promise<HeldLock>;
   /** Takes over the lock a live process holds with this token, so exactly one process owns it. */
   adoptLock(from: LockToken, command: string): HeldLock;
   lockState(): LockState;
@@ -325,6 +411,20 @@ function parseApplied(v: unknown): Applied | null {
   if (hash !== null && typeof hash !== "string") return null;
   if (signed !== null && typeof signed !== "boolean") return null;
   return { schema, version, branch, head, hash, signed };
+}
+
+function checksPath(dir: string, version: PlanVersion): string {
+  return join(dir, "checks", `v${version}.json`);
+}
+
+/** The checks record of one plan version of the session in `dir`, or null when there is none. */
+export function readChecksIn(dir: string, version: PlanVersion): Checks | null {
+  const path = checksPath(dir, version);
+  const raw = readJson(path);
+  if (raw === undefined) return null;
+  const checks = parseChecks(raw);
+  if (typeof checks === "string") throw new SessionFileError(`${path}: ${checks}`);
+  return checks;
 }
 
 function coveragePath(dir: string): string {
@@ -471,6 +571,8 @@ function makeSession(root: string, dir: string, anchor: SessionAnchor, diff: Dif
       writeJson(join(plansDir, `v${version}.json`), serializePlanFile(plan.file));
       return version;
     },
+    checks: (version) => readChecksIn(dir, version),
+    writeChecks: (checks) => writeJson(checksPath(dir, checks.version), checks),
     coverage: () => readCoverageIn(dir),
     writeCoverage: (coverage) => writeJson(coveragePath(dir), serializeCoverage(coverage)),
     clearCoverage: () => {
@@ -478,6 +580,7 @@ function makeSession(root: string, dir: string, anchor: SessionAnchor, diff: Dif
       rmSync(coveragePath(dir), { force: true });
     },
     lock: (command) => acquireLock(dir, anchor.branch, command),
+    holdSplit: () => holdSplit(dir, anchor.branch),
     adoptLock: (from, command) => adoptLock(dir, from, command),
     lockState: () => readLock(join(dir, "lock")),
     applied: () => {

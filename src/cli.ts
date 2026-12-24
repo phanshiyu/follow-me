@@ -3,6 +3,17 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  describeSigning,
+  finishPlan,
+  interrupted,
+  markDone,
+  markRunning,
+  marks,
+  type SplitTarget,
+  underway,
+  writeSplit,
+} from "./checks.ts";
 import { mapOffTip, parseStateMap } from "./comments.ts";
 import {
   changedBranchesTaken,
@@ -22,17 +33,12 @@ import { DiffParseError, formatUnitRef, isRepoPath, isUnitId, splitLines } from 
 import {
   BranchRefusedError,
   blobsAt,
-  branchHead,
   GitError,
   isOwnWork,
   pathsAt,
   pathsChanged,
-  type Signing,
   type SignMode,
   signing,
-  treeOf,
-  type WriteResult,
-  writeBranch,
 } from "./git.ts";
 import {
   fetchCarried,
@@ -46,6 +52,7 @@ import {
   openBrowser,
   pollEvents,
   portFallbackMessage,
+  postChecks,
   postComment,
   postCoverage,
   postReply,
@@ -115,6 +122,7 @@ import {
 } from "./session.ts";
 import { checkSyntax, type SyntaxReport } from "./syntax.ts";
 import type {
+  Checks,
   CodeRef,
   Comment,
   Diff,
@@ -648,24 +656,77 @@ async function apply(cwd: string, args: Args): Promise<number> {
   return code;
 }
 
+/** Where `apply` and the background checks write the split. */
+function splitTarget(session: Session, args: Args): SplitTarget {
+  return {
+    name: args.values.get("name") ?? splitBranch(session),
+    sign: signMode(args),
+    force: args.flags.has("force"),
+  };
+}
+
+/** The draft as apply accepts it: valid, and parsing unless --allow-syntax-errors. */
+async function gate(session: Session, args: Args) {
+  const verdict = validate(session, session.readDraft());
+  if (!verdict.ok) return null;
+  const syntax = await checkSyntax(verdict.plan, syntaxOverride(args));
+  const allowed = args.flags.has("allow-syntax-errors");
+  if (syntax.issues.length > 0) {
+    for (const line of formatSyntax(syntax, allowed ? "warning: " : "")) say(line);
+    if (!allowed) {
+      say("refusing to apply: fix the commits above, or pass --allow-syntax-errors");
+      return null;
+    }
+  }
+  return { ...verdict, syntax };
+}
+
+/** Tells the open page to read checks/ again, when it has a mark to show or to take away. */
+async function tellPage(
+  session: Session,
+  open: Open,
+  version: PlanVersion,
+  before: Checks | null,
+): Promise<void> {
+  if (!marks(before) && !marks(session.checks(version))) return;
+  // The record is on disk; a review that ended meanwhile, or an older server, has no page to tell.
+  await postChecks(open.port, open.summary).catch(() => {});
+}
+
 /**
  * Applies while the review server hosts the session. The server holds the session lock, so the
- * write runs under it, and the page is then swapped to the new plan version in place.
+ * write runs under it. The page swaps to the new plan version first and the split follows.
  */
 async function applyHosted(session: Session, args: Args, open: Open): Promise<number> {
   rememberPort(session, open.port);
-  const code = await applyLocked(session, args);
-  const latest = session.plans().at(-1);
-  if (code !== 0 || latest === undefined) return code;
-  if (latest.version === open.summary.version) {
-    say(`plan v${latest.version} is already open: ${sessionUrl(open.port, open.summary)}`);
+  const target = splitTarget(session, args);
+  const gated = await gate(session, args);
+  if (gated === null) return 1;
+  const { plan, syntax, warnings } = gated;
+  const version = session.freeze(plan);
+  const before = session.checks(version);
+  markRunning(session, version, plan.hash, "split");
+  if (version === open.summary.version) {
+    say(`plan v${version} is already open: ${sessionUrl(open.port, open.summary)}`);
   } else {
-    const swapped = await swapVersion(open.port, open.summary, latest.version, latest.hash);
+    const swapped = await swapVersion(open.port, open.summary, version, plan.hash);
     say(`follow-me review: ${sessionUrl(open.port, swapped)}`);
-    say(
-      `the page now shows plan v${latest.version}; the comments on v${open.summary.version} are saved`,
-    );
+    say(`the page now shows plan v${version}; the comments on v${open.summary.version} are saved`);
   }
+  for (const w of warnings) say(formatWarning(w));
+  // The page already shows the plan, so what stops the write has to reach it too.
+  let failure: string | null = null;
+  try {
+    if ((await writeSplit(session, plan, version, target, say)) === "differs") {
+      failure = `the tree of ${target.name} differs from ${session.anchor.branch}`;
+    }
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+    say(`${target.name} not written: ${failure}`);
+  }
+  markDone(session, version, { issues: syntax.issues, blocked: false, failure });
+  await tellPage(session, open, version, before);
+  if (failure !== null) return 1;
   next(`run follow-me again; ${STILL_WORKING}`);
   return 0;
 }
@@ -677,57 +738,16 @@ function signMode(args: Args): SignMode {
   return on ? "on" : off ? "off" : "config";
 }
 
-function describeSigning(s: Signing): string {
-  return s.on ? `on (${s.format})` : "off";
-}
-
 async function applyLocked(session: Session, args: Args): Promise<number> {
-  const mode = signMode(args);
-  const verdict = validate(session, session.readDraft());
-  if (!verdict.ok) return 1;
-  const { plan } = verdict;
-  const syntax = await checkSyntax(plan, syntaxOverride(args));
-  const allowed = args.flags.has("allow-syntax-errors");
-  if (syntax.issues.length > 0) {
-    for (const line of formatSyntax(syntax, allowed ? "warning: " : "")) say(line);
-    if (!allowed) {
-      say("refusing to apply: fix the commits above, or pass --allow-syntax-errors");
-      return 1;
-    }
-  }
+  const target = splitTarget(session, args);
+  const gated = await gate(session, args);
+  if (gated === null) return 1;
+  const { plan, syntax, warnings } = gated;
   const version = session.freeze(plan);
-  const name = args.values.get("name") ?? splitBranch(session);
-  const signed = await signing(session.root, mode);
-  const last = session.applied();
-  // Signatures can differ per run, so the record, not SHA equality, decides that nothing changed.
-  const recorded =
-    last !== null &&
-    last.branch === name &&
-    last.version === version &&
-    last.hash === plan.hash &&
-    last.signed === signed.on &&
-    (await branchHead(session.root, name)) === last.head;
-  const result: Omit<WriteResult, "commits"> = recorded
-    ? { kind: "unchanged", branch: name, head: last.head }
-    : await writeBranch(session.root, session.diff, plan, {
-        name,
-        source: session.anchor.branch,
-        expectedOld: last?.branch === name ? last.head : null,
-        force: args.flags.has("force"),
-        sign: signed.on,
-      });
-  session.recordApplied({ version, hash: plan.hash }, { ...result, signed: signed.on });
-  for (const w of verdict.warnings) say(formatWarning(w));
-  say(
-    `${result.kind} ${result.branch} at ${short(result.head)} from plan v${version} (${plural(plan.commits.length, "commit")})`,
-  );
-  say(`signing: ${describeSigning(signed)}`);
-  const tree = await treeOf(session.root, result.head);
-  const same = tree === session.anchor.tipTree;
-  say(
-    `proof: ${result.branch}^{tree} ${tree} ${same ? "equals" : "DIFFERS FROM"} ${session.anchor.branch}^{tree} ${session.anchor.tipTree}`,
-  );
-  return same ? 0 : 1;
+  for (const w of warnings) say(formatWarning(w));
+  const written = await writeSplit(session, plan, version, target, say);
+  markDone(session, version, { issues: syntax.issues, blocked: false, failure: null });
+  return written === "differs" ? 1 : 0;
 }
 
 function promptInput(
@@ -1024,11 +1044,11 @@ function prepareSplit(session: Session, args: Args): () => Promise<Prepared | nu
  * orders the reading and nothing is applied. The wire keeps calling that mode "walk".
  */
 function reviewMode(session: Session): ReviewMode {
-  const applied = session.applied();
   const latest = session.plans().at(-1);
-  return applied !== null && latest !== undefined && applied.version === latest.version
-    ? "split"
-    : "walk";
+  if (latest === undefined) return "walk";
+  if (session.applied()?.version === latest.version) return "split";
+  // The page opens before the split is written; its checks record says what it was opened as.
+  return session.checks(latest.version)?.mode ?? "walk";
 }
 
 /** Hosts the review of the session: the plan for its author, or the code for a reviewer. */
@@ -1112,6 +1132,8 @@ async function split(cwd: string, args: Args): Promise<number> {
   if (open !== null) {
     rememberPort(session, open.port);
     announce(sessionUrl(open.port, open.summary), args);
+    const fixed = await takeFix(session, open, args, cwd);
+    if (fixed !== null) return fixed;
     next("end the review on the page, then follow-me report");
     return 0;
   }
@@ -1121,17 +1143,15 @@ async function split(cwd: string, args: Args): Promise<number> {
     handOff(session, cwd, args, need);
     return 1;
   }
-  const applied = await locked(session, "apply", () => applyLocked(session, args));
-  if (applied !== 0) return applied;
+  const draft = draftState(session);
+  if (draft.kind !== "valid") return 1;
   const detached = { ...args, flags: new Set([...args.flags, "detach"]) };
-  const hosted = await hostReview(
-    session,
-    "split",
-    detached,
-    prepareSplit(session, args),
-    reportSaved,
-  );
+  const { hosted, outcome } = await openThenCheck(session, "split", detached, draft);
   if (hosted.kind !== "elsewhere") return exitCode(hosted);
+  if (outcome === "fix") {
+    next(fixStep(session, cwd));
+    return 1;
+  }
   next("end the review on the page, then follow-me report");
   return 0;
 }
@@ -1149,12 +1169,18 @@ async function entryMode(session: Session, args: Args): Promise<ReviewMode> {
     : "walk";
 }
 
+type ValidDraft = {
+  readonly kind: "valid";
+  readonly prepared: ValidPlan;
+  readonly warnings: readonly PlanWarning[];
+};
+
 /** What the draft on disk amounts to for the branch as it is now. */
 type DraftState =
   | { readonly kind: "missing" }
   | { readonly kind: "stale" }
   | { readonly kind: "invalid" }
-  | { readonly kind: "valid"; readonly prepared: ValidPlan };
+  | ValidDraft;
 
 function draftState(session: Session): DraftState {
   let draft: unknown;
@@ -1165,7 +1191,7 @@ function draftState(session: Session): DraftState {
     throw error;
   }
   const verdict = validatePlan(session.diff, draft, { lastReview: session.lastReview() });
-  if (verdict.ok) return { kind: "valid", prepared: verdict.plan };
+  if (verdict.ok) return { kind: "valid", prepared: verdict.plan, warnings: verdict.warnings };
   if (verdict.issues.some((issue) => issue.kind === "stale")) return { kind: "stale" };
   for (const issue of verdict.issues) say(formatIssue(issue));
   return { kind: "invalid" };
@@ -1195,6 +1221,7 @@ async function finished(session: Session, stored: StoredReview): Promise<number>
   say(`review v${stored.version} ended with ${plural(said, "comment")}`);
   process.stdout.write(text);
   say();
+  await sayUnwritten(session, stored.version);
   next("done; the user can port it with follow-me report --json");
   return 0;
 }
@@ -1239,39 +1266,171 @@ function evolveHandoff(
 const STILL_WORKING = "the reviewer is still working";
 
 /**
- * Applies the draft carried over to the moved tip under the server's lock (only freezes it for a
- * reviewer's walk) and moves the open page onto it, threads and all.
+ * The work left once the page of a frozen plan is up: parse its files, then write the split.
+ * "fix" when files do not parse, so the plan has to change; the page marks them.
  */
-async function swapOpenPage(session: Session, open: Open, args: Args): Promise<number> {
-  const state = draftState(session);
-  if (state.kind !== "valid") return 1;
-  const syntax = await checkSyntax(state.prepared, syntaxOverride(args));
-  if (syntax.issues.length > 0) {
-    for (const line of formatSyntax(syntax)) say(line);
-    next(`fix the draft, then run follow-me again; ${STILL_WORKING}`);
-    return 1;
-  }
-  if (open.summary.mode === "split") {
-    const code = await applyLocked(session, args);
-    if (code !== 0) {
-      next(`fix the draft, then run follow-me again; ${STILL_WORKING}`);
-      return code;
-    }
-  } else session.freeze(state.prepared);
+async function finish(
+  session: Session,
+  open: Open | null,
+  version: PlanVersion,
+  plan: ValidPlan,
+  mode: ReviewMode,
+  args: Args,
+): Promise<"ok" | "fix"> {
+  const allowed = args.flags.has("allow-syntax-errors");
+  const before = session.checks(version);
+  const job = {
+    version,
+    plan,
+    mode,
+    syntax: syntaxOverride(args),
+    allowSyntaxErrors: allowed,
+    split: splitTarget(session, args),
+    report: (syntax: SyntaxReport) => formatSyntax(syntax, allowed ? "warning: " : ""),
+  };
+  const result = await finishPlan(session, job, say);
+  if (open !== null) await tellPage(session, open, version, before);
+  return result.blocked && session.plans().at(-1)?.version === version ? "fix" : "ok";
+}
+
+/**
+ * Shows the reviewer a valid draft's plan first; the syntax checks and the split follow. The
+ * validator has already passed it, so a plan it rejects never gets this far.
+ */
+async function openThenCheck(
+  session: Session,
+  mode: ReviewMode,
+  args: Args,
+  draft: ValidDraft,
+): Promise<{ readonly hosted: Hosted; readonly outcome: "ok" | "fix" }> {
+  // Bad --syntax or --sign flags stop here, before a page opens.
+  syntaxOverride(args);
+  signMode(args);
+  const frozen: { version: PlanVersion | null } = { version: null };
+  const prepare = async (): Promise<Prepared | null> => {
+    const version = session.freeze(draft.prepared);
+    if (alreadyReviewed(session, version, args)) return null;
+    markRunning(session, version, draft.prepared.hash, mode);
+    frozen.version = version;
+    return { version, plan: draft.prepared };
+  };
+  const hosted = await hostReview(session, mode, args, prepare, reportSaved);
+  if (hosted.kind !== "elsewhere" || frozen.version === null) return { hosted, outcome: "ok" };
+  for (const w of draft.warnings) say(formatWarning(w));
+  const outcome = await finish(session, hosted, frozen.version, draft.prepared, mode, args);
+  return { hosted, outcome };
+}
+
+/** Finishes the checks a follow-me that was stopped in the middle left behind. */
+async function resume(session: Session, open: Open | null, args: Args): Promise<"ok" | "fix"> {
   const latest = session.plans().at(-1);
-  if (latest === undefined) return 1;
+  if (latest === undefined) return "ok";
+  const record = session.checks(latest.version);
+  if (record === null || record.hash !== latest.hash || !interrupted(record)) return "ok";
+  const verdict = validatePlan(session.diff, serializePlanFile(latest.file), { frozen: true });
+  if (!verdict.ok) return "ok";
+  say(`finishing the checks of plan v${latest.version}, which a stopped follow-me left`);
+  return finish(session, open, latest.version, verdict.plan, record.mode, args);
+}
+
+/** The record of a version whose files did not parse, or whose split could not be written. */
+function unfinished(session: Session, version: PlanVersion) {
+  const record = session.checks(version);
+  return record?.state === "done" && (record.blocked || record.failure !== null) ? record : null;
+}
+
+/** The `next:` step while the open plan has files that do not parse. */
+function fixStep(session: Session, cwd: string): string {
+  return `${STILL_WORKING}; fix ${relative(cwd, session.draftPath)} so every file parses, then run follow-me again; the page takes it as a new plan version and keeps the comments`;
+}
+
+/** How long a report waits for another follow-me that is still writing the split. */
+const SPLIT_REPORT_WAIT_MS = 60_000;
+
+/**
+ * Ends a review's account of its split: waits for a follow-me that is still writing it, so the
+ * report does not come back first, and says what it is missing, if anything.
+ */
+async function sayUnwritten(session: Session, version: PlanVersion): Promise<void> {
+  const deadline = Date.now() + SPLIT_REPORT_WAIT_MS;
+  for (;;) {
+    const at = session.checks(version);
+    if (at?.mode !== "split" || !underway(at)) break;
+    if (Date.now() > deadline) {
+      say(`${splitBranch(session)} is still being written; check it is there before using it`);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  const record = unfinished(session, version);
+  if (record === null || record.mode !== "split") return;
+  const why = record.failure ?? "some files do not parse";
+  say(`${splitBranch(session)} was not written: ${why}; fix it, then run follow-me apply`);
+}
+
+/**
+ * While the open plan has files that do not parse, a rewritten draft is the fix: it swaps in as a
+ * new version. --allow-syntax-errors instead writes the split of the plan on the page. Null when
+ * there is nothing more to do, so the caller goes on.
+ */
+async function takeFix(
+  session: Session,
+  open: Open,
+  args: Args,
+  cwd: string,
+): Promise<number | null> {
+  const { version } = open.summary;
+  if (unfinished(session, version)?.blocked !== true) return null;
+  const draft = draftState(session);
+  const shown = session.plans().find((p) => p.version === version);
+  if (draft.kind === "valid" && draft.prepared.hash !== shown?.hash) {
+    return swapOpenPage(session, open, args, cwd);
+  }
+  if (args.flags.has("allow-syntax-errors") && shown !== undefined) {
+    const verdict = validatePlan(session.diff, serializePlanFile(shown.file), { frozen: true });
+    if (verdict.ok) await finish(session, open, version, verdict.plan, open.summary.mode, args);
+    return null;
+  }
+  if (draft.kind !== "invalid") return null;
+  next(`fix the draft, then run follow-me again; ${STILL_WORKING}`);
+  return 1;
+}
+
+/**
+ * Moves the open page onto the draft, threads and all, then checks it and writes its split (only a
+ * split has one; a reviewer's walk is just frozen).
+ */
+async function swapOpenPage(
+  session: Session,
+  open: Open,
+  args: Args,
+  cwd: string,
+): Promise<number> {
+  const draft = draftState(session);
+  if (draft.kind !== "valid") return 1;
+  syntaxOverride(args);
+  signMode(args);
+  const { mode } = open.summary;
+  const version = session.freeze(draft.prepared);
+  markRunning(session, version, draft.prepared.hash, mode);
   const swapped =
-    latest.version === open.summary.version
+    version === open.summary.version
       ? open.summary
-      : await swapVersion(open.port, open.summary, latest.version, latest.hash);
+      : await swapVersion(open.port, open.summary, version, draft.prepared.hash);
   const carried = await fetchCarried(open.port, swapped);
   const changed = carried.filter((c) => c.changed);
   say(
-    `swapped the open page to plan v${latest.version}; carried ${plural(carried.length, "comment")}, ${changed.length} changed`,
+    `swapped the open page to plan v${version}; carried ${plural(carried.length, "comment")}, ${changed.length} changed`,
   );
   for (const { comment, path, newLine } of changed) {
     const where = path === null ? "no file" : newLine === null ? path : `${path}:${newLine}`;
     say(`  ${comment.id} now on ${where}`);
+  }
+  for (const w of draft.warnings) say(formatWarning(w));
+  const page = { port: open.port, summary: swapped };
+  if ((await finish(session, page, version, draft.prepared, mode, args)) === "fix") {
+    next(fixStep(session, cwd));
+    return 1;
   }
   next(
     `${STILL_WORKING}; reply on each changed thread with follow-me reply <id> --body "<what changed and where>", then run follow-me again`,
@@ -1404,6 +1563,10 @@ async function mapWantsTests(session: Session, open: Open): Promise<boolean> {
   );
 }
 
+function blockedStep(session: Session, version: PlanVersion, cwd: string): string | null {
+  return unfinished(session, version)?.blocked === true ? fixStep(session, cwd) : null;
+}
+
 /**
  * Listens to the hosted review for up to --wait seconds and prints what the reviewer did. It
  * returns at once with news, and with the report when the reviewer submitted or ended the review.
@@ -1454,11 +1617,13 @@ async function listen(session: Session, open: Open, args: Args, cwd: string): Pr
         }
         process.stdout.write(await fetchReport(port, summary));
         say();
+        await sayUnwritten(session, version);
         next("done; the user can port it with follow-me report --json");
         return 0;
       }
       next(
-        (await drawingStep(port, summary)) ??
+        blockedStep(session, version, cwd) ??
+          (await drawingStep(port, summary)) ??
           (await testsStep(session, open, cwd)) ??
           `${STILL_WORKING}; answer with follow-me reply <id> --body "<markdown>" [--diagram file], then run follow-me again`,
       );
@@ -1466,7 +1631,8 @@ async function listen(session: Session, open: Open, args: Args, cwd: string): Pr
     }
     if (left <= 0) {
       next(
-        (await drawingStep(port, summary)) ??
+        blockedStep(session, version, cwd) ??
+          (await drawingStep(port, summary)) ??
           (await testsStep(session, open, cwd)) ??
           `${STILL_WORKING}; run follow-me again to keep listening`,
       );
@@ -1484,14 +1650,20 @@ async function entry(cwd: string, args: Args): Promise<number> {
   syncSkills(homedir(), say);
   const session = await openFresh(cwd, args);
   const hosted = (await openOnServer(session, null)) ?? (await revive(session));
+  if ((await resume(session, hosted, args)) === "fix") {
+    next(fixStep(session, cwd));
+    return 1;
+  }
   const mode = hosted?.summary.mode ?? (await entryMode(session, args));
   const moved = await sinceLastPlan(session);
   if (moved !== null) {
     const handed = evolveHandoff(session, cwd, mode, args, moved, hosted !== null);
     if (handed !== null) return handed;
-    if (hosted !== null) return swapOpenPage(session, hosted, args);
+    if (hosted !== null) return swapOpenPage(session, hosted, args, cwd);
   }
-  if (hosted !== null) return listen(session, hosted, args, cwd);
+  if (hosted !== null) {
+    return (await takeFix(session, hosted, args, cwd)) ?? listen(session, hosted, args, cwd);
+  }
 
   const state = draftState(session);
   if (state.kind === "invalid") {
@@ -1508,32 +1680,27 @@ async function entry(cwd: string, args: Args): Promise<number> {
     return finished(session, done);
   }
 
-  let prepared: Prepared | null = null;
-  if (state.kind === "valid") {
-    const syntax = await checkSyntax(state.prepared, syntaxOverride(args));
-    if (syntax.issues.length > 0) {
-      for (const line of formatSyntax(syntax)) say(line);
-      next("fix the draft, then run follow-me again");
-      return 1;
-    }
-    if (mode === "split") {
-      const code = await locked(session, "apply", () => applyLocked(session, args));
-      if (code !== 0) {
-        next("fix the draft, then run follow-me again");
-        return code;
-      }
-      prepared = latestPlan(session);
-    } else prepared = { version: session.freeze(state.prepared), plan: state.prepared };
-  } else if (mode === "walk") {
-    prepared = walkablePlan(session);
-  }
-  if (prepared === null) return promptHandoff(session, cwd, mode, args);
-
-  const prep = prepared;
   const detached = { ...args, flags: new Set([...args.flags, "detach"]) };
-  const result = await hostReview(session, mode, detached, async () => prep, reportSaved);
+  let result: Hosted;
+  let outcome: "ok" | "fix" = "ok";
+  if (state.kind === "valid") {
+    ({ hosted: result, outcome } = await openThenCheck(session, mode, detached, state));
+  } else {
+    const prepared = mode === "walk" ? walkablePlan(session) : null;
+    if (prepared === null) return promptHandoff(session, cwd, mode, args);
+    result = await hostReview(session, mode, detached, async () => prepared, reportSaved);
+  }
   if (result.kind !== "elsewhere") return exitCode(result);
+  // The checks take a while, long enough for the reviewer to have ended a small review.
+  if (!(await stillHosted(result.port, result.summary))) {
+    const stored = reviewsOf(session).find((r) => r.version === result.summary.version);
+    if (stored !== undefined) return finished(session, stored);
+  }
   if (session.coverage() === null) next(coverageStep(session, cwd));
+  if (outcome === "fix") {
+    next(fixStep(session, cwd));
+    return 1;
+  }
   say("follow-me is interactive: keep running it until it prints the report");
   return listen(session, result, args, cwd);
 }
@@ -1785,11 +1952,12 @@ function isCommentEvent(event: ServerEvent): boolean {
 }
 
 /**
- * Events the reviewer caused; the agent's own replies, explanations, version swaps and coverage
- * are not news, and neither is a dismissed offer, which asks nothing of the agent.
+ * Events the reviewer caused; the agent's own replies, explanations, version swaps, checks and
+ * coverage are not news, and neither is a dismissed offer, which asks nothing of the agent.
  */
 function isNews(event: ServerEvent): boolean {
   if (event.type === "version" || event.type === "coverage") return false;
+  if (event.type === "checks") return false;
   if (event.type === "offer-dismissed") return false;
   if (event.type === "comment" || event.type === "comment-updated") {
     return event.comment.author !== "agent";

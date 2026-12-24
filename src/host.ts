@@ -505,6 +505,11 @@ export async function postComment(
   return id;
 }
 
+/** Tells the hosted page that the open version's checks record changed. */
+export async function postChecks(port: number, summary: HostedSummary): Promise<void> {
+  await call(port, "POST", `${summary.url}api/checks`);
+}
+
 /** Tells the hosted page that coverage.json changed, so it reloads its marks. */
 export async function postCoverage(port: number, summary: HostedSummary): Promise<void> {
   await call(port, "POST", `${summary.url}api/coverage`);
