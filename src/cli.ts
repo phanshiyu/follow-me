@@ -1,7 +1,15 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   describeSigning,
@@ -44,6 +52,7 @@ import {
   fetchCarried,
   fetchComments,
   fetchReport,
+  fetchUnanswered,
   fetchWaitingDrawings,
   findServer,
   followEvents,
@@ -55,6 +64,8 @@ import {
   postChecks,
   postComment,
   postCoverage,
+  postHandoff,
+  postPickup,
   postReply,
   probeHealth,
   readServerRecord,
@@ -77,12 +88,37 @@ import {
   syncSkills,
 } from "./install.ts";
 import { LinkedPathError, refuseLinks, refuseStateLinks } from "./links.ts";
+import {
+  awaitNews,
+  commandFor,
+  commandOn,
+  countQuiet,
+  forgetAgent,
+  guardStop,
+  type Heard,
+  hasNews,
+  isListening,
+  isNews,
+  markListening,
+  markOwed,
+  type Open,
+  owedIn,
+  type Place,
+  POLL_MS,
+  readCursor,
+  readLog,
+  rememberReview,
+  reviewsOfAgent,
+  shellWord,
+  startListener,
+  takeNews,
+  threadsOf,
+  wakingAgent,
+} from "./listen.ts";
 import { naiveDraft } from "./naive.ts";
-import { plainNumber, plainText } from "./plain.ts";
 import {
   isCommentId,
   isConcernId,
-  isFields,
   OFFERS_PER_COMMIT,
   OFFERS_PER_PLAN,
   serializePlanFile,
@@ -105,19 +141,24 @@ import { parseRefText, refsIn, repoPathOfTyped, resolveRefs } from "./refs.ts";
 import { type Registration, RegistrationError, sessionIdOf } from "./server.ts";
 import {
   BranchMovedError,
+  branchOfSession,
   cleanSessions,
   coverageAt,
+  diffOfPlan,
   extractSession,
   type HeldLock,
   type LockState,
+  latestPlanReviewed,
   MissingDraftError,
   NotARepositoryError,
   openSession,
+  openSessionAt,
   type Session,
   SessionFileError,
   SessionLockedError,
   type StoredReview,
   sessionComments,
+  sessionDirOf,
   sinceLastPlan,
 } from "./session.ts";
 import { checkSyntax, type SyntaxReport } from "./syntax.ts";
@@ -159,15 +200,20 @@ const SHORT_USAGE = `usage: follow-me [--wait <seconds>] [--branch <name>]
 
 Run follow-me with no command. Each call does the next thing that is missing and returns: it
 writes the prompt for you to answer, reports what is wrong with your draft, opens the review for
-the user, then listens to them for up to --wait seconds (default 90, at most 300, 0 for none) and
-prints what they flagged or asked. It is interactive: do what its "next:" line says and run it
-again until it prints the report.
+the user, then prints what they flagged or asked. It is interactive: do what its "next:" line
+says until it prints the report.
+
+In Claude Code a call returns at once, and you run \`follow-me wait\` as a background command,
+which ends when the user says something. Elsewhere a call listens for up to --wait seconds
+(default 90, at most 300, 0 for none), so run it again each time.
 
 Other commands:
-  reply <commentId> --body <text> [--diagram <file> [--map <file>]]
+  wait [--timeout <seconds>]                wait in the background until the user says something;
+                                            reads nothing. --off stops listening
+  reply <commentId> --body <text> [--diagram <file> [--map <file>]] [--interim]
                                             answer under a comment on the page; the diagram is
                                             Mermaid source, the map JSON tying its states to
-                                            tip lines
+                                            tip lines. --interim says the rest is still to come
   explain [--commit <n>] [--unit <id>] [--lines <a-b>] --body <text> [--diagram <file>]
                                             start a thread on the page without being asked
   show <h_…|c_…|k_…|path:a[-b][@n|@base]|name>
@@ -217,6 +263,17 @@ Split your own branch:
                                             branch apply writes
 
 Interactive loop (while the review page is open):
+  wait [--branch <name>] [--timeout <seconds>] [--off]
+                                            exit as soon as the reviewer has done something no
+                                            follow-me call has printed, or after 7100s; it prints
+                                            what to run and reads nothing, so killing it loses
+                                            nothing. It restarts a server that died. Run it as a
+                                            background command. After three in a row hear nothing
+                                            it says to start no other. --off stops listening for
+                                            this agent session
+  hook                                      the Stop hook the skill carries for Claude Code:
+                                            reads the hook's JSON on stdin and holds the turn
+                                            once when an open review has no listener
   watch [--since <seq>] [--timeout <seconds>] [--json] [--follow]
                                             wait for the reviewer to comment, ask or decide and
                                             print it; exits 0 with news, 2 on timeout, and
@@ -227,7 +284,9 @@ Interactive loop (while the review page is open):
                                             answer under a comment on the page; the diagram is
                                             Mermaid source, the map JSON tying its states to
                                             tip lines. \`path:a-b[@n]\` in backticks in the body
-                                            points at code, and is refused if it does not exist
+                                            points at code, and is refused if it does not exist.
+                                            --interim says the full answer is still to come, so
+                                            the thread stays in the reminders
   explain [--commit <n>] [--unit <id>] [--lines <a-b>] --body <text> [--diagram <file>]
                                             start a thread on the page without being asked;
                                             --lines are change lines of the unit, commits count
@@ -727,7 +786,7 @@ async function applyHosted(session: Session, args: Args, open: Open): Promise<nu
   markDone(session, version, { issues: syntax.issues, blocked: false, failure });
   await tellPage(session, open, version, before);
   if (failure !== null) return 1;
-  next(`run follow-me again; ${STILL_WORKING}`);
+  next(then(again(session)));
   return 0;
 }
 
@@ -930,8 +989,6 @@ function alreadyReviewed(session: Session, version: PlanVersion, args: Args): bo
   return true;
 }
 
-type Open = { readonly port: number; readonly summary: HostedSummary };
-
 /** This session's review, of this mode or any, on the user's server when that holds its lock. */
 async function openOnServer(session: Session, mode: ReviewMode | null): Promise<Open | null> {
   const lock = session.lockState();
@@ -977,7 +1034,9 @@ async function revive(session: Session): Promise<Open | null> {
     throw error;
   }
   rememberPort(session, server.port);
-  say("review server restarted, nothing lost");
+  say(
+    "review server restarted; comments and replies are kept, but a Submit, resolve or edit you had not read is not announced again",
+  );
   if (server.port !== record.port) {
     say(portFallbackMessage(record.port, server.port));
     say(`follow-me review: ${sessionUrl(server.port, summary)}`);
@@ -1222,7 +1281,7 @@ async function finished(session: Session, stored: StoredReview): Promise<number>
   process.stdout.write(text);
   say();
   await sayUnwritten(session, stored.version);
-  next("done; the user can port it with follow-me report --json");
+  next(`done; the user can port it with ${command(session, "report --json")}`);
   return 0;
 }
 
@@ -1253,13 +1312,16 @@ function evolveHandoff(
   args: Args,
   moved: Moved,
   hosted: boolean,
+  submitted: boolean,
 ): number | null {
   if (!draftForTip(session)) session.writeDraft(serializePlanFile(moved.draft));
   if (draftState(session).kind === "valid") return null;
   session.writePrompt(renderPrompt(promptInput(session, mode, args, moved)));
   say(`wrote ${relative(cwd, session.promptPath)}`);
-  const step = `assign the new units in ${relative(cwd, session.draftPath)}, then run follow-me again`;
-  next(hosted ? `${step}; ${STILL_WORKING}` : step);
+  const step = `assign the new units in ${relative(cwd, session.draftPath)}, then ${runAgain(session)}`;
+  if (!hosted) next(step);
+  else if (wakingAgent() !== null) next(`${step}; ${again(session)}`);
+  else next(submitted ? step : `${step}; ${STILL_WORKING}`);
   return 0;
 }
 
@@ -1293,6 +1355,123 @@ async function finish(
   return result.blocked && session.plans().at(-1)?.version === version ? "fix" : "ok";
 }
 
+/** How long a launch waits for its checks before it lets the agent get back to listening. */
+const CHECKS_GRACE_MS = 3_000;
+/** How long the process that runs them has to take them over. */
+const CHECKS_START_MS = 30_000;
+
+function checksGraceMs(): number {
+  const raw = process.env["FOLLOW_ME_CHECKS_GRACE_MS"];
+  const ms = Number(raw);
+  return raw !== undefined && Number.isInteger(ms) && ms >= 0 ? ms : CHECKS_GRACE_MS;
+}
+
+/** The flags of this call that change what the checks do. */
+function checkFlags(args: Args): string[] {
+  const values = ["syntax", "name"].flatMap((name) => {
+    const value = args.values.get(name);
+    return value === undefined ? [] : [`--${name}`, value];
+  });
+  const flags = ["allow-syntax-errors", "force", "sign", "no-sign"]
+    .filter((flag) => args.flags.has(flag))
+    .map((flag) => `--${flag}`);
+  return [...values, ...flags];
+}
+
+type Outcome = "ok" | "fix" | "running";
+
+/**
+ * Checks a plan that is already shown and writes its split. Where a background command wakes the
+ * agent, this runs in a process of its own, so the agent is free to listen meanwhile: "running"
+ * when it outlasts the grace.
+ */
+async function runChecks(
+  session: Session,
+  open: Open | null,
+  version: PlanVersion,
+  plan: ValidPlan,
+  mode: ReviewMode,
+  args: Args,
+): Promise<Outcome> {
+  const script = process.argv[1];
+  if (wakingAgent() === null || script === undefined) {
+    return finish(session, open, version, plan, mode, args);
+  }
+  markRunning(session, version, plan.hash, mode);
+  const log = join(session.dir, "checks", `v${version}.log`);
+  refuseStateLinks(log);
+  mkdirSync(dirname(log), { recursive: true });
+  // One descriptor from opening to reading, so what is read is the file the child wrote.
+  const out = openSync(log, "w+");
+  try {
+    const what = [
+      "checks",
+      "--dir",
+      session.dir,
+      "--version",
+      String(version),
+      ...checkFlags(args),
+    ];
+    const child = spawn(process.execPath, [...process.execArgv, script, ...what], {
+      detached: true,
+      stdio: ["ignore", out, out],
+    });
+    child.unref();
+    const began = Date.now();
+    let ended = false;
+    for (;;) {
+      const record = session.checks(version);
+      ended = child.exitCode !== null || child.signalCode !== null;
+      // Until it has taken the record over, a later call would take it for a stopped run.
+      const busy = record?.state === "running" && record.pid === child.pid;
+      const waited = Date.now() - began;
+      if (ended || (busy && waited >= checksGraceMs()) || waited >= CHECKS_START_MS) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (!ended) {
+      say(`the checks of plan v${version} are still running; the listener wakes you if they fail`);
+      return "running";
+    }
+    process.stdout.write(readFrom(out));
+    const record = session.checks(version);
+    const blocked = record?.state === "done" && record.blocked;
+    return blocked && session.plans().at(-1)?.version === version ? "fix" : "ok";
+  } finally {
+    closeSync(out);
+  }
+}
+
+/**
+ * Everything in an open file, read by position: a child that wrote to the same descriptor has
+ * moved its offset to the end.
+ */
+function readFrom(fd: number): Buffer {
+  const all = Buffer.alloc(fstatSync(fd).size);
+  let at = 0;
+  while (at < all.length) {
+    const read = readSync(fd, all, at, all.length - at, at);
+    if (read === 0) break;
+    at += read;
+  }
+  return all.subarray(0, at);
+}
+
+/** What a launch leaves running: the checks and the split of a plan the page already shows. */
+async function checks(args: Args): Promise<number> {
+  const dir = args.values.get("dir");
+  const version = Number(args.values.get("version"));
+  if (dir === undefined) throw new UsageError("checks needs --dir and --version");
+  const session = await openSessionAt(dir);
+  const stored = session.plans().find((p) => p.version === version);
+  if (stored === undefined) return 1;
+  const verdict = validatePlan(session.diff, serializePlanFile(stored.file), { frozen: true });
+  if (!verdict.ok) return 1;
+  const mode = session.checks(stored.version)?.mode ?? "walk";
+  const open = await openOnServer(session, null);
+  await finish(session, open, stored.version, verdict.plan, mode, args);
+  return 0;
+}
+
 /**
  * Shows the reviewer a valid draft's plan first; the syntax checks and the split follow. The
  * validator has already passed it, so a plan it rejects never gets this far.
@@ -1302,7 +1481,7 @@ async function openThenCheck(
   mode: ReviewMode,
   args: Args,
   draft: ValidDraft,
-): Promise<{ readonly hosted: Hosted; readonly outcome: "ok" | "fix" }> {
+): Promise<{ readonly hosted: Hosted; readonly outcome: Outcome }> {
   // Bad --syntax or --sign flags stop here, before a page opens.
   syntaxOverride(args);
   signMode(args);
@@ -1317,12 +1496,12 @@ async function openThenCheck(
   const hosted = await hostReview(session, mode, args, prepare, reportSaved);
   if (hosted.kind !== "elsewhere" || frozen.version === null) return { hosted, outcome: "ok" };
   for (const w of draft.warnings) say(formatWarning(w));
-  const outcome = await finish(session, hosted, frozen.version, draft.prepared, mode, args);
+  const outcome = await runChecks(session, hosted, frozen.version, draft.prepared, mode, args);
   return { hosted, outcome };
 }
 
 /** Finishes the checks a follow-me that was stopped in the middle left behind. */
-async function resume(session: Session, open: Open | null, args: Args): Promise<"ok" | "fix"> {
+async function resume(session: Session, open: Open | null, args: Args): Promise<Outcome> {
   const latest = session.plans().at(-1);
   if (latest === undefined) return "ok";
   const record = session.checks(latest.version);
@@ -1330,7 +1509,7 @@ async function resume(session: Session, open: Open | null, args: Args): Promise<
   const verdict = validatePlan(session.diff, serializePlanFile(latest.file), { frozen: true });
   if (!verdict.ok) return "ok";
   say(`finishing the checks of plan v${latest.version}, which a stopped follow-me left`);
-  return finish(session, open, latest.version, verdict.plan, record.mode, args);
+  return runChecks(session, open, latest.version, verdict.plan, record.mode, args);
 }
 
 /** The record of a version whose files did not parse, or whose split could not be written. */
@@ -1340,8 +1519,31 @@ function unfinished(session: Session, version: PlanVersion) {
 }
 
 /** The `next:` step while the open plan has files that do not parse. */
-function fixStep(session: Session, cwd: string): string {
-  return `${STILL_WORKING}; fix ${relative(cwd, session.draftPath)} so every file parses, then run follow-me again; the page takes it as a new plan version and keeps the comments`;
+function fixStep(session: Session, cwd: string, submitted = false): string {
+  const draft = relative(cwd, session.draftPath);
+  const step = `fix ${draft} so every file parses, then ${runAgain(session)}; the page takes it as a new plan version and keeps the comments`;
+  if (wakingAgent() !== null) return `${step}; ${again(session)}`;
+  return submitted ? step : `${STILL_WORKING}; ${step}`;
+}
+
+/** The split that could not be written, and what writes it. */
+function notWritten(session: Session, why: string): string {
+  return `${splitBranch(session)} was not written: ${why}; fix it, then run ${command(session, "apply")}`;
+}
+
+/** Where the checks of the plan on the page stand, when there is something to say. */
+function sayChecks(session: Session, version: PlanVersion): void {
+  if (underway(session.checks(version))) {
+    say(`the checks of plan v${version} are still running`);
+    return;
+  }
+  const record = unfinished(session, version);
+  if (record === null || record.blocked || record.failure === null) return;
+  say(
+    record.mode === "split"
+      ? notWritten(session, record.failure)
+      : `checks failed: ${record.failure}`,
+  );
 }
 
 /** How long a report waits for another follow-me that is still writing the split. */
@@ -1364,8 +1566,7 @@ async function sayUnwritten(session: Session, version: PlanVersion): Promise<voi
   }
   const record = unfinished(session, version);
   if (record === null || record.mode !== "split") return;
-  const why = record.failure ?? "some files do not parse";
-  say(`${splitBranch(session)} was not written: ${why}; fix it, then run follow-me apply`);
+  say(notWritten(session, record.failure ?? "some files do not parse"));
 }
 
 /**
@@ -1384,7 +1585,7 @@ async function takeFix(
   const draft = draftState(session);
   const shown = session.plans().find((p) => p.version === version);
   if (draft.kind === "valid" && draft.prepared.hash !== shown?.hash) {
-    return swapOpenPage(session, open, args, cwd);
+    return swapOpenPage(session, open, args, cwd, false);
   }
   if (args.flags.has("allow-syntax-errors") && shown !== undefined) {
     const verdict = validatePlan(session.diff, serializePlanFile(shown.file), { frozen: true });
@@ -1392,7 +1593,7 @@ async function takeFix(
     return null;
   }
   if (draft.kind !== "invalid") return null;
-  next(`fix the draft, then run follow-me again; ${STILL_WORKING}`);
+  next(then(`fix the draft, then ${runAgain(session)}`));
   return 1;
 }
 
@@ -1405,6 +1606,7 @@ async function swapOpenPage(
   open: Open,
   args: Args,
   cwd: string,
+  submitted: boolean,
 ): Promise<number> {
   const draft = draftState(session);
   if (draft.kind !== "valid") return 1;
@@ -1428,13 +1630,13 @@ async function swapOpenPage(
   }
   for (const w of draft.warnings) say(formatWarning(w));
   const page = { port: open.port, summary: swapped };
-  if ((await finish(session, page, version, draft.prepared, mode, args)) === "fix") {
-    next(fixStep(session, cwd));
+  if ((await runChecks(session, page, version, draft.prepared, mode, args)) === "fix") {
+    next(fixStep(session, cwd, submitted));
     return 1;
   }
-  next(
-    `${STILL_WORKING}; reply on each changed thread with follow-me reply <id> --body "<what changed and where>", then run follow-me again`,
-  );
+  const reply = command(session, 'reply <id> --body "<what changed and where>"');
+  const step = `reply on each changed thread with ${reply}, then ${again(session)}`;
+  next(submitted ? step : during(step));
   return 0;
 }
 
@@ -1444,70 +1646,17 @@ function promptHandoff(session: Session, cwd: string, mode: ReviewMode, args: Ar
   const prompt = relative(cwd, session.promptPath);
   const draft = relative(cwd, session.draftPath);
   say(`wrote ${prompt}`);
-  next(`write ${draft} from ${prompt}, then run follow-me again`);
+  next(`write ${draft} from ${prompt}, then ${runAgain(session)}`);
   return 0;
 }
 
 /**
- * Where the last `follow-me` stopped reading this hosted session. seq is a position in one
- * server's log, so it only counts while the log is the same (id and openedAt); seen holds every
- * comment and reply id already read, which survives a restarted server that numbers its replay
- * afresh.
+ * --wait, else how long one call listens. A Claude Code session is woken by `follow-me wait`, so
+ * its calls return at once.
  */
-type Cursor = {
-  readonly session: string;
-  readonly seq: number;
-  readonly seen: ReadonlySet<string>;
-};
-
-function cursorPath(session: Session): string {
-  return join(session.dir, "cursor.json");
-}
-
-function logOf(summary: HostedSummary): string {
-  return `${summary.id}@${summary.openedAt}`;
-}
-
-function readCursor(session: Session, summary: HostedSummary): Cursor {
-  refuseStateLinks(cursorPath(session));
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(cursorPath(session), "utf8"));
-  } catch {
-    raw = null;
-  }
-  const { session: log, seq, seen: ids } = isFields<"session" | "seq" | "seen">(raw) ? raw : {};
-  const seen = new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : []);
-  const counts =
-    log === logOf(summary) && typeof seq === "number" && Number.isInteger(seq) && seq >= 0;
-  return { session: logOf(summary), seq: counts ? seq : 0, seen };
-}
-
-const ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789_";
-const LOG_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-@.:+";
-const CURSOR_ID = /^[a-z]_[a-z0-9]+$/;
-const CURSOR_LOG = /^[\w-]+@[\w.:+-]+$/;
-
-/** The cursor holds data the server sent, so only ids and a log name of the expected shape are written. */
-function writeCursor(session: Session, cursor: Cursor): void {
-  const { session: log, seq, seen } = cursor;
-  if (!CURSOR_LOG.test(log) || !Number.isInteger(seq))
-    throw new Error(`refusing to save the cursor for ${log}`);
-  const ids = [...seen].filter((id) => CURSOR_ID.test(id)).map((id) => plainText(id, ID_CHARS));
-  const saved = { session: plainText(log, LOG_CHARS), seq: plainNumber(seq), seen: ids };
-  refuseStateLinks(cursorPath(session));
-  writeFileSync(cursorPath(session), `${JSON.stringify(saved)}\n`);
-}
-
-/** The comment or reply id an event first carries, or null for events without one. */
-function saidId(event: ServerEvent): string | null {
-  if (event.type === "comment") return event.comment.id;
-  return event.type === "reply" ? event.reply.id : null;
-}
-
-function waitOf(args: Args): number {
+function waitOf(args: Args, agent: string | null): number {
   const raw = args.values.get("wait");
-  if (raw === undefined) return ENTRY_WAIT_SECONDS;
+  if (raw === undefined) return agent === null ? ENTRY_WAIT_SECONDS : 0;
   const seconds = Number(raw);
   if (!Number.isFinite(seconds) || seconds < 0) {
     throw new UsageError(`--wait ${raw} is not a number of seconds`);
@@ -1519,39 +1668,90 @@ function waitOf(args: Args): number {
 const ENTRY_WAIT_SECONDS = 90;
 const MAX_ENTRY_WAIT_SECONDS = 300;
 
+function placeOf(session: Session): Place {
+  return { root: session.root, branch: session.anchor.branch };
+}
+
+/** A command for this review that works from anywhere: it names the repository and the branch. */
+function command(session: Session, args = ""): string {
+  return `\`${commandFor(placeOf(session), args)}\``;
+}
+
+/** A second command of the same line, which the first one's `cd` already placed. */
+function alsoRun(session: Session, args: string): string {
+  return `\`${commandOn(placeOf(session), args)}\``;
+}
+
+/** The entry again, to act on what the agent just did rather than to listen. */
+function runAgain(session: Session): string {
+  return `run ${command(session)} again`;
+}
+
+/** How the agent goes on hearing the reviewer: its background listener, or another call. */
+function again(session: Session): string {
+  const agent = wakingAgent();
+  if (agent === null) return runAgain(session);
+  return isListening(agent, session.dir)
+    ? "the listener wakes you when the reviewer posts"
+    : startListener(placeOf(session));
+}
+
+/** How an agent that is woken answers: it starts its listener first, unless one is running. */
+function answering(session: Session, reply: string): string {
+  const agent = wakingAgent();
+  if (agent !== null && isListening(agent, session.dir)) {
+    return `answer with ${command(session, reply)}; ${again(session)}`;
+  }
+  return `first ${again(session)}, then answer with ${alsoRun(session, reply)}`;
+}
+
+/** A step said during a review: where nothing wakes the agent, it is told the reviewer is there. */
+function during(step: string): string {
+  return wakingAgent() === null ? `${STILL_WORKING}; ${step}` : step;
+}
+
+/** The same, said after the step. */
+function then(step: string): string {
+  return wakingAgent() === null ? `${step}; ${STILL_WORKING}` : step;
+}
+
 /** The step that names the oldest drawing request the agent has not answered, or null. */
-async function drawingStep(port: number, summary: HostedSummary): Promise<string | null> {
-  const [first] = await fetchWaitingDrawings(port, summary);
+async function drawingStep(session: Session, open: Open): Promise<string | null> {
+  const [first] = await fetchWaitingDrawings(open.port, open.summary);
   if (first === undefined) return null;
-  return `${STILL_WORKING}; ${first} waits for your diagram: follow-me reply ${first} --diagram <file>, then run follow-me again`;
+  const reply = command(session, `reply ${first} --diagram <file>`);
+  return during(`${first} waits for your diagram: ${reply}, then ${again(session)}`);
 }
 
 /** The per-test step while a state map waits for it, said as a `next:` of the listening loop. */
-async function testsStep(session: Session, open: Open, cwd: string): Promise<string | null> {
+async function testsStep(session: Session, open: Open): Promise<string | null> {
   if (!(await mapWantsTests(session, open))) return null;
-  return `${STILL_WORKING}; ${perTestStep(session, cwd)}; then run follow-me again`;
+  return during(`${perTestStep(session)}; then ${again(session)}`);
 }
 
 /**
- * Where the agent writes lcov files, relative to cwd: inside the session, which `.follow-me/`'s
- * own .gitignore hides and which goes when the session goes, so no run leaves a file in the repo.
+ * Where the agent writes lcov files, relative to the repository: inside the session, which
+ * `.follow-me/`'s own .gitignore hides and which goes when the session goes, so no run leaves a
+ * file in the repo.
  */
-function lcovDir(session: Session, cwd: string): string {
+function lcovDir(session: Session): string {
   const dir = join(session.dir, "lcov");
   refuseStateLinks(dir);
   mkdirSync(dir, { recursive: true });
-  return relative(cwd, dir);
+  return relative(session.root, dir);
 }
 
 /** The aggregate run to take when a review opens. */
-function coverageStep(session: Session, cwd: string): string {
-  return `if the project has tests, run them with coverage at the tip, lcov to ${lcovDir(session, cwd)}/all.info, and pass it to follow-me coverage`;
+function coverageStep(session: Session): string {
+  const lcov = `${lcovDir(session)}/all.info`;
+  return `if the project has tests, run them with coverage at the tip, lcov to ${lcov}, and pass it to ${command(session, `coverage ${lcov}`)}`;
 }
 
 /** The per-test runs a state map needs for its badges and its "Not driven" list. */
-function perTestStep(session: Session, cwd: string): string {
-  const dir = lcovDir(session, cwd);
-  return `the state machine needs one coverage run per test: follow-me coverage --reset, then for each test run it alone with lcov to ${dir}/<n>.info and follow-me coverage ${dir}/<n>.info --test "<test name>" --at <path:line where it is declared>`;
+function perTestStep(session: Session): string {
+  const dir = lcovDir(session);
+  const one = `coverage ${dir}/<n>.info --test "<test name>" --at <path:line where it is declared>`;
+  return `the state machine needs one coverage run per test: ${command(session, "coverage --reset")}, then for each test run it alone with lcov to ${dir}/<n>.info and ${alsoRun(session, one)}`;
 }
 
 /** Whether a reply of the hosted review carries a state map while no run has per-test detail. */
@@ -1568,77 +1768,264 @@ function blockedStep(session: Session, version: PlanVersion, cwd: string): strin
 }
 
 /**
+ * What an event is quoted from: the shown plan on the diff it was made on, which is not the
+ * session's once the branch has moved and the page has not swapped yet.
+ */
+async function quotingContext(session: Session, version: PlanVersion) {
+  const stored = session.plans().find((p) => p.version === version);
+  const diff = (stored && (await diffOfPlan(session, stored))) ?? session.diff;
+  const verdict = stored && validatePlan(diff, serializePlanFile(stored.file), { frozen: true });
+  return { commits: verdict?.ok ? verdict.plan.commits : [], units: diff.units };
+}
+
+/** Threads the reviewer spoke last on, so a replaced or forgetful agent still sees them. */
+async function sayUnanswered(
+  session: Session,
+  open: Open,
+  printed: readonly ServerEvent[],
+): Promise<void> {
+  const just = new Set(
+    printed.map((e) =>
+      e.type === "comment" ? e.comment.id : e.type === "reply" ? e.commentId : null,
+    ),
+  );
+  const owed = await fetchUnanswered(open.port, open.summary, owedIn(session.dir));
+  const waiting = owed.filter((id) => !just.has(id));
+  if (waiting.length === 0) return;
+  const named = waiting.slice(0, 8).join(", ");
+  const more = waiting.length > 8 ? ` and ${waiting.length - 8} more` : "";
+  say(`no reply yet: ${named}${more}`);
+}
+
+/** What is left to say once the cursor's lock is let go: it may take a while. */
+type Later = () => Promise<number>;
+
+/**
+ * Prints what the reviewer did and returns the exit code, or null when there is nothing to print
+ * and the call still has time to wait. `more` says another step follows in this call, which then
+ * has the only `next:` line.
+ */
+async function showNews(
+  session: Session,
+  open: Open,
+  events: readonly ServerEvent[],
+  news: readonly ServerEvent[],
+  last: boolean,
+  cwd: string,
+  more = false,
+): Promise<number | Later | null> {
+  const { port, summary } = open;
+  let version = summary.version;
+  for (const event of events) if (event.type === "version") version = event.version;
+  if (news.length === 0) {
+    if (!last) return null;
+    await sayUnanswered(session, open, []);
+    sayChecks(session, version);
+    const listening = wakingAgent() === null ? " to keep listening" : "";
+    next(
+      blockedStep(session, version, cwd) ??
+        (await drawingStep(session, open)) ??
+        (await testsStep(session, open)) ??
+        during(`${again(session)}${listening}`),
+    );
+    return 0;
+  }
+  const ctx = await quotingContext(session, version);
+  const ended = news.some((e) => e.type === "ended");
+  const done = ended || news.some((e) => e.type === "submitted");
+  // The report that follows quotes every comment, so the digest only says what else happened.
+  const shown = done ? news.filter((e) => !isCommentEvent(e)) : news;
+  process.stdout.write(renderEvents(shown, ctx));
+  await postPickup(port, summary, threadsOf(news));
+  if (done) {
+    say();
+    if (ended) {
+      const stored = reviewsOf(session).find((r) => r.version === version);
+      if (stored !== undefined) return () => finished(session, stored);
+    }
+    process.stdout.write(await fetchReport(port, summary));
+    say();
+    if (more) return 0;
+    return async () => {
+      // It may wait for the split, which must not hold the cursor's lock.
+      await sayUnwritten(session, version);
+      // A submitted review is still open, and the reviewer may come back to it.
+      const stay = !ended && wakingAgent() !== null ? `; page still open: ${again(session)}` : "";
+      next(`done; the user can port it with ${command(session, "report --json")}${stay}`);
+      return 0;
+    };
+  }
+  await sayUnanswered(session, open, news);
+  if (more) return 0;
+  sayChecks(session, version);
+  const answer = 'reply <id> --body "<markdown>" [--diagram file]';
+  next(
+    blockedStep(session, version, cwd) ??
+      (await drawingStep(session, open)) ??
+      (await testsStep(session, open)) ??
+      (wakingAgent() === null
+        ? `${STILL_WORKING}; answer with ${command(session, answer)}, then ${runAgain(session)}`
+        : answering(session, answer)),
+  );
+  return 0;
+}
+
+/**
  * Listens to the hosted review for up to --wait seconds and prints what the reviewer did. It
  * returns at once with news, and with the report when the reviewer submitted or ended the review.
  */
 async function listen(session: Session, open: Open, args: Args, cwd: string): Promise<number> {
-  const { port, summary } = open;
-  const waitMs = waitOf(args) * 1000;
-  const deadline = Date.now() + waitMs;
-  let cursor = readCursor(session, summary);
-  let version = summary.version;
+  const agent = wakingAgent();
+  if (agent !== null) {
+    const fresh = { held: false, quiet: 0, rested: false };
+    rememberReview(agent, session.dir, session.anchor.branch, fresh);
+  }
+  const deadline = Date.now() + waitOf(args, agent) * 1000;
+  let since = readCursor(session.dir, open.summary).seq;
   for (;;) {
     const left = Math.max(0, deadline - Date.now());
-    let batch: Awaited<ReturnType<typeof pollEvents>>;
-    try {
-      batch = await pollEvents(port, summary, cursor.seq, Math.min(left, POLL_MS));
-    } catch (error) {
-      if (!(error instanceof RegistrationError)) throw error;
-      // The log restarted under us (a new server); read it from the start.
-      cursor = { ...cursor, seq: 0 };
-      writeCursor(session, cursor);
-      continue;
-    }
-    const fresh = batch.events.filter((e) => {
-      const id = saidId(e);
-      return id === null || !cursor.seen.has(id);
-    });
-    const seen = new Set(cursor.seen);
-    for (const event of batch.events) {
-      const id = saidId(event);
-      if (id !== null) seen.add(id);
-    }
-    cursor = { ...cursor, seq: batch.seq, seen };
-    writeCursor(session, cursor);
-    for (const event of batch.events) if (event.type === "version") version = event.version;
-    const news = fresh.filter(isNews);
-    if (news.length > 0) {
-      const ctx = { commits: projectedCommits(session, version), units: session.diff.units };
-      const ended = news.some((e) => e.type === "ended");
-      const done = ended || news.some((e) => e.type === "submitted");
-      // The report that follows quotes every comment, so the digest only says what else happened.
-      const shown = done ? news.filter((e) => !isCommentEvent(e)) : news;
-      process.stdout.write(renderEvents(shown, ctx));
-      if (done) {
-        say();
-        if (ended) {
-          const stored = reviewsOf(session).find((r) => r.version === version);
-          if (stored !== undefined) return finished(session, stored);
-        }
-        process.stdout.write(await fetchReport(port, summary));
-        say();
-        await sayUnwritten(session, version);
-        next("done; the user can port it with follow-me report --json");
-        return 0;
-      }
-      next(
-        blockedStep(session, version, cwd) ??
-          (await drawingStep(port, summary)) ??
-          (await testsStep(session, open, cwd)) ??
-          `${STILL_WORKING}; answer with follow-me reply <id> --body "<markdown>" [--diagram file], then run follow-me again`,
-      );
-      return 0;
-    }
-    if (left <= 0) {
-      next(
-        blockedStep(session, version, cwd) ??
-          (await drawingStep(port, summary)) ??
-          (await testsStep(session, open, cwd)) ??
-          `${STILL_WORKING}; run follow-me again to keep listening`,
-      );
-      return 0;
-    }
+    const batch = await readLog(open, since, Math.min(left, POLL_MS));
+    since = batch.seq;
+    if (left > 0 && !hasNews(session.dir, open, batch.events)) continue;
+    const shown = await takeNews(session.dir, open, (events, news) =>
+      showNews(session, open, events, news, left === 0, cwd),
+    );
+    if (shown === null) continue;
+    const code = typeof shown === "number" ? shown : await shown();
+    // Without a background listener, the page holds "listening" until the next call.
+    if (agent === null) await postHandoff(open.port, open.summary);
+    return code;
   }
+}
+
+const WAIT_SECONDS = 7_100;
+
+/** The one line a listener ends on. Only a review that is there is ever named for reading. */
+function heardLine(heard: Heard | "stopped" | "rested", place: Place): string {
+  const run = (args = "") => `\`${commandFor(place, args)}\``;
+  switch (heard) {
+    case "news":
+      return `news on the page: run ${run()}, then \`${commandOn(place, "wait")}\` in the background again`;
+    case "ended":
+      return `the review ended: run ${run("report")}`;
+    case "checks":
+      return `the plan on the page did not pass its checks: run ${run()}`;
+    case "quiet":
+      return `nothing new yet: start ${run("wait")} in the background again`;
+    case "rested":
+      return `three listeners heard nothing, so listening stopped. Start no other; ${run()} picks it up when the user is back`;
+    case "gone":
+      return `the review is no longer on the server: run ${run()}`;
+    case "stopped":
+      return "the review server was stopped: nothing to listen for. Ask the user before reopening it";
+    case "off":
+      return "stopped listening";
+  }
+}
+
+/**
+ * The review a `wait` is for: the branch's, or, for a bare one on a branch with none, the only one
+ * this agent watches in the repository. Null after saying there is nothing to listen for.
+ */
+async function reviewToWaitFor(
+  cwd: string,
+  asked: string | undefined,
+  agent: string | null,
+): Promise<{ readonly dir: string; readonly place: Place } | null> {
+  const dir = await sessionDirOf(cwd, asked);
+  const root = dirname(dirname(dir));
+  const branch = branchOfSession(dir);
+  if (branch !== null) return { dir, place: { root, branch } };
+  const others = (agent === null ? [] : reviewsOfAgent(agent)).filter(
+    (w) => dirname(dirname(w.dir)) === root && branchOfSession(w.dir) !== null,
+  );
+  const [only, more] = others;
+  if (asked === undefined && only !== undefined && more === undefined) {
+    return { dir: only.dir, place: { root, branch: only.branch } };
+  }
+  const yours = others.map((w) => `\`${commandFor({ root, branch: w.branch }, "wait")}\``);
+  const offer = yours.length === 0 ? "" : `. Yours: ${yours.join(", ")}`;
+  say(`follow-me: no review of ${asked ?? basename(dir)} here; nothing to listen for${offer}`);
+  return null;
+}
+
+/**
+ * The background listener. It exits as soon as the reviewer does something nobody has read, which
+ * wakes the agent, and reads nothing itself: `follow-me` does that.
+ */
+async function wait(cwd: string, args: Args): Promise<number> {
+  const agent = wakingAgent();
+  if (args.flags.has("off")) {
+    if (agent !== null) forgetAgent(agent);
+    say("follow-me: no longer listening for this agent");
+    return 0;
+  }
+  const found = await reviewToWaitFor(cwd, args.values.get("branch"), agent);
+  if (found === null) return 0;
+  const { dir, place } = found;
+  const seconds = timeoutOf(args) ?? WAIT_SECONDS;
+  let release = () => {};
+  if (agent !== null) {
+    rememberReview(agent, dir, place.branch, { held: false, rested: false });
+    release = markListening(agent, dir);
+  }
+  const hostPid = Number(process.env["CLAUDE_PID"]);
+  try {
+    const heard = await awaitNews(dir, {
+      timeoutMs: seconds * 1000,
+      agent,
+      hostPid: agent !== null && hostPid > 0 ? hostPid : null,
+      restart: async () => reviveApart(dir),
+    });
+    say(`follow-me: ${heardLine(await settle(heard, dir, place, agent), place)}`);
+    return 0;
+  } finally {
+    release();
+  }
+}
+
+/** What a listener's result means for the agent, and what it leaves on record. */
+async function settle(
+  heard: Heard,
+  dir: string,
+  place: Place,
+  agent: string | null,
+): Promise<Heard | "stopped" | "rested"> {
+  if (heard === "gone") {
+    if (latestPlanReviewed(dir)) return "ended";
+    // A server that died leaves its record; one stopped on purpose takes it along.
+    return readServerRecord(stateDir()) === null ? "stopped" : "gone";
+  }
+  if (agent === null) return heard;
+  if (heard === "news") rememberReview(agent, dir, place.branch, { quiet: 0 });
+  if (heard !== "quiet") return heard;
+  return (await countQuiet(agent, dir, place.branch)) ? "rested" : "quiet";
+}
+
+/**
+ * Restarts a dead review server from a short-lived child, so the server is nobody's child when the
+ * harness ends the listener along with what it started.
+ */
+function reviveApart(dir: string): void {
+  const script = process.argv[1];
+  if (script === undefined) return;
+  const args = [...process.execArgv, script, "server", "revive", "--dir", dir];
+  spawnSync(process.execPath, args, { stdio: "ignore", timeout: REVIVE_MS });
+}
+
+const REVIVE_MS = 20_000;
+
+/** The hooks the skill carries for Claude Code. Never fails the turn it runs in. */
+async function hook(): Promise<number> {
+  try {
+    const chunks: Buffer[] = [];
+    for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
+    const answer = await guardStop(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    if (answer !== null) say(answer);
+  } catch (error) {
+    console.error(`follow-me hook: ${error instanceof Error ? error.message : error}`);
+  }
+  return 0;
 }
 
 /**
@@ -1650,16 +2037,26 @@ async function entry(cwd: string, args: Args): Promise<number> {
   syncSkills(homedir(), say);
   const session = await openFresh(cwd, args);
   const hosted = (await openOnServer(session, null)) ?? (await revive(session));
-  if ((await resume(session, hosted, args)) === "fix") {
+  // Where the agent listens in the background, the listening lines below say what to fix.
+  if ((await resume(session, hosted, args)) === "fix" && wakingAgent() === null) {
     next(fixStep(session, cwd));
     return 1;
   }
   const mode = hosted?.summary.mode ?? (await entryMode(session, args));
   const moved = await sinceLastPlan(session);
   if (moved !== null) {
-    const handed = evolveHandoff(session, cwd, mode, args, moved, hosted !== null);
+    let submitted = false;
+    // What the reviewer said must not wait for the new plan.
+    if (hosted !== null) {
+      await takeNews(session.dir, hosted, async (events, news) => {
+        submitted = news.some((e) => e.type === "submitted" || e.type === "ended");
+        if (news.length === 0) return null;
+        return showNews(session, hosted, events, news, false, cwd, true);
+      });
+    }
+    const handed = evolveHandoff(session, cwd, mode, args, moved, hosted !== null, submitted);
     if (handed !== null) return handed;
-    if (hosted !== null) return swapOpenPage(session, hosted, args, cwd);
+    if (hosted !== null) return swapOpenPage(session, hosted, args, cwd, submitted);
   }
   if (hosted !== null) {
     return (await takeFix(session, hosted, args, cwd)) ?? listen(session, hosted, args, cwd);
@@ -1667,7 +2064,7 @@ async function entry(cwd: string, args: Args): Promise<number> {
 
   const state = draftState(session);
   if (state.kind === "invalid") {
-    next("fix the draft, then run follow-me again");
+    next(`fix the draft, then ${runAgain(session)}`);
     return 1;
   }
   const done = reviewedPlan(session);
@@ -1682,7 +2079,7 @@ async function entry(cwd: string, args: Args): Promise<number> {
 
   const detached = { ...args, flags: new Set([...args.flags, "detach"]) };
   let result: Hosted;
-  let outcome: "ok" | "fix" = "ok";
+  let outcome: Outcome = "ok";
   if (state.kind === "valid") {
     ({ hosted: result, outcome } = await openThenCheck(session, mode, detached, state));
   } else {
@@ -1696,12 +2093,13 @@ async function entry(cwd: string, args: Args): Promise<number> {
     const stored = reviewsOf(session).find((r) => r.version === result.summary.version);
     if (stored !== undefined) return finished(session, stored);
   }
-  if (session.coverage() === null) next(coverageStep(session, cwd));
-  if (outcome === "fix") {
+  if (session.coverage() === null) next(coverageStep(session));
+  if (outcome === "fix" && wakingAgent() === null) {
     next(fixStep(session, cwd));
     return 1;
   }
-  say("follow-me is interactive: keep running it until it prints the report");
+  if (wakingAgent() === null)
+    say("follow-me is interactive: keep running it until it prints the report");
   return listen(session, result, args, cwd);
 }
 
@@ -1923,7 +2321,7 @@ async function coverage(cwd: string, args: Args): Promise<number> {
     say(`running total of ${plural(recorded.tests.size, "test")}: ${total}`);
   }
   if (test === undefined && open !== null && (await mapWantsTests(session, open))) {
-    next(`${perTestStep(session, cwd)}; then run follow-me again`);
+    next(`${perTestStep(session)}; then ${again(session)}`);
   }
   return 0;
 }
@@ -1951,27 +2349,17 @@ function isCommentEvent(event: ServerEvent): boolean {
   return event.type === "comment" || event.type === "comment-updated";
 }
 
-/**
- * Events the reviewer caused; the agent's own replies, explanations, version swaps, checks and
- * coverage are not news, and neither is a dismissed offer, which asks nothing of the agent.
- */
-function isNews(event: ServerEvent): boolean {
-  if (event.type === "version" || event.type === "coverage") return false;
-  if (event.type === "checks") return false;
-  if (event.type === "offer-dismissed") return false;
-  if (event.type === "comment" || event.type === "comment-updated") {
-    return event.comment.author !== "agent";
-  }
-  return !(event.type === "reply" && event.reply.author === "agent");
-}
-
-const POLL_MS = 25_000;
 const DEFAULT_WATCH_SECONDS = 90;
 
+/** An agent that forgot `--branch` is pointed at its own review, never told to start one. */
 function notOpen(session: Session): number {
-  console.error(
-    `follow-me: ${session.anchor.branch} is not open on the review server; run \`follow-me review\` first`,
-  );
+  const agent = wakingAgent();
+  const yours = (agent === null ? [] : reviewsOfAgent(agent))
+    .filter((w) => dirname(dirname(w.dir)) === session.root && w.dir !== session.dir)
+    .map((w) => `--branch ${shellWord(w.branch)}`);
+  const hint =
+    yours.length === 0 ? "run `follow-me review` first" : `yours takes ${yours.join(" or ")}`;
+  console.error(`follow-me: ${session.anchor.branch} is not open on the review server; ${hint}`);
   return 1;
 }
 
@@ -2024,8 +2412,8 @@ async function watch(cwd: string, args: Args): Promise<number> {
       process.stdout.write(renderEvents(news, ctx));
       next(
         news.some((e) => e.type === "ended")
-          ? "follow-me report"
-          : `follow-me reply <comment> --body <text>, or write a new draft and apply; then follow-me watch --since ${since}`,
+          ? command(session, "report")
+          : `${command(session, "reply <comment> --body <text>")}, or write a new draft and apply; then ${alsoRun(session, `watch --since ${since}`)}`,
       );
     }
     return 0;
@@ -2059,15 +2447,17 @@ async function reply(cwd: string, args: Args): Promise<number> {
     ...(map === undefined ? {} : { map }),
     ...(refs.length === 0 ? {} : { refs }),
   });
+  markOwed(session.dir, commentId, args.flags.has("interim"));
   say(`replied ${id} to ${commentId}`);
   if (map !== undefined && (session.coverage()?.tests.size ?? 0) === 0) {
-    next(`${perTestStep(session, cwd)}; then run follow-me again; ${STILL_WORKING}`);
-  } else next(`run follow-me again; ${STILL_WORKING}`);
+    next(then(`${perTestStep(session)}; then ${again(session)}`));
+  } else next(then(again(session)));
   return 0;
 }
 
 const REPLY_USAGE = `usage: follow-me reply <commentId> --body <text> [--diagram <file> [--map <file>]]
-       follow-me reply <commentId> --diagram <file> [--map <file>] [--body <text>]`;
+       follow-me reply <commentId> --diagram <file> [--map <file>] [--body <text>]
+  --interim says the answer is still to come, so the thread stays in the reminders`;
 
 /** A map path as git names it: the JSON's UTF-8 text as the bytes git prints, read as latin1. */
 function repoPathOf(typed: string): RepoPath {
@@ -2283,7 +2673,7 @@ async function explain(cwd: string, args: Args): Promise<number> {
     ...(refs.length === 0 ? {} : { refs }),
   });
   say(`explained ${id}`);
-  next(`run follow-me again; ${STILL_WORKING}`);
+  next(then(again(session)));
   return 0;
 }
 
@@ -2451,6 +2841,13 @@ async function serverCommand(argv: readonly string[]): Promise<number> {
       parseArgs(rest, {});
       const stopped = await stopServer(home);
       say(stopped === null ? "no server running" : `stopped server pid ${stopped.pid}`);
+      return 0;
+    }
+    // What a listener runs after its server died; not meant to be typed.
+    case "revive": {
+      const dir = parseArgs(rest, { values: ["dir"] }).values.get("dir");
+      if (dir === undefined) throw new UsageError("server revive needs --dir");
+      await revive(await openSessionAt(dir));
       return 0;
     }
     // What `--detach` runs in the background; not meant to be typed.
@@ -2657,8 +3054,24 @@ export async function main(argv: readonly string[], cwd: string): Promise<number
         const spec = { values: ["since", "timeout", "branch"], flags: ["json", "follow"] };
         return await watch(cwd, parseArgs(rest, spec));
       }
-      case "reply":
-        return await reply(cwd, parseArgs(rest, { values: ["body", "diagram", "map", "branch"] }));
+      case "wait": {
+        const spec = { values: ["timeout", "branch"], flags: ["off"] };
+        return await wait(cwd, parseArgs(rest, spec));
+      }
+      case "checks": {
+        const spec = {
+          values: ["dir", "version", "syntax", "name"],
+          flags: ["allow-syntax-errors", "force", "sign", "no-sign"],
+        };
+        return await checks(parseArgs(rest, spec));
+      }
+      case "hook":
+        parseArgs(rest, {});
+        return await hook();
+      case "reply": {
+        const spec = { values: ["body", "diagram", "map", "branch"], flags: ["interim"] };
+        return await reply(cwd, parseArgs(rest, spec));
+      }
       case "explain": {
         const spec = { values: ["commit", "unit", "lines", "body", "diagram", "branch"] };
         return await explain(cwd, parseArgs(rest, spec));

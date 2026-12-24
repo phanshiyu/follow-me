@@ -404,17 +404,19 @@ export async function fetchComments(
 }
 
 /**
- * Drawing requests of the hosted review, accepted offers included, on this version or a carried
- * one, that wait on the agent: the reviewer spoke last on them. Oldest first.
+ * Threads of the hosted review, on this version or a carried one, that wait on the agent: the
+ * reviewer spoke last on them. Oldest first.
  */
-export async function fetchWaitingDrawings(
+async function fetchWaiting(
   port: number,
   summary: HostedSummary,
-): Promise<readonly CommentId[]> {
+  owed: ReadonlySet<string> = new Set(),
+) {
   const state = await call(port, "GET", `${summary.url}api/state`);
   if (!isFields(state)) throw new RegistrationError("the server sent no state");
   const comments = Array.isArray(state["comments"]) ? state["comments"] : [];
   const carried = Array.isArray(state["carried"]) ? state["carried"] : [];
+  const resolved: unknown[] = Array.isArray(state["resolved"]) ? state["resolved"] : [];
   const said = [
     ...comments.map((raw: unknown) => parseComment(raw)),
     ...carried.map((raw: unknown) => {
@@ -424,9 +426,71 @@ export async function fetchWaitingDrawings(
   ];
   return said
     .flatMap((c) => (typeof c === "string" ? [] : [c]))
-    .filter((c) => c.draw === true && (c.replies ?? []).at(-1)?.author !== "agent")
+    .filter((c) => {
+      const last = (c.replies ?? []).at(-1);
+      if (owed.has(c.id)) return true;
+      return last === undefined ? c.author !== "agent" : last.author !== "agent";
+    })
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .map((c) => c.id);
+    .map((c) => ({ id: c.id, draw: c.draw === true, resolved: resolved.includes(c.id) }));
+}
+
+/** Waiting drawing requests, accepted offers included. */
+export async function fetchWaitingDrawings(
+  port: number,
+  summary: HostedSummary,
+): Promise<readonly CommentId[]> {
+  return (await fetchWaiting(port, summary)).filter((c) => c.draw).map((c) => c.id);
+}
+
+/**
+ * Waiting threads the reviewer has not resolved, with those in `owed`, which the agent answered
+ * only with an interim reply.
+ */
+export async function fetchUnanswered(
+  port: number,
+  summary: HostedSummary,
+  owed: ReadonlySet<string> = new Set(),
+): Promise<readonly CommentId[]> {
+  return (await fetchWaiting(port, summary, owed)).filter((c) => !c.resolved).map((c) => c.id);
+}
+
+/**
+ * Asks the page to go on showing the agent as listening while it is between two listeners. A
+ * server from an older build does not know the request, which costs only that.
+ */
+export async function postHandoff(port: number, summary: HostedSummary): Promise<void> {
+  try {
+    await call(port, "POST", `${summary.url}api/handoff`);
+  } catch {
+    return;
+  }
+}
+
+/** Tells the page the agent stopped listening after a long quiet spell. Older servers ignore it. */
+export async function postRest(port: number, summary: HostedSummary): Promise<void> {
+  try {
+    await call(port, "POST", `${summary.url}api/rest`);
+  } catch {
+    return;
+  }
+}
+
+/**
+ * Tells the page which threads an agent has just been handed. A server from an older build
+ * answers 404, which costs only the mark.
+ */
+export async function postPickup(
+  port: number,
+  summary: HostedSummary,
+  ids: readonly string[],
+): Promise<void> {
+  if (ids.length === 0) return;
+  try {
+    await call(port, "POST", `${summary.url}api/pickup`, { ids });
+  } catch {
+    return;
+  }
 }
 
 /** One long poll of the session's event log: what happened after `since`, or nothing at timeout. */
@@ -452,9 +516,11 @@ export async function followEvents(
   summary: HostedSummary,
   since: number,
   onEvent: (event: ServerEvent) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const res = await fetch(
     loopbackUrl(port, `${summary.url}api/events/stream?since=${Number(since)}&agent=1`),
+    signal === undefined ? {} : { signal },
   );
   if (!res.ok || res.body === null) {
     throw new RegistrationError(`GET api/events/stream failed with ${res.status}`);

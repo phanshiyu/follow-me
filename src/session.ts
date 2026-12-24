@@ -694,6 +694,24 @@ export async function extractSession(
 }
 
 /** Opens the session for a branch, creating it on first use. Throws if the branch moved since. */
+/** The branch a session directory is for, or null when nothing was extracted there. */
+export function branchOfSession(dir: string): string | null {
+  return readAnchorIn(dir)?.branch ?? null;
+}
+
+/** Whether the newest plan of a session directory has a finished review. */
+export function latestPlanReviewed(dir: string): boolean {
+  const latest = versions(join(dir, "plans")).at(-1);
+  return (
+    latest !== undefined && versions(join(dir, "reviews")).some((r) => r.version === latest.version)
+  );
+}
+
+/** The directory of a branch's session, without loading its diff, checked like any open. */
+export async function sessionDirOf(repo: string, branch?: string): Promise<string> {
+  return (await locate(repo, branch)).dir;
+}
+
 export async function openSession(
   repo: string,
   opts: { readonly branch?: string; readonly base?: string } = {},

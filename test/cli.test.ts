@@ -49,6 +49,8 @@ function cliIn(t: TestContext, extraEnv: Record<string, string> = {}) {
   // A HOME of the test's own, with no harness in it unless the test lays one out.
   const env = {
     ...process.env,
+    // The suite may run inside Claude Code, where the CLI leaves listening to `follow-me wait`.
+    CLAUDECODE: "",
     HOME: home,
     FOLLOW_ME_HOME: home,
     FOLLOW_ME_IDLE_MS: "200",
@@ -1049,6 +1051,14 @@ test("server stop ends a detached server and releases the sessions it held", asy
   assert.deepEqual(run(repo.dir, "server", "status").out, "no server running\n");
 });
 
+/** A command as the CLI names it for the review of feature in this repo, from anywhere. */
+const named = (dir: string, args = ""): string =>
+  `\`cd ${realpathSync(dir)} && follow-me ${args === "" ? "" : `${args} `}--branch feature\``;
+const rerun = (dir: string): string => `run ${named(dir)} again`;
+
+const RESTARTED =
+  "review server restarted; comments and replies are kept, but a Submit, resolve or edit you had not read is not announced again";
+
 const PLAN_COMMENT = {
   anchor: { kind: "plan" },
   context: { commitMessage: "", path: null },
@@ -1117,8 +1127,8 @@ test("watch prints what the reviewer does and exits 0, and exits 2 when nothing 
     digest.out.startsWith(`- ${id} question on the whole plan\n  Why one big commit?\n`),
     digest.out,
   );
-  assert.ok(digest.out.includes("next: follow-me reply <comment> --body <text>"));
-  assert.ok(digest.out.includes("follow-me watch --since 1"));
+  assert.ok(digest.out.includes(`next: ${named(repo.dir, "reply <comment> --body <text>")},`));
+  assert.ok(digest.out.includes("`follow-me watch --since 1 --branch feature`"));
   assert.equal(run(repo.dir, "watch", "--since", "x").code, 1);
 });
 
@@ -1128,9 +1138,11 @@ test("explain starts an agent thread on the plan, a commit or picked lines, and 
 
   const plan = run(repo.dir, "explain", "--body", "Start here: one commit, everything.");
   assert.equal(plan.code, 0, plan.err);
-  assert.match(
+  assert.ok(
+    plan.out
+      .replace(/c_[a-z2-7]{6}/, "ID")
+      .startsWith(`explained ID\nnext: ${rerun(repo.dir)}; the reviewer is still working\n`),
     plan.out,
-    /^explained c_[a-z2-7]{6}\nnext: run follow-me again; the reviewer is still working\n/,
   );
   const commit = run(repo.dir, "explain", "--commit", "1", "--body", "Why this is one commit.");
   assert.equal(commit.code, 0, commit.err);
@@ -1377,7 +1389,7 @@ test("apply swaps the open page to the new plan in place and keeps the old comme
   assert.ok(applied.out.startsWith(`follow-me review: ${url}\n`), applied.out);
   assert.match(applied.out, /\nunchanged feature-split at /);
   assert.ok(applied.out.includes("the page now shows plan v2; the comments on v1 are saved\n"));
-  assert.ok(applied.out.endsWith("next: run follow-me again; the reviewer is still working\n"));
+  assert.ok(applied.out.endsWith(`next: ${rerun(repo.dir)}; the reviewer is still working\n`));
 
   const state = JSON.parse(await (await fetch(new URL("api/state", url))).text());
   assert.equal(state.version, 2);
@@ -1539,7 +1551,7 @@ test("follow-me with no command walks the states: prompt, issues, review, questi
     `wrote ${join(skillHome, ".claude", "skills", "follow-me", "SKILL.md")}`,
     `wrote ${join(skillHome, ".claude", "skills", "follow-me", "porting.md")}`,
     `wrote ${sub}/prompt.md`,
-    `next: write ${sub}/draft.json from ${sub}/prompt.md, then run follow-me again`,
+    `next: write ${sub}/draft.json from ${sub}/prompt.md, then ${rerun(repo.dir)}`,
     "",
   ]);
   const prompt = readFileSync(join(repo.dir, sub, "prompt.md"), "utf8");
@@ -1553,7 +1565,7 @@ test("follow-me with no command walks the states: prompt, issues, review, questi
   const bad = run(repo.dir);
   assert.equal(bad.code, 1);
   assert.match(bad.out, /is in no commit/);
-  assert.equal(bad.out.endsWith("next: fix the draft, then run follow-me again\n"), true);
+  assert.equal(bad.out.endsWith(`next: fix the draft, then ${rerun(repo.dir)}\n`), true);
 
   writeWholeDraft(repo.dir, repo.base, repo.branch, ids);
   const opened = run(repo.dir, "--no-open", "--wait", "0");
@@ -1563,7 +1575,7 @@ test("follow-me with no command walks the states: prompt, issues, review, questi
   assert.match(opened.out, /created feature-split at [0-9a-f]{12} from plan v1/);
   assert.equal(
     opened.out.endsWith(
-      "follow-me is interactive: keep running it until it prints the report\nnext: the reviewer is still working; run follow-me again to keep listening\n",
+      `follow-me is interactive: keep running it until it prints the report\nnext: the reviewer is still working; ${rerun(repo.dir)} to keep listening\n`,
     ),
     true,
     opened.out,
@@ -1591,14 +1603,14 @@ test("follow-me with no command walks the states: prompt, issues, review, questi
   assert.equal(heard.out.includes("change this"), false);
   assert.equal(
     heard.out.endsWith(
-      'next: the reviewer is still working; answer with follow-me reply <id> --body "<markdown>" [--diagram file], then run follow-me again\n',
+      `next: the reviewer is still working; answer with ${named(repo.dir, 'reply <id> --body "<markdown>" [--diagram file]')}, then ${rerun(repo.dir)}\n`,
     ),
     true,
   );
-  // The next call starts after what it already printed.
+  // The next call starts after what it already printed, and names what nobody has answered.
   assert.equal(
-    run(repo.dir, "--wait", "0").out,
-    "next: the reviewer is still working; run follow-me again to keep listening\n",
+    run(repo.dir, "--wait", "0").out.replace(/c_[a-z2-7]{6}/g, "ID"),
+    `no reply yet: ID, ID\nnext: the reviewer is still working; ${rerun(repo.dir)} to keep listening\n`,
   );
 
   // A comment posted just before Submit is printed once, in the report that follows.
@@ -1610,7 +1622,9 @@ test("follow-me with no command walks the states: prompt, issues, review, questi
   assert.match(submitted.out, /change this/);
   assert.equal(submitted.out.split("one more thing").length, 2, submitted.out);
   assert.equal(
-    submitted.out.endsWith("next: done; the user can port it with follow-me report --json\n"),
+    submitted.out.endsWith(
+      `next: done; the user can port it with ${named(repo.dir, "report --json")}\n`,
+    ),
     true,
   );
 
@@ -1620,7 +1634,9 @@ test("follow-me with no command walks the states: prompt, issues, review, questi
   assert.match(after.out, /^review v1 ended with 3 comments\n/);
   assert.match(after.out, /change this/);
   assert.equal(
-    after.out.endsWith("next: done; the user can port it with follow-me report --json\n"),
+    after.out.endsWith(
+      `next: done; the user can port it with ${named(repo.dir, "report --json")}\n`,
+    ),
     true,
   );
 });
@@ -1642,7 +1658,7 @@ test("follow-me after the branch moved carries the plan over and asks only for t
   const tip = git(repo.dir, "rev-parse", "feature");
   const moved = run(repo.dir, "--no-open", "--wait", "0");
   assert.equal(moved.code, 0, moved.err);
-  const handoff = `wrote ${sub}/prompt.md\nnext: assign the new units in ${sub}/draft.json, then run follow-me again\n`;
+  const handoff = `wrote ${sub}/prompt.md\nnext: assign the new units in ${sub}/draft.json, then ${rerun(repo.dir)}\n`;
   assert.equal(moved.out.endsWith(handoff), true, moved.out);
   const draft = JSON.parse(readFileSync(join(repo.dir, sub, "draft.json"), "utf8"));
   assert.equal(draft.tip, tip);
@@ -1717,7 +1733,7 @@ test("a fix the agent commits while the page is open swaps in with the threads c
   const moved = run(repo.dir, "--wait", "0");
   assert.equal(
     moved.out.endsWith(
-      `next: assign the new units in ${sub}/draft.json, then run follow-me again; the reviewer is still working\n`,
+      `next: assign the new units in ${sub}/draft.json, then ${rerun(repo.dir)}; the reviewer is still working\n`,
     ),
     true,
     moved.out,
@@ -1778,7 +1794,7 @@ test("a fix the agent commits while the page is open swaps in with the threads c
   );
   assert.equal(
     run(repo.dir, "--wait", "0").out,
-    "next: the reviewer is still working; run follow-me again to keep listening\n",
+    `no reply yet: ${kept}\nnext: the reviewer is still working; ${rerun(repo.dir)} to keep listening\n`,
   );
 });
 
@@ -1880,10 +1896,7 @@ test("the report of a review that swapped twice lists everything said on every v
   assert.ok(dead);
   process.kill(dead.pid, "SIGKILL");
   await eventually("the server is gone", () => !isAlive(dead.pid));
-  assert.equal(
-    run(repo.dir, "--wait", "0").out.split("\n")[0],
-    "review server restarted, nothing lost",
-  );
+  assert.equal(run(repo.dir, "--wait", "0").out.split("\n")[0], RESTARTED);
   const restarted = await api("api/state");
   assert.deepEqual(
     restarted.carried.map((c: { comment: { id: string; replies?: unknown[] } }) => [
@@ -2036,7 +2049,7 @@ test("follow-me brings a killed server back on its port and prints only what the
   await eventually("the server is gone", () => !isAlive(dead.pid));
   const back = run(repo.dir, "--wait", "0");
   assert.equal(back.code, 0, back.err);
-  assert.equal(back.out.split("\n")[0], "review server restarted, nothing lost");
+  assert.equal(back.out.split("\n")[0], RESTARTED);
   assert.equal(serverRecord(home)?.port, dead.port);
   assert.match(back.out, /bravo/);
   assert.match(back.out, new RegExp(`${alpha} reviewer replied: alpha, again`));
@@ -2219,20 +2232,21 @@ test("an accepted offer or a drawing request reaches watch and the entry as one 
   assert.equal(watched.out.split("\nnext:")[0], lines.join("\n"));
 
   const waits = (comment: string) =>
-    `next: the reviewer is still working; ${comment} waits for your diagram: follow-me reply ${comment} --diagram <file>, then run follow-me again\n`;
+    `next: the reviewer is still working; ${comment} waits for your diagram: ${named(repo.dir, `reply ${comment} --diagram <file>`)}, then ${rerun(repo.dir)}\n`;
   const heard = run(repo.dir, "--wait", "0");
   assert.equal(heard.out, `${lines.join("\n")}\n${waits(first)}`);
+  const unlisted = () => run(repo.dir, "--wait", "0").out.replace(/^no reply yet: .*\n/, "");
 
   const diagram = join(repo.dir, "machine.mmd");
   writeFileSync(diagram, "stateDiagram-v2\n  Idle --> Dividing\n");
   assert.equal(run(repo.dir, "reply", first, "--diagram", diagram).code, 0);
-  assert.equal(run(repo.dir, "--wait", "0").out, waits(second));
+  assert.equal(unlisted(), waits(second));
   assert.equal(run(repo.dir, "reply", second, "--diagram", diagram, "--body", "Here.").code, 0);
-  assert.equal(run(repo.dir, "--wait", "0").out, waits(third));
+  assert.equal(unlisted(), waits(third));
   assert.equal(run(repo.dir, "reply", third, "--body", "Too small to draw.").code, 0);
   assert.equal(
     run(repo.dir, "--wait", "0").out,
-    "next: the reviewer is still working; run follow-me again to keep listening\n",
+    `next: the reviewer is still working; ${rerun(repo.dir)} to keep listening\n`,
   );
   // The reviewer asks again on the thread, so it waits on the agent again.
   const again = await postJson(url, `api/comments/${third}/replies`, {
@@ -2472,8 +2486,7 @@ test("a file that does not parse is marked on the open page, and a fixed draft s
   assert.equal(opened.code, 1, opened.out + opened.err);
   const [, url] = SESSION_URL.exec(opened.out) ?? [];
   assert.ok(url, opened.out);
-  const fix =
-    "next: the reviewer is still working; fix .follow-me/feature/draft.json so every file parses, then run follow-me again; the page takes it as a new plan version and keeps the comments\n";
+  const fix = `next: the reviewer is still working; fix .follow-me/feature/draft.json so every file parses, then ${rerun(repo.dir)}; the page takes it as a new plan version and keeps the comments\n`;
   assert.ok(opened.out.includes("commit 1: src/guard.js: line 3: SyntaxError"), opened.out);
   assert.ok(opened.out.endsWith(fix), opened.out);
   assert.equal(splitExists(repo.dir), false);
@@ -2539,7 +2552,9 @@ test("a review submitted or ended during the checks still gets its split and its
     assert.deepEqual(await cli.exited, [0, null], cli.out());
     assert.equal(splitExists(repo.dir), true, end);
     assert.ok(
-      cli.out().endsWith("next: done; the user can port it with follow-me report --json\n"),
+      cli
+        .out()
+        .endsWith(`next: done; the user can port it with ${named(repo.dir, "report --json")}\n`),
       cli.out(),
     );
   }

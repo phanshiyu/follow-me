@@ -82,7 +82,7 @@ flowchart LR
   %% fixture-repo.ts to scripts/ and let tests import it through the declared tests -->|test| tooling edge; update CLAUDE.md line 17, which names test/fixture-repo.ts.
   %%
   %% Debt lint cannot report (project observations):
-  %% - cli.ts writes session files itself: cursor.json (cli.ts:1303-1337) and page.json (cli.ts:2401-2413), though types.ts:10 gives .follow-me/ to session. Move both into session.ts.
+  %% - listen.ts and cli.ts write session files themselves: cursor.json and cursor.lock (listen.ts) and page.json (cli.ts rememberPort), though types.ts:10 gives .follow-me/ to session. Move them into session.ts.
   %% - types.ts:11-12 calls comments.ts a pure parser, but it imports parseLoc from coverage.ts, which imports git.ts (coverage.ts:4). Move parseLoc next to refs.ts or diff.ts.
   %%
   %% Not expressible yet (lint cannot check these, review them by hand):
@@ -93,7 +93,7 @@ flowchart LR
   %% - cli.ts holds 2567 lines of command logic; the thin-cli goal (types.ts:20, argv to one call) is not an import rule. Size and file writes are not dependencies.
   %% - types.ts holds no logic ("This file holds no logic"); a function added there would not be flagged.
 
-  %% map cli: src/cli.ts, bin/
+  %% map cli: src/cli.ts, src/listen.ts, bin/
   %% map ui-app: ui/src/App.tsx, ui/src/main.tsx, ui/src/vendor.d.ts
   %% map tooling: scripts/, .claude/, ui/dev/, ui/vite.config.ts, ui/index.html
   %% map tests: test/, src/*.test.ts
