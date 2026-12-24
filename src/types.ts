@@ -711,3 +711,25 @@ export type Candidate = {
   readonly commit: number | null;
   readonly preview: readonly string[];
 };
+
+/** "o<n>" is base line n. An added line has "a<n>" from its plan or "d<n>" from a draft. */
+export type RowId = Brand<string, "RowId">;
+/**
+ * One line of a file across base and every commit: kept from base, or removed or added by a
+ * commit. commit is 0-based, and null for a change no commit has taken yet. A removed base line
+ * and the lines on disk are separate sides, so one id may appear once on each.
+ */
+export type Row =
+  | { readonly op: " "; readonly id: RowId; readonly text: Line }
+  | {
+      readonly op: "-" | "+";
+      readonly id: RowId;
+      readonly text: Line;
+      readonly commit: number | null;
+    };
+/** A file as rows. nextId numbers the next added line a draft brings. */
+export type FileRows = {
+  readonly path: RepoPath;
+  readonly rows: readonly Row[];
+  readonly nextId: number;
+};
