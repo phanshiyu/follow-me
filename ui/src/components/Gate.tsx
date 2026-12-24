@@ -8,12 +8,21 @@ import { useWriteGate } from "../page.tsx";
  * A tooltip on a control, or the control alone when there is nothing to say. Needs a
  * TooltipProvider above it, which ReviewPage gives the whole page.
  */
-export function Tip({ tip, children }: { tip: ReactNode | null; children: ReactNode }) {
+export function Tip({
+  tip,
+  offset = 0,
+  children,
+}: {
+  tip: ReactNode | null;
+  /** Pixels between the control and the tooltip, to clear what sits right beside it. */
+  offset?: number;
+  children: ReactNode;
+}) {
   if (tip === null || tip === undefined || tip === "") return children;
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent>{tip}</TooltipContent>
+      <TooltipContent sideOffset={offset}>{tip}</TooltipContent>
     </Tooltip>
   );
 }

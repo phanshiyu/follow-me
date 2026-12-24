@@ -674,6 +674,7 @@
   --color-ink: var(--ink);
   --color-ink-muted: var(--ink-muted);
   --color-hairline: var(--hairline);
+  --color-spine-track: var(--spine-track);
   --color-rule: var(--rule);
   --color-ochre: var(--ochre);
   --color-ochre-ink: var(--ochre-ink);
@@ -738,6 +739,7 @@
   --ink: oklch(0.24 0.02 60);
   --ink-muted: oklch(0.48 0.02 60);
   --hairline: oklch(0.88 0.015 80);
+  --spine-track: var(--hairline);
   /* A rule that must be seen, such as a control's edge: 3:1 on paper and sheet. */
   --rule: oklch(0.645 0.02 70);
   /* Ochre for big numerals and rules; ochre-ink where it sets small text. */
@@ -794,6 +796,8 @@
   --ink: oklch(0.92 0.015 85);
   --ink-muted: oklch(0.68 0.015 80);
   --hairline: oklch(0.3 0.01 60);
+  /* The hairline is too faint on dark paper to show how long the branch is. */
+  --spine-track: var(--rule);
   --rule: oklch(0.52 0.015 70);
   --ochre: oklch(0.74 0.11 75);
   --ochre-ink: oklch(0.76 0.11 75);

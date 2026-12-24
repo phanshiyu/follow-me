@@ -11,10 +11,10 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
-import { titleOf } from "../lib/commit.ts";
 import { isMac } from "../lib/definition.ts";
 import { continueAt } from "../lib/outline.ts";
 import { navigate } from "../lib/route.ts";
+import { bareTitle } from "../lib/title.ts";
 import { goToThread, landOn, scrollToCommit, usePage } from "../page.tsx";
 import { useReview } from "../store.tsx";
 import { WriteButton } from "./Gate.tsx";
@@ -239,7 +239,7 @@ export function SubmitDialog({
                       <Ticked text={concern.text} />
                       <span className="text-muted-foreground">
                         {" "}
-                        · {commit.index + 1}. {titleOf(commit.message)}
+                        · {commit.index + 1}. {bareTitle(commit.message)}
                       </span>
                     </button>
                     <span className="col-span-2 flex justify-end gap-3 sm:col-span-1">

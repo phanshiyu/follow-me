@@ -2,10 +2,11 @@ import { SearchIcon } from "lucide-react";
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { filesOf, titleOf } from "../lib/commit.ts";
+import { filesOf } from "../lib/commit.ts";
 import { useMedia } from "../lib/media.ts";
 import { continueAt } from "../lib/outline.ts";
 import { saveTheme } from "../lib/prefs.ts";
+import { bareTitle } from "../lib/title.ts";
 import { goToFile, goToThread, scrollToCommit, useCurrent, usePage } from "../page.tsx";
 import { useCoverageData, useDerived, useReview } from "../store.tsx";
 import { useDrawCurrent, useDrawPick } from "./Drawings.tsx";
@@ -88,7 +89,7 @@ function useEntries(actions: { submit: () => void; keys: () => void }): readonly
       (c): Entry => ({
         key: `c${c.index}`,
         kind: "Commit",
-        label: `${c.index + 1} · ${titleOf(c.message)}`,
+        label: `${c.index + 1} · ${bareTitle(c.message)}`,
         hint: "",
         run: () => scrollToCommit(c.index),
       }),
@@ -303,7 +304,7 @@ export function CommandPalette({
                       }}
                       className={cn(
                         "flex cursor-default items-baseline gap-3 rounded-sm px-2.5 py-1.5 text-sm",
-                        i === at && "bg-accent shadow-[inset_2px_0_0_var(--ochre)]",
+                        i === at && "rounded-l-none bg-accent shadow-[inset_2px_0_0_var(--ochre)]",
                       )}
                     >
                       <Label entry={entry} />

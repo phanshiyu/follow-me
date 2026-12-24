@@ -1,7 +1,6 @@
 import { useCallback, useRef } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
 import {
   candidateAt,
@@ -19,10 +18,9 @@ import {
 } from "../lib/coverage.ts";
 import { flash } from "../lib/jump.ts";
 import { scrollSettled } from "../lib/scroll.ts";
-import { useCoverage, usePage, usePageActions } from "../page.tsx";
-import { useCoverageData, useDerived, useReview } from "../store.tsx";
+import { useCoverage, usePageActions } from "../page.tsx";
+import { useDerived, useReview } from "../store.tsx";
 import { type Measurable, useGoTo } from "./Definition.tsx";
-import { Tip } from "./Gate.tsx";
 
 /** "2 of 3 new lines covered" after a commit's title, in muted ink: red is not for coverage. */
 export function CommitCoverage({ commit }: { commit: number }) {
@@ -68,82 +66,6 @@ export function FileStale({ path }: { path: string }) {
     <span className="text-amber-ink text-ui">
       coverage from <code className="font-mono">{coverage.tip.slice(0, 7)}</code>; this file changed
       since
-    </span>
-  );
-}
-
-/** "Coverage is 2 files stale": the tip moved after the run, and the agent should run it again. */
-export function StaleCoverage() {
-  const coverage = useCoverage();
-  const n = coverage?.stale.size ?? 0;
-  if (n === 0) return null;
-  return (
-    <span
-      className="meta shrink-0 font-semibold text-amber-ink tabular-nums max-xl:hidden"
-      title={`The branch moved after the run at ${coverage?.tip.slice(0, 7)}`}
-    >
-      Coverage is {n === 1 ? "1 file" : `${n} files`} stale
-    </span>
-  );
-}
-
-/**
- * How much of the branch's new code the tests ran, as a ring and a figure: "◔ 81%". Pressing it
- * shows or hides every mark and figure, as g does; "8 not run" beside it steps to the next of
- * them, as x does. Only there once a run has arrived.
- */
-export function CoverageRing() {
-  const data = useCoverageData();
-  const { coverageOn, setCoverageOn } = usePage();
-  const step = useUncoveredSteps();
-  if (data === null) return null;
-  const { branch } = data;
-  const known = branch.total > 0;
-  const pct = known ? percentOf(branch) : 0;
-  const missed = branch.total - branch.run;
-  const label = coverageOn ? "Hide coverage" : "Show coverage";
-  const sentence = known ? `Tests ran ${pct}% of changed lines. ` : "";
-  return (
-    <span className="flex shrink-0 items-center gap-2">
-      <Tip tip={`${sentence}${label} (g)`}>
-        <button
-          type="button"
-          aria-label={label}
-          onClick={() => setCoverageOn(!coverageOn)}
-          className={cn(
-            "flex h-7 items-center gap-1.5 rounded-sm px-1 font-medium text-ui tabular-nums outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
-            coverageOn ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
-          <svg aria-hidden viewBox="0 0 16 16" className="size-4 -rotate-90">
-            <circle cx="8" cy="8" r="6" fill="none" className="stroke-hairline" strokeWidth="2" />
-            {coverageOn && known ? (
-              <circle
-                cx="8"
-                cy="8"
-                r="6"
-                fill="none"
-                pathLength={100}
-                strokeDasharray={`${pct} 100`}
-                strokeWidth="2"
-                className="stroke-muted-foreground"
-              />
-            ) : null}
-          </svg>
-          {coverageOn && known ? <span>{pct}%</span> : null}
-        </button>
-      </Tip>
-      {coverageOn && missed > 0 ? (
-        <Tip tip="Go to the next line the tests didn't run (x)">
-          <button
-            type="button"
-            onClick={() => step(1)}
-            className="meta hidden rounded-sm text-muted-foreground tabular-nums underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[color:var(--focus,var(--ring))] xl:inline"
-          >
-            {missed} not run
-          </button>
-        </Tip>
-      ) : null}
     </span>
   );
 }

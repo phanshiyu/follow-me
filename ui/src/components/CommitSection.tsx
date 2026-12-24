@@ -92,39 +92,6 @@ function describeUnit(unit: Exclude<Unit, { kind: "hunk" }>): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/**
- * A commit title with its conventional prefix as a quiet chip: "feat · limit" then the words. The
- * prefix stays in the text a screen reader hears, and in the tooltip.
- */
-export function TitleText({
-  title,
-  className,
-  roomy = true,
-}: {
-  title: string;
-  className?: string;
-  /** False where width is tight: the chip gives way to the words on a phone. */
-  roomy?: boolean;
-}) {
-  const parts = conventional(title);
-  if (parts === null) return <span className={className}>{curly(title)}</span>;
-  return (
-    <span className={cn("min-w-0", className)}>
-      <span
-        aria-hidden
-        className={cn(
-          "meta mr-2 inline-block align-[1px] font-sans text-muted-foreground",
-          !roomy && "max-sm:hidden",
-        )}
-      >
-        {chipOf(parts)}
-      </span>
-      <span className="sr-only">{title.slice(0, title.length - parts.rest.length)}</span>
-      {curly(parts.rest)}
-    </span>
-  );
-}
-
 /** The agent's note in its own voice: a violet rule beside its mark and its words. */
 function AgentNote({ children, small = false }: { children: string; small?: boolean }) {
   return (

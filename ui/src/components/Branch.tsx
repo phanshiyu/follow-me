@@ -28,25 +28,19 @@ function usePostOnBranch() {
     );
 }
 
-/** "Ask about the branch": a question or flag on no line in particular, from the header. */
-export function AskBranch() {
+/** "Ask about the branch": a question or flag on no line in particular, beside its discussion. */
+function AskBranch() {
   const [open, setOpen] = useState(false);
   const post = usePostOnBranch();
-  // Only its icon shows, so a tooltip names it.
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <WriteButton
-          variant="ghost"
-          size="icon-sm"
-          className="text-muted-foreground"
-          tip="Ask about the branch"
-        >
+        <WriteButton variant="text" size="xs" className="text-[13px]">
           <MessageCircleQuestionIcon aria-hidden />
-          <span className="sr-only">Ask about the branch</span>
+          Ask about the branch
         </WriteButton>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[420px] p-0">
+      <PopoverContent align="start" className="w-[min(420px,calc(100vw-24px))] p-0">
         <CommentBox
           className="border-0 shadow-none"
           kind="ask"
@@ -166,22 +160,23 @@ export function BranchSummary() {
           )}
         </div>
       </div>
-      {general.length + homeless.length + lost.length === 0 ? null : (
-        <div className="mt-14 max-w-[760px] space-y-2">
-          <h2 className="smallcaps flex items-center gap-3 font-serif text-entry text-muted-foreground after:h-px after:flex-1 after:bg-border">
+      <div className="mt-8 max-w-[680px] space-y-2">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="smallcaps font-serif text-entry text-muted-foreground">
             Branch discussion
           </h2>
-          {homeless.map((card) => (
-            <AnswerCard key={card.id} card={card} className="ml-0" />
-          ))}
-          {lost.map((placed) => (
-            <CarriedCard key={placed.comment.id} placement={placed} className="ml-0" />
-          ))}
-          {general.map((comment) => (
-            <ThreadCard key={comment.id} comment={comment} className="ml-0" />
-          ))}
+          <AskBranch />
         </div>
-      )}
+        {homeless.map((card) => (
+          <AnswerCard key={card.id} card={card} className="ml-0" />
+        ))}
+        {lost.map((placed) => (
+          <CarriedCard key={placed.comment.id} placement={placed} className="ml-0" />
+        ))}
+        {general.map((comment) => (
+          <ThreadCard key={comment.id} comment={comment} className="ml-0" />
+        ))}
+      </div>
     </section>
   );
 }

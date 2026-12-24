@@ -434,7 +434,7 @@ test("the page stays clear as replies arrive, coverage toggles and the window re
   server.push(replyTo("c_aaaaaa", "r_long01", "A longer answer than before. ".repeat(14)));
   await expect.poll(() => cardOf("c_aaaaaa").textContent).toContain("A longer answer");
   await check();
-  await page.getByRole("button", { name: "Hide coverage" }).click();
+  await userEvent.keyboard("g");
   await check();
   await page.viewport(1600, 900);
   await check();
