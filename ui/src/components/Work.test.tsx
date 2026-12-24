@@ -4,8 +4,9 @@
 import { describe, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { countRenders } from "../test/devtools.ts";
-import { aBranch, aComment } from "../test/factories.ts";
-import { renderReview } from "../test/render.tsx";
+import { aBranch, aComment, aWideBranch } from "../test/factories.ts";
+import { indexEntry } from "../test/pages.ts";
+import { renderReview, settle } from "../test/render.tsx";
 
 const rows = (file: number) => page.getByRole("listbox", { name: `Rows of src/file-${file}.js` });
 const row = (file: number, line: number) =>
@@ -113,6 +114,63 @@ describe.each([5, 50])("on a branch of %i commits", (size) => {
     expect(renders("Hunk")).toBe(1);
     expect(renders("CommitSection")).toBe(1);
   });
+});
+
+const chrome = () => document.querySelector("[data-chrome]")?.getBoundingClientRect().height ?? 0;
+const top = (commit: number) =>
+  document.getElementById(`commit-${commit}`)?.getBoundingClientRect().top ?? -1;
+
+test("a commit far below the screen is not drawn until the reader nears it", async () => {
+  await renderReview(aBranch(50, 30));
+  const drawn = () =>
+    rows(39)
+      .element()
+      .querySelector("[data-code]")
+      ?.checkVisibility({ contentVisibilityAuto: true });
+  expect(drawn()).toBe(false);
+  await indexEntry(/^40 · Step 40/).click();
+  await expect.poll(drawn).toBe(true);
+});
+
+test("a commit takes about the height assumed for it once it is drawn", async () => {
+  await renderReview(aWideBranch(30));
+  const height = () => document.getElementById("commit-20")?.offsetHeight ?? 0;
+  const assumed = height();
+  await indexEntry(/^20 · Widen 20/).click();
+  await settle();
+  await expect.poll(height).not.toBe(0);
+  expect(Math.abs(height() - assumed)).toBeLessThanOrEqual(24);
+});
+
+test("a jump into commits that were never drawn lands exactly under the header", async () => {
+  // Long hunks, so the height assumed for an undrawn commit is well off.
+  await renderReview(aBranch(50, 200));
+  for (const commit of [40, 7, 45]) {
+    await indexEntry(new RegExp(`^${commit} · Step ${commit}`)).click();
+    await settle();
+    await expect.poll(() => Math.round(Math.abs(top(commit) - chrome()))).toBeLessThanOrEqual(1);
+  }
+});
+
+test("u lands on a thread in a commit that was never drawn", async () => {
+  const state = aBranch(50, 200);
+  const unit = state.units[39]?.id;
+  await renderReview({
+    ...state,
+    comments: [
+      aComment({
+        anchor: { kind: "hunk", unit: unit ?? JSON.parse('""'), commit: 39, changes: [150] },
+      }),
+    ],
+  });
+  await userEvent.keyboard("u");
+  const card = page.getByRole("article", { name: "Question thread" });
+  const off = () => {
+    const box = card.element().getBoundingClientRect();
+    return Math.round(Math.abs(box.top + box.height / 2 - window.innerHeight / 2));
+  };
+  await settle();
+  await expect.poll(off).toBeLessThanOrEqual(2);
 });
 
 test("a new version patches the rows in place, and words typed on a row are found on it again", async () => {

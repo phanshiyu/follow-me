@@ -25,6 +25,7 @@ import {
 } from "../lib/definition.ts";
 import { backLabel, type History, popDeparture, pushDeparture } from "../lib/history.ts";
 import { flash } from "../lib/jump.ts";
+import { scrollToMiddle } from "../lib/scroll.ts";
 import { unfold } from "../lib/unfold.ts";
 import { useCodeSpans } from "../lib/useSpans.ts";
 import type { Candidate } from "../lib/wire.ts";
@@ -222,7 +223,7 @@ export function useDefinitions(): Going & { back: ReactNode; layer: ReactNode } 
       const row =
         candidate.row === null ? null : hunk?.querySelector(`[data-row="${candidate.row}"]`);
       const target = row ?? hunk ?? section;
-      target?.scrollIntoView({ block: "center" });
+      if (target !== null) scrollToMiddle(target);
       if (row !== null && row !== undefined) flash(row, "row-flash");
       else if (hunk !== null && hunk !== undefined) flash(hunk);
     },

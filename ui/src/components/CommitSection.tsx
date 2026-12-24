@@ -21,6 +21,7 @@ import { bodyOf, type FileGroup, filesOf, noteOf, sectionLabel, titleOf } from "
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { fileKey } from "../lib/coverage.ts";
 import { drawCommit, fullWidth } from "../lib/drawings.ts";
+import { estimatedHeight } from "../lib/estimate.ts";
 import { sameList } from "../lib/external.ts";
 import { commitStats, ownersOf } from "../lib/rows.ts";
 import { badgesOf } from "../lib/stack.ts";
@@ -460,7 +461,12 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
         >
           {/* clip, not hidden: hidden would make a scroller and unstick the file bars. */}
           <MarginMode on={marginOn && hasNotes}>
-            <Manuscript className="min-h-0 min-w-0 space-y-4 overflow-clip pt-4">
+            <Manuscript
+              className="min-h-0 min-w-0 space-y-4 overflow-clip pt-4"
+              skippedHeight={(width, margin) =>
+                estimatedHeight(commit, files, owners, width, margin)
+              }
+            >
               <div data-margin-block className="flex flex-col gap-4">
                 {body === "" ? null : (
                   <div

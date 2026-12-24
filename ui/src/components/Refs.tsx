@@ -26,6 +26,7 @@ import {
   refPlace,
   refWhere,
 } from "../lib/refs.ts";
+import { scrollSettled } from "../lib/scroll.ts";
 import type { Candidate, CodeRef } from "../lib/wire.ts";
 import { HEADER_PX, isRevealedIn, useCurrent, usePageActions, usePageNow } from "../page.tsx";
 import { useDerived, useReviewSelect } from "../store.tsx";
@@ -161,7 +162,7 @@ function useShow(): (placed: PlacedRef) => boolean {
       const rows = rowsOfRef(placed, target.commit);
       const first = rows[0];
       if (first === undefined) return false;
-      window.scrollBy(0, first.getBoundingClientRect().top - window.innerHeight * 0.3);
+      scrollSettled(first, () => first.getBoundingClientRect().top - window.innerHeight * 0.3);
       for (const row of rows) flash(row, "row-flash");
       return true;
     },

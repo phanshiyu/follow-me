@@ -16,6 +16,7 @@ import { type Coverage, type PageCoverage, pageCoverage } from "./lib/coverage.t
 import { createStore, memoBy, type Store, useSelect } from "./lib/external.ts";
 import { applyEvent } from "./lib/live.ts";
 import { type LineNumber, lineNumbers, ownership } from "./lib/rows.ts";
+import { scrollSettled } from "./lib/scroll.ts";
 import { type Notice, noticeOf, unreadOf } from "./lib/unread.ts";
 import type { AgentPresence, ServerEvent, State, Unit, UnitId } from "./lib/wire.ts";
 
@@ -206,7 +207,7 @@ function restoreTop(state: State, at: { title: string; offset: number }): void {
   if (commit === undefined) return;
   const section = document.getElementById(`commit-${commit.index + 1}`);
   if (section === null) return;
-  window.scrollBy(0, section.getBoundingClientRect().top - HEADER_PX - at.offset);
+  scrollSettled(section, () => section.getBoundingClientRect().top - HEADER_PX - at.offset);
 }
 
 /**

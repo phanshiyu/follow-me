@@ -7,6 +7,7 @@ import { createStore, memoBy, type Store, useSelect } from "./lib/external.ts";
 import type { Spot } from "./lib/history.ts";
 import { flash } from "./lib/jump.ts";
 import { indexOpenAtStart } from "./lib/outline.ts";
+import { scrollSettled, scrollToMiddle, settle } from "./lib/scroll.ts";
 import type { Pick } from "./lib/selection.ts";
 import { loadSet, saveSet } from "./lib/storage.ts";
 import type { ProjectedCommit, UnitId } from "./lib/wire.ts";
@@ -234,8 +235,9 @@ export function scrollToCommit(index: number, how: { smooth?: boolean } = {}): v
   // Until every heading carries tabIndex={-1}, give it one so focus can land there.
   if (heading !== null && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
   heading?.focus({ preventScroll: true });
+  const off = () => section.getBoundingClientRect().top - chromePx();
   if (!smooth) {
-    window.scrollBy(0, by);
+    scrollSettled(section, off);
     markArrival(index);
     return;
   }
@@ -244,6 +246,7 @@ export function scrollToCommit(index: number, how: { smooth?: boolean } = {}): v
   const land = () => {
     if (landed) return;
     landed = true;
+    settle(section, off);
     markArrival(index);
   };
   window.addEventListener("scrollend", land, { once: true });
@@ -252,7 +255,7 @@ export function scrollToCommit(index: number, how: { smooth?: boolean } = {}): v
 
 /** Centres a card, flashes it and gives it focus, so the next Tab starts there. */
 export function landOn(card: HTMLElement): void {
-  card.scrollIntoView({ block: "center" });
+  scrollToMiddle(card);
   if (!card.hasAttribute("tabindex")) card.tabIndex = -1;
   card.focus({ preventScroll: true });
   flash(card);
@@ -275,7 +278,7 @@ export function goToFile(commit: number, path: string): void {
     return;
   }
   // The chapter's running head and the file heading stick under the page chrome; land below them.
-  window.scrollBy(0, rows.getBoundingClientRect().top - chromePx() - RUNNING_HEAD_PX - 48);
+  scrollSettled(rows, () => rows.getBoundingClientRect().top - chromePx() - RUNNING_HEAD_PX - 48);
   rows.querySelector<HTMLElement>('[role="option"][tabindex="0"]')?.focus({ preventScroll: true });
   flash(rows, "row-flash");
 }
@@ -302,7 +305,7 @@ export function spotOfViewport(): Spot {
 export function scrollToSpot(spot: Spot): void {
   const section = document.getElementById(`commit-${spot.commit + 1}`);
   if (section === null) return;
-  window.scrollBy(0, section.getBoundingClientRect().top - chromePx() + spot.offset);
+  scrollSettled(section, () => section.getBoundingClientRect().top - chromePx() + spot.offset);
 }
 
 /**

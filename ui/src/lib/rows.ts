@@ -127,6 +127,10 @@ export function foldContext(
   return out;
 }
 
+/** A hunk longer than this many rows shows FIRST_ROWS, then more per press. */
+export const LONG_HUNK = 150;
+export const FIRST_ROWS = 80;
+
 /** The rows one press on a gap opens: all of a middle gap, the next ten of an edge one. */
 export function opening(gap: Gap): readonly number[] {
   if (gap.edge === null || gap.lines.length <= GAP_STEP + MIN_GAP - 1) return gap.lines;

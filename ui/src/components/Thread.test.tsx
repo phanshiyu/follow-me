@@ -57,8 +57,9 @@ test("a reply taller than the screen counts as read once it fills half of it", a
 
   const turn = () => thread().element().querySelector('[data-turn="agent"]');
   await expect.poll(() => turn()?.getBoundingClientRect().height ?? 0).toBeGreaterThan(1800);
-  // In the margin the hunk grows to hold the reply a moment later; read it once it has, or the
-  // page would grow under the reader and carry them past it.
+  // A commit off screen is not laid out until it comes near. There the hunk grows to hold the
+  // reply a moment later; read it once it has, or the page would grow under the reader.
+  turn()?.scrollIntoView({ block: "center" });
   await expect
     .poll(() => {
       const note = turn()?.closest("[data-note]");

@@ -18,6 +18,7 @@ import {
   testsOf,
 } from "../lib/coverage.ts";
 import { flash } from "../lib/jump.ts";
+import { scrollSettled } from "../lib/scroll.ts";
 import { useCoverage, usePage, usePageActions } from "../page.tsx";
 import { useCoverageData, useDerived, useReview } from "../store.tsx";
 import { type Measurable, useGoTo } from "./Definition.tsx";
@@ -193,7 +194,7 @@ export function useUncoveredSteps(): (dir: 1 | -1) => void {
       flushSync(() => reveal(target.commit, target.path));
       const row = rowOf(target);
       if (row === null) return;
-      window.scrollBy(0, row.getBoundingClientRect().top - line);
+      scrollSettled(row, () => row.getBoundingClientRect().top - line);
       row.focus({ preventScroll: true });
       flash(row, "row-flash");
       last.current = row;

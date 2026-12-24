@@ -31,10 +31,12 @@ import { sameList } from "../lib/external.ts";
 import { intraline, markChanged, pairChanges, type Range, type Span } from "../lib/highlight.ts";
 import {
   describeRows,
+  FIRST_ROWS,
   foldContext,
   type Gap,
   hunkTitle,
   type LineNumber,
+  LONG_HUNK,
   opening,
   ownersOf,
   type Row,
@@ -133,9 +135,7 @@ function folded(count: number): string {
 /** A drawn thread takes the text column's width, inset from the code's edge. */
 const WIDE = "mx-2 max-w-none";
 
-/** A hunk longer than this many rows renders FIRST_ROWS, then MORE_ROWS per press. */
-const LONG_HUNK = 150;
-const FIRST_ROWS = 80;
+/** How many more rows of a long hunk a press shows. */
 const MORE_ROWS = 240;
 
 /** Leading space in characters, tabs as four, for a wrapped row's hanging indent. */
