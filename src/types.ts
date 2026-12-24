@@ -109,8 +109,7 @@ export type Diff = {
 
 /** Which change lines of a unit a commit takes. "rest" means every line no other commit claimed. */
 export type Selection =
-  | { readonly kind: "rest" }
-  | { readonly kind: "lines"; readonly changes: readonly number[] };
+  { readonly kind: "rest" } | { readonly kind: "lines"; readonly changes: readonly number[] };
 /**
  * narration is the agent's note on why this unit is written the way it is.
  * diagram is Mermaid source the page draws under this unit's lines.

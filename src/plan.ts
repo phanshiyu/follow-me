@@ -355,13 +355,7 @@ export function parsePlanFile(draft: unknown): PlanFile | PlanIssue[] {
     for (const [i, c] of draft.commits.entries()) {
       const at = `$.commits[${i}]`;
       type Fields =
-        | "message"
-        | "section"
-        | "narration"
-        | "diagram"
-        | "concerns"
-        | "offers"
-        | "units";
+        "message" | "section" | "narration" | "diagram" | "concerns" | "offers" | "units";
       if (!isFields<Fields>(c)) {
         bad(at, "expected an object");
         continue;
