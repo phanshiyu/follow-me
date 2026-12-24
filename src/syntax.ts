@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { extname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import type { ValidPlan } from "./plan.ts";
 import type { RepoPath } from "./types.ts";
 
@@ -56,21 +56,27 @@ try {
   process.exit(1);
 }`;
 
-/** Runs argv with {file} replaced; a program that is not installed skips the file. */
+/**
+ * Runs argv with {file} replaced; a program that is not installed skips the file. It runs in the
+ * temp folder, so nothing in the repo under review is found from the working directory: not a
+ * module, not a version manager's config, not a program on a PATH that holds ".".
+ */
 function command(argv: readonly string[]): Checker {
   return (file) =>
     run(
       argv.map((a) => (a === "{file}" ? file : a)),
       file,
       argv[0] ?? "",
+      dirname(file),
     );
 }
 
-function run(argv: readonly string[], file: string, what: string): Promise<Outcome> {
+function run(argv: readonly string[], file: string, what: string, cwd?: string): Promise<Outcome> {
   const [program, ...rest] = argv;
   if (program === undefined) return Promise.resolve({ kind: "parses" });
+  const options = { cwd, timeout: TIMEOUT_MS, encoding: "utf8" } as const;
   return new Promise((resolve) => {
-    execFile(program, rest, { timeout: TIMEOUT_MS, encoding: "utf8" }, (error, stdout, stderr) => {
+    execFile(program, rest, options, (error, stdout, stderr) => {
       if (error === null) return resolve({ kind: "parses" });
       if (error.code === "ENOENT") {
         return resolve({ kind: "skipped", reason: `${what} is not installed` });
@@ -120,9 +126,10 @@ const bash = command(["bash", "-n", "{file}"]);
 const shell: Checker = (file, text) =>
   /^#!.*\bbash\b/.test(text) || file.endsWith(".bash") ? bash(file, text) : sh(file, text);
 
-const node = command(["node", "--check", "{file}"]);
+// The node running follow-me: from the temp folder a version manager's shim could pick another.
+const node = command([process.execPath, "--check", "{file}"]);
 const types = command([
-  "node",
+  process.execPath,
   "--disable-warning=ExperimentalWarning",
   "-e",
   STRIP_TYPES,
@@ -155,10 +162,27 @@ function quote(s: string): string {
   return `'${s.replaceAll("'", `'\\''`)}'`;
 }
 
-/** The --syntax override: one shell command for every text file, {file} replaced by its path. */
+/**
+ * The --syntax override: one shell command for every text file, {file} replaced by its path. It
+ * runs from the checkout, because the user's command may rely on the repo.
+ */
 function overrideChecker(template: string): Checker {
+  // A function, so no "$" in the path is read as a replacement pattern.
   return (file) =>
-    run(["sh", "-c", template.replaceAll("{file}", quote(file))], file, "the --syntax command");
+    run(
+      ["sh", "-c", template.replaceAll("{file}", () => quote(file))],
+      file,
+      "the --syntax command",
+    );
+}
+
+/**
+ * The extension to give the temp file. The repo chose it and --syntax puts the path in a shell
+ * command, where a user's own quotes around {file} would undo ours, so anything but plain
+ * characters is left off.
+ */
+function tempExtension(ext: string): string {
+  return /^\.[a-z0-9_+-]{1,32}$/.test(ext) ? ext : "";
 }
 
 async function mapLimit<T, R>(
@@ -221,7 +245,7 @@ export async function checkSyntax(
       const key = `${ext}\0${job.bytes}`;
       const known = cache.get(key);
       if (known !== undefined) return known;
-      const file = join(dir, `f${serial++}${ext}`);
+      const file = join(dir, `f${serial++}${tempExtension(ext)}`);
       const fresh = writeFile(file, Buffer.from(job.bytes, "latin1")).then(() =>
         checker(file, job.bytes),
       );

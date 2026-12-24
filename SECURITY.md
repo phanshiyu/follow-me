@@ -12,6 +12,7 @@ People run follow-me on branches that others wrote, so it trusts nothing in the 
 - It takes no state from the repository. follow-me writes `.follow-me/` ignoring itself, so anything git tracks there came from a branch: it could forge a finished review for the agent to act on, hide commits from your review by naming another base, or pick the review server's port. It also refuses one that holds a `.git` entry at any depth: a submodule a branch mounts there stays on disk, tracked by nothing, after you check out another branch. Every command that opens a session refuses such a folder and names the file. To review that branch, check out another one, delete `.follow-me/`, and pass `--branch`.
 - Checking out a branch that commits `.follow-me/` can overwrite your own saved reviews: git treats ignored files as disposable and writes the branch's over them without asking. Read someone else's branch with `--branch` from your own checkout, or in a separate worktree.
 - A branch can also carry agent skill files, such as `.claude/skills/follow-me/SKILL.md`, which your agent may load in place of the ones you installed. follow-me does not control what an agent loads, so look at a branch's skill and agent settings before you run an agent in it.
+- No name from the repository reaches a shell. The temp files `--syntax` gets keep an extension only when it is plain letters, digits, `_`, `+` or `-`. The built-in syntax checkers run from the temp folder. A `--syntax` command of yours runs from the checkout, so what it runs there is your choice.
 
 ## What CI checks
 

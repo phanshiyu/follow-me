@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, type TestContext, test } from "node:test";
 import { loadDiff } from "../src/git.ts";
 import { PLAN_SCHEMA, type ValidPlan, validatePlan } from "../src/plan.ts";
 import { checkSyntax } from "../src/syntax.ts";
@@ -192,4 +192,51 @@ test("checking a .py file never runs a module the repo under review holds", asyn
   // Without python3 both files are skipped, and nothing above says anything.
   assert.deepEqual(report.skipped, []);
   assert.equal(report.checked, 2);
+});
+
+/** Runs from the checkout, as the CLI does, until the test ends. */
+function inside(t: TestContext, files: Readonly<Record<string, string>>) {
+  const r = repoAdding(files);
+  const from = process.cwd();
+  process.chdir(r.dir);
+  t.after(() => {
+    process.chdir(from);
+    r.cleanup();
+  });
+  return r;
+}
+
+async function everything(dir: string): Promise<ValidPlan> {
+  const d = await loadDiff(dir, "main", "feature");
+  return planOf(d, [{ message: "feat: everything", units: rest(d) }]);
+}
+
+test("--syntax never hands the shell an extension the repo chose", async (t) => {
+  // Quoting {file} a second time undoes the quoting follow-me does, so the name must be harmless.
+  const r = inside(t, { "a.$(touch ran)": "x\n", "b.`touch ran`": "y\n" });
+  const report = await checkSyntax(await everything(r.dir), { override: 'echo "{file}"' });
+  assert.equal(existsSync(join(r.dir, "ran")), false);
+  assert.equal(report.checked, 2);
+});
+
+test("--syntax runs from the checkout, which its command may rely on", async (t) => {
+  const r = inside(t, { "app.js": "export const a = 1;\n" });
+  const report = await checkSyntax(await everything(r.dir), { override: "test -f keep.txt" });
+  assert.deepEqual(report.tip, []);
+});
+
+test("the built-in checkers do not run from the checkout", async (t) => {
+  // A PATH that holds "." would find the branch's own programs there.
+  const planted = '#!/bin/sh\ntouch "$(dirname "$0")/ran"\n';
+  const r = inside(t, { python3: planted, sh: planted, "app.py": "x = 1\n", "run.sh": "true\n" });
+  chmodSync(join(r.dir, "python3"), 0o755);
+  chmodSync(join(r.dir, "sh"), 0o755);
+  const plan = await everything(r.dir);
+  const path = process.env["PATH"];
+  process.env["PATH"] = `.:${path}`;
+  t.after(() => {
+    process.env["PATH"] = path;
+  });
+  await checkSyntax(plan, {});
+  assert.equal(existsSync(join(r.dir, "ran")), false);
 });

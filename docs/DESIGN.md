@@ -68,10 +68,14 @@ by extension and run on a temp file with the projected bytes: `node --check` for
 `module.stripTypeScriptTypes` in a child node for `.ts .mts .cts` (`node --check` does not strip
 types, so it rejects valid TypeScript), `JSON.parse` for `.json`, `sh -n` or `bash -n` for
 `.sh .bash` (bash when the shebang or extension says so), and `python3 -I -m py_compile` for `.py`
-(`-I`, so no module of the repo under review is imported).
+(`-I`, so no module of the repo under review is imported). These checkers run with the temp folder
+as their working directory, so nothing of the repo is found from there, and node is the one that
+runs follow-me.
 Everything else is skipped and counted, as is a checker whose program is not installed; `.jsx`,
 `.tsx` and yaml have no parser here. `--syntax "<command with {file}>"` replaces the table for every text
-file. Checks run four at a time and identical bytes are checked once. The last commit equals the
+file, and runs from the checkout. The temp file keeps the repo's extension only when it is made of
+ASCII letters, digits, `_`, `+` and `-`, so no name in the repo reaches the shell. Checks run four
+at a time and identical bytes are checked once. The last commit equals the
 tip by construction, so it is checked once and a failure there is reported as the tip's own state;
 that file is then not checked in earlier commits, where the failure would be blamed on the split.
 Any other failure prints as `commit <n>: <path>: <message>`, with commits counted from 1 as in every
