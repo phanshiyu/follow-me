@@ -23,9 +23,10 @@ on:
     - cron: "17 5 * * 1"
   workflow_dispatch:
 
-# One release at a time. Queued runs wait rather than cancel, so a release is never cut in half.
+# A release is never cut in half: queued runs wait rather than cancel. GitHub keeps only the newest run waiting in a
+# group, so each tag has its own; in one shared group, the push of the release commit dropped its tag's run (v0.16.0).
 concurrency:
-  group: publish
+  group: publish-${{ github.ref_type == 'tag' && github.ref_name || 'main' }}
   cancel-in-progress: false
 
 permissions:

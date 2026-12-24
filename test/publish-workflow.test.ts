@@ -221,6 +221,13 @@ test("the build job refuses a tag that does not match package.json, then runs ev
   assert.match(text, /npm version patch --no-git-tag-version/);
 });
 
+test("a tag's release waits in a queue of its own, where a push to main cannot replace it", () => {
+  const group = /^concurrency:\n {2}group: (.+)\n {2}cancel-in-progress: false$/m.exec(
+    publish,
+  )?.[1];
+  assert.match(group ?? "", /github\.ref_type == 'tag' && github\.ref_name/);
+});
+
 test("a release can be started by hand, with no inputs", () => {
   assert.match(publish, /\n {2}workflow_dispatch:\n/);
   assert.doesNotMatch(publish, /workflow_dispatch:\n\s+inputs:/);
