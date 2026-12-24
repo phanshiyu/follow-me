@@ -32,7 +32,7 @@ function withOffers(overrides: Partial<State> = {}): State {
 }
 
 const commit2 = () => page.getByRole("region", { name: "Guard add" });
-const chip = (thing: string) => page.getByRole("button", { name: `Agent can draw: ${thing}` });
+const chip = (thing: string) => page.getByRole("button", { name: `Draw ${thing}` });
 const offerCard = () =>
   page.getByRole("article", { name: "Offer: Draw UploadButton as a state machine" });
 
@@ -165,7 +165,7 @@ test("an offer the reviewer already answered or dismissed never shows as a chip"
   await expect
     .element(offerCard().getByText(/Your agent picks this up the next time/))
     .toBeVisible();
-  expect(page.getByRole("button", { name: /^Agent can draw/ }).elements()).toHaveLength(0);
+  expect(page.getByRole("button", { name: /^Draw / }).elements()).toHaveLength(0);
 });
 
 const guards = () => page.getByRole("listbox", { name: "Rows of src/lib.js" }).nth(1);

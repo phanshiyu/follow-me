@@ -17,10 +17,16 @@ import type {
   WireComment,
 } from "./wire.ts";
 
-/** "Draw UploadButton as a state machine" reads "Agent can draw: UploadButton as a state machine". */
+/**
+ * An offer's label as the line the reviewer presses: "Draw UploadButton as a state machine". An
+ * article or question word the label opens with is set small, since it no longer opens the line.
+ */
 export function chipText(label: string): string {
-  const thing = label.trim().replace(/^draw\s+/i, "");
-  return `Agent can draw: ${thing}`;
+  const thing = label
+    .trim()
+    .replace(/^draw\s+/i, "")
+    .replace(/^(The|A|An|How|What|Why|Where)\b/, (word) => word.toLowerCase());
+  return `Draw ${thing}`;
 }
 
 /**
