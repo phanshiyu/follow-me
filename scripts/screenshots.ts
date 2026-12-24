@@ -308,7 +308,10 @@ const SHOTS: readonly Shot[] = [
   {
     name: "submit",
     go: async (page) => {
-      await page.getByRole("button", { name: /^Submit/ }).click();
+      await page
+        .getByRole("banner")
+        .getByRole("button", { name: /^Submit/ })
+        .click();
       await page.getByRole("dialog").waitFor();
     },
   },
