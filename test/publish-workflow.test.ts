@@ -330,6 +330,30 @@ test("every install checks the lock file's sources first, and CI and releases ch
   }
 });
 
+test("Renovate waits seven days, takes security fixes at once, and is done before the release run", () => {
+  const renovate = JSON.parse(read("renovate.json"));
+  assert.equal(renovate.minimumReleaseAge, "7 days");
+  assert.equal(renovate.internalChecksFilter, "strict");
+  // Only security fixes skip the age, in Renovate and, through the named exception, in npm.
+  const { schedule, minimumReleaseAge, vulnerabilityFixStrategy } = renovate.vulnerabilityAlerts;
+  assert.deepEqual(
+    { schedule, minimumReleaseAge, vulnerabilityFixStrategy },
+    { schedule: ["at any time"], minimumReleaseAge: null, vulnerabilityFixStrategy: "lowest" },
+  );
+  assert.deepEqual(renovate.toolSettings, { minimumReleaseAgeExcludeSecurityUpdates: true });
+  for (const rule of [renovate.lockFileMaintenance, ...renovate.packageRules]) {
+    assert.equal(rule.minimumReleaseAge, undefined, JSON.stringify(rule));
+  }
+  // Either of these would have Renovate run npm without the repository's .npmrc.
+  assert.equal(renovate.ignoreNpmrcFile, undefined);
+  assert.equal(renovate.npmrc, undefined);
+  // A window the hosted app cannot miss, closed before Monday's release run (05:17 UTC).
+  assert.equal(renovate.timezone, "Asia/Singapore");
+  assert.deepEqual(renovate.schedule, ["* * * * 0,6"]);
+  assert.deepEqual(renovate.lockFileMaintenance.schedule, renovate.schedule);
+  assert.match(publish, /- cron: "17 5 \* \* 1"/);
+});
+
 /** The decide job's script, as the runner would run it. */
 function decideScript(): string {
   const match = job("decide").match(

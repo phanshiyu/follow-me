@@ -47,11 +47,14 @@ The exception is that command only. Its own dependencies still wait, and nothing
 
 ## How dependencies are updated
 
-Renovate opens the pull requests (`renovate.json`). It waits three days after a release before proposing it, except for security fixes, which it proposes at once with a `security` label.
+Renovate opens the pull requests (`renovate.json`). It waits seven days after a release before proposing it. Security fixes are proposed at once, as the lowest version that has the fix, with a `security` label. For those Renovate tells npm to exempt that one package from its own age (`toolSettings.minimumReleaseAgeExcludeSecurityUpdates`). If the fix also needs a dependency younger than seven days, npm refuses it, the pull request shows an artifact error, and someone takes it by hand as above.
 
 - Merge themselves once CI is green: minor and patch updates, pins, action digests, and the weekly lock file refresh. Renovate merges them, not GitHub's auto-merge, because there is no required check on `main` (see the settings below).
 - Wait for a person: major updates, and minor updates of anything below version 1.0.
-- No limit on how many pull requests it opens at once or per hour, so a week's updates all arrive in the Monday window. Vite, Vitest and its browser runner pin each other's exact versions, so they come in one pull request.
+- Updates arrive at the weekend (Singapore time), ahead of Monday's release run. The window is two days long because the free hosted Renovate chooses when it runs, and a short window can pass without a run. No limit on how many pull requests it opens at once or per hour.
+- The weekly lock file refresh rebuilds `package-lock.json` under the same `.npmrc`, so transitive packages wait seven days there too. Renovate picks its npm from `devEngines`, which is why that floor matters to it as well.
+- Workflows name a Node major (24, 26) rather than an exact version, so runners pick up its security releases without a pull request.
+- Vite, Vitest and its browser runner pin each other's exact versions, so they come in one pull request.
 - Action versions in the workflows are pinned to a commit, with the version in a comment, so a moved tag cannot change what runs.
 
 ## How a release goes out
@@ -70,4 +73,6 @@ Releases go to npm from GitHub Actions only, through npm trusted publishing: no 
 - Allow auto-merge and delete head branches on merge: on.
 - The Renovate app (github.com/apps/renovate) is installed on this repository.
 - Environment `prod` and the npm trusted publisher name `publish.yml` and `prod`. Changing either stops releases.
+- Environment `prod` deploys from the `main` branch and `v*` tags only. Without that limit a workflow on any branch could use the environment npm trusts. Removing `main` from the list stops the automatic releases at the publish job, and removing `v*` stops releases from a tag.
+- Actions: "Require actions to be pinned to a full-length commit SHA" is on. Without it only `test/publish-workflow.test.ts` stops an action named by a tag, which its owner can move. With it, a workflow that names an action by tag or branch does not run; actions inside this repository are not affected.
 - If you add a rule that requires `ci-ok` on `main`, let the GitHub Actions app bypass it (the release commit has no CI run of its own), and then you can turn on `platformAutomerge` in `renovate.json`.
