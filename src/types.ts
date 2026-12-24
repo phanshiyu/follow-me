@@ -100,6 +100,8 @@ export type TextFile = {
 export type Diff = {
   /** The files whose hunks are a plan's own lines in place of git's; see StoredFile. */
   readonly stored?: readonly StoredFile[];
+  /** Each file as last shown before this plan, whose rows its own take their names from. */
+  readonly lineage?: ReadonlyMap<RepoPath, FileRows>;
   readonly base: Sha;
   readonly tip: Sha;
   readonly baseTree: Sha;
@@ -319,6 +321,12 @@ export type Anchor =
        * included. changes then holds the change indices among them and may be empty.
        */
       readonly offsets?: readonly number[];
+      /**
+       * The ids of the picked rows, and of rows around them nearest first: a comment on a draft
+       * follows its lines by these while the unit under them changes.
+       */
+      readonly rows?: readonly RowId[];
+      readonly near?: readonly RowId[];
     }
   | { readonly kind: "message"; readonly commit: number }
   | { readonly kind: "position"; readonly commit: number }
@@ -359,6 +367,8 @@ export type CodeRef = {
   readonly tip: Sha;
   readonly lines: LineSpan | null;
   readonly old: LineSpan | null;
+  /** The row ids of those tip lines, which follow them when saves move them; from the server. */
+  readonly rows?: readonly RowId[];
 };
 
 /**
@@ -774,19 +784,37 @@ export type NameOnly =
   | "not-shown"
   /** The executable bit differs from the tip's; the file's lines may be drafted too. */
   | "mode";
+/** A hunk of the draft's diff, with what tells its lines apart across saves. */
+export type DraftHunk = TextHunk & {
+  /** A row id per body line, which stays with the line while it is edited. */
+  readonly rows: readonly RowId[];
+  /** Body indices of the lines that are not as the plan has them: saved, in no commit yet. */
+  readonly drafted: readonly number[];
+};
 /** A file of the working tree that differs from the planned tip, as units of the draft's diff. */
 export type DraftFile = {
   readonly path: RepoPath;
-  readonly units: readonly TextHunk[];
+  readonly units: readonly DraftHunk[];
+  /** Lines of the file that differ from the planned tip; an edited line counts once. */
+  readonly changed: number;
   /** Which commit takes which lines; past the plan's last commit for lines in none yet. */
   readonly refs: readonly { readonly commit: number; readonly ref: UnitRef }[];
 };
 export type DraftName = { readonly path: RepoPath; readonly why: NameOnly };
-/** What a commit says, without its content: a draft moves notes when their lines go. */
-export type DraftCommit = Pick<
-  ProjectedCommit,
-  "index" | "message" | "narration" | "diagram" | "concerns" | "offers"
->;
+/**
+ * A commit as the draft has it, without the files it writes. The last may be one past the plan's,
+ * for lines that are in no commit yet.
+ */
+export type DraftCommit = Omit<ProjectedCommit, "changes">;
+/** Where a comment's lines are now, when not where it was made. */
+export type CommentPlace = {
+  readonly unit: UnitId;
+  readonly commit: number;
+  readonly changes: readonly number[];
+  readonly offsets: readonly number[];
+  /** A line it was about has been edited or removed since. */
+  readonly changed: boolean;
+};
 /** The working draft over the open plan. paused keeps the files last seen and says why. */
 export type DraftView = {
   readonly state: "live" | "paused";
@@ -800,8 +828,16 @@ export type DraftView = {
 /** What differs from the view before: files that are new or changed, and those no longer in it. */
 export type DraftChange = DraftView & { readonly gone: readonly RepoPath[] };
 /** A change as pages get it. One whose rev is not prevRev reads the whole view again. */
-export type DraftFrame = DraftChange & { readonly rev: number; readonly prevRev: number };
+export type DraftFrame = DraftChange & {
+  readonly rev: number;
+  readonly prevRev: number;
+  readonly places?: Readonly<Record<string, CommentPlace>>;
+};
 /** The whole draft view, as api/state carries it. */
-export type DraftState = DraftView & { readonly rev: number };
+export type DraftState = DraftView & {
+  readonly rev: number;
+  /** By comment id, those that moved. */
+  readonly places?: Readonly<Record<string, CommentPlace>>;
+};
 /** The rows of the drafted files as last shown, kept so line ids outlast a restart. */
 export type SavedDraft = { readonly files: ReadonlyMap<RepoPath, FileRows> };

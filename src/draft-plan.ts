@@ -13,6 +13,7 @@ import {
   rowHunks,
   stepRows,
   unreadable,
+  withIdentity,
 } from "./draft.ts";
 import {
   DERIVED_SCHEMA,
@@ -86,11 +87,13 @@ function ownersOf(plan: ValidPlan): ReadonlyMap<string, number> {
 export function plannedRows(plan: ValidPlan, diff: Diff, file: TextFile): FileRows {
   const owners = ownersOf(plan);
   const stored = diff.stored?.find((s) => s.path === file.path);
-  return planRows(
+  const rows = planRows(
     file,
     (hunk, change) => owners.get(`${hunk}:${change}`) ?? null,
     stored?.hunks.flatMap((h) => h.ids),
   );
+  const before = diff.lineage?.get(file.path);
+  return before === undefined ? rows : withIdentity(rows, before);
 }
 
 /** One change the next plan must give a commit. key names it across the two plans. */

@@ -90,6 +90,61 @@ export function linesAt(rows: readonly Row[], k: number): Line[] {
   });
 }
 
+/** The lines of a that are surely lines of b, as index pairs. */
+function surePairs(a: readonly Line[], b: readonly Line[]): [number, number][] {
+  const times = (lines: readonly Line[]) => {
+    const found = new Map<Line, number>();
+    for (const line of lines) found.set(line, (found.get(line) ?? 0) + 1);
+    return found;
+  };
+  const [inA, inB] = [times(a), times(b)];
+  const edits = lineDiff(a, b);
+  return edits.flatMap((edit, k): [number, number][] => {
+    if (edit.op !== "eq") return [];
+    const text = a[edit.a] ?? "";
+    // Words that occur once name their line. Others only count in place, between lines that stayed.
+    const once = inA.get(text) === 1 && inB.get(text) === 1;
+    const between = (edits[k - 1]?.op ?? "eq") === "eq" && (edits[k + 1]?.op ?? "eq") === "eq";
+    return once || between ? [[edit.a, edit.b]] : [];
+  });
+}
+
+/**
+ * A new plan's rows under the names their lines had in what was shown before, so that whatever
+ * points at a line by name still does. A row that is surely no line of it gets a name that was
+ * never another's.
+ */
+export function withIdentity(rows: FileRows, before: FileRows): FileRows {
+  const names = new Map<RowId, RowId>();
+  const taken = new Set<RowId>();
+  const carry = (side: (row: Row) => boolean): void => {
+    const was = before.rows.filter(side);
+    const now = rows.rows.filter(side);
+    const pairs = surePairs(
+      was.map((row) => row.text),
+      now.map((row) => row.text),
+    );
+    for (const [i, j] of pairs) {
+      const from = was[i]?.id;
+      const to = now[j]?.id;
+      if (from === undefined || to === undefined || names.has(to) || taken.has(from)) continue;
+      names.set(to, from);
+      taken.add(from);
+    }
+  };
+  // Base's side first, then the tip's.
+  carry((row) => row.op !== "+");
+  carry((row) => row.op !== "-");
+  const known = new Set(before.rows.map((row) => row.id));
+  let next = idsAfter([...known, ...rows.rows.map((row) => row.id)]);
+  const named = rows.rows.map((row) => {
+    const carried = names.get(row.id);
+    if (carried !== undefined) return { ...row, id: carried };
+    return known.has(row.id) || taken.has(row.id) ? { ...row, id: rowId("d", next++) } : row;
+  });
+  return { path: rows.path, rows: named, nextId: idsAfter(named.map((row) => row.id)) };
+}
+
 /** How much of the longer line the two share at their ends, 0 to 1, line endings aside. */
 function alike(x: string, y: string): number {
   const a = x.replace(/\r?\n$/, "");

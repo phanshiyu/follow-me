@@ -39,6 +39,8 @@ flowchart LR
   %% server reaches the working tree only through live, and git only through session and live.
   %% live asks git about the tree with queries that run no filter or hook; worktree only reads files.
   %% live holds the main-thread side (live.ts) and its worker (live-worker.ts).
+  %% server and cli read the plan with a draft over it through domain's shown.ts; the page composes
+  %% the same from the frames it gets, since the two contracts share only types.
   %% syntax.ts and syntax-worker.ts move from domain to checks: they start processes and threads.
   %% Not expressible: only git.ts spawns git; only plan.ts builds ValidPlan; domain stays pure.
 
@@ -57,7 +59,7 @@ flowchart LR
   %% packages worktree: node:crypto, node:fs
   %% map evidence: src/coverage.ts, src/definition.ts, src/refs.ts
   %% map git: src/git.ts
-  %% map domain: src/diff.ts, src/linediff.ts, src/draft.ts, src/draft-plan.ts, src/plan.ts, src/evolve.ts, src/naive.ts, src/plain.ts
+  %% map domain: src/diff.ts, src/linediff.ts, src/draft.ts, src/draft-plan.ts, src/shown.ts, src/plan.ts, src/evolve.ts, src/naive.ts, src/plain.ts
   %% map links: src/links.ts
   %% map types: src/types.ts
 
