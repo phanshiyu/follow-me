@@ -17,6 +17,7 @@ import { type DefinitionIndex, definitionIndex, isIdentifier } from "./definitio
 import { isRepoPath } from "./diff.ts";
 import { carryConcerns, carrySession } from "./evolve.ts";
 import { refuseStateLinks } from "./links.ts";
+import { liveDrafts } from "./live.ts";
 import { isConcernId, isOfferId, isPlanVersion } from "./plan.ts";
 import { type Earlier, type ReportItem, renderReport, reportItems } from "./prompt.ts";
 import {
@@ -132,6 +133,8 @@ export type HostOptions = {
   readonly load: Loader;
   /** Where the built page lives; tests point it at a stand-in. */
   readonly uiDir?: URL;
+  /** How long reading the working tree may take before it is given up on. */
+  readonly draftJobMs?: number;
   /** How long an agent counts as listening after its last poll ends; tests shorten it. */
   readonly agentGraceMs?: number;
   /** How long it counts after handing over to its next listener; tests shorten it. */
@@ -1418,6 +1421,7 @@ function sameRegistration(a: Registration, b: Registration): boolean {
 export function startServer(opts: HostOptions): Promise<Host> {
   const uiDir = opts.uiDir ?? UI_DIR;
   const registry = new Map<SessionId, HostedSession>();
+  const drafts = liveDrafts(opts.draftJobMs === undefined ? {} : { jobMs: opts.draftJobMs });
   const pending = new Map<SessionId, Promise<HostedSession>>();
   const reports = new Map<SessionId, FinishedReport>();
   let boundPort = 0;
@@ -1443,6 +1447,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
       clearTimeout(idleTimer);
       for (const session of registry.values()) session.abandon();
       registry.clear();
+      void drafts.close();
       server.close(() => markClosed());
       server.closeAllConnections();
     }
@@ -1573,7 +1578,9 @@ export function startServer(opts: HostOptions): Promise<Host> {
     }
 
     const session = hosted(rawId);
-    if (method === "GET" && rest === "/api/state") return sendJson(res, 200, session.snapshot());
+    if (method === "GET" && rest === "/api/state") {
+      return sendJson(res, 200, { ...session.snapshot(), draft: drafts.view(session.id) });
+    }
     if (method === "GET" && rest === "/api/events/stream") {
       const header = Number(req.headers["last-event-id"]);
       const resume = Number.isInteger(header) && header > 0 ? header : 0;
@@ -1601,6 +1608,13 @@ export function startServer(opts: HostOptions): Promise<Host> {
           ? session.attend()
           : () => {};
       const stopPickup = page ? session.watchPickup((ids) => frame("pickup", { ids })) : () => {};
+      // The working draft is the page's alone, so no listener wakes on a save. Someone else's
+      // branch has no draft: nothing watches or reads its working tree.
+      const { dir, mode, version } = session.registration;
+      const stopDraft =
+        page && mode === "split"
+          ? drafts.watch({ id: session.id, dir, version }, (change) => frame("draft", change))
+          : () => {};
       const unfollow = session.follow(
         since,
         (event) => res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`),
@@ -1610,6 +1624,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
         clearInterval(ping);
         stopPresence();
         stopPickup();
+        stopDraft();
         unfollow();
       });
       return;
@@ -1661,6 +1676,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
         throw new HttpError(400, "expected { version, hash }");
       }
       await session.swap(version, hash);
+      drafts.move(session.id, version);
       return sendJson(res, 200, session.summary());
     }
     if (method === "POST" && rest === "/api/submit") {
@@ -1699,6 +1715,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
       const { review, file, report } = await session.end();
       reports.set(session.id, report);
       registry.delete(session.id);
+      drafts.drop(session.id);
       sendJson(res, 200, { saved: file });
       res.on("close", () => {
         session.finish(review);

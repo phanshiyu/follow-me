@@ -262,7 +262,12 @@ export async function startOrAttach(
   say: (line: string) => void,
 ): Promise<Started> {
   const requested = port ?? 0;
-  const options = { idleMs: idleMs(), load: loadHosted };
+  const jobMs = Number(process.env["FOLLOW_ME_DRAFT_JOB_MS"]);
+  const options = {
+    idleMs: idleMs(),
+    load: loadHosted,
+    ...(Number.isInteger(jobMs) && jobMs > 0 ? { draftJobMs: jobMs } : {}),
+  };
   let host: Host;
   try {
     host = await startServer({ ...options, port: requested });
