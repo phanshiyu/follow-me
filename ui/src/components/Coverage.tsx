@@ -8,7 +8,6 @@ import {
   type Loc,
   locate,
   type Mark,
-  type MarkKind,
   type Place,
   percentOf,
   stepUncovered,
@@ -17,7 +16,6 @@ import {
   takenLabel,
   testNameOf,
   testsOf,
-  toneOf,
 } from "../lib/coverage.ts";
 import { flash } from "../lib/jump.ts";
 import { useCoverage, usePage } from "../page.tsx";
@@ -25,35 +23,12 @@ import { useCoverageData, useDerived, useReview } from "../store.tsx";
 import { type Measurable, useGoTo } from "./Definition.tsx";
 import { Tip } from "./Gate.tsx";
 
-/** A figure in the ink of how much of it ran: emerald, amber or vermilion. Words, never pills. */
-export const TONE: Readonly<Record<MarkKind, string>> = {
-  covered: "text-add",
-  partly: "text-amber-ink",
-  uncovered: "text-vermilion",
-};
-
-const STROKE: Readonly<Record<MarkKind, string>> = {
-  covered: "stroke-add",
-  partly: "stroke-amber-ink",
-  uncovered: "stroke-vermilion",
-};
-
-const BAR: Readonly<Record<MarkKind, string>> = {
-  covered: "bg-[var(--cov-covered)]",
-  partly: "bg-[var(--cov-partly)]",
-  uncovered: "bg-[var(--cov-uncovered)]",
-};
-
-/** "2 of 3 new lines covered" after a commit's title, coloured by how much of it ran. */
+/** "2 of 3 new lines covered" after a commit's title, in muted ink: red is not for coverage. */
 export function CommitCoverage({ commit }: { commit: number }) {
   const tally = useCoverage()?.commits[commit];
   if (tally === undefined || tally.total === 0) return null;
-  const tone = toneOf(tally);
   return (
-    <span
-      data-tone={tone}
-      className={cn("flex shrink-0 items-center gap-2 text-ui tabular-nums", TONE[tone])}
-    >
+    <span className="flex shrink-0 items-center gap-2 text-muted-foreground text-ui tabular-nums">
       <span className="max-sm:hidden">
         {tally.run} of {tally.total} new lines covered
       </span>
@@ -64,7 +39,10 @@ export function CommitCoverage({ commit }: { commit: number }) {
         aria-hidden
         className="h-1 w-10 max-sm:w-6 overflow-hidden rounded-full bg-foreground/10"
       >
-        <span className={cn("block h-full", BAR[tone])} style={{ width: `${percentOf(tally)}%` }} />
+        <span
+          className="block h-full bg-muted-foreground"
+          style={{ width: `${percentOf(tally)}%` }}
+        />
       </span>
     </span>
   );
@@ -74,9 +52,7 @@ export function CommitCoverage({ commit }: { commit: number }) {
 export function FileCoverage({ tally }: { tally: Tally | undefined }) {
   if (tally === undefined || tally.total === 0) return null;
   return (
-    <span
-      className={cn("font-sans text-caption whitespace-nowrap tabular-nums", TONE[toneOf(tally)])}
-    >
+    <span className="whitespace-nowrap font-sans text-muted-foreground text-ui tabular-nums">
       {tally.run}/{tally.total}
       <span className="max-sm:sr-only"> covered</span>
     </span>
@@ -88,7 +64,7 @@ export function FileStale({ path }: { path: string }) {
   const coverage = useCoverage();
   if (coverage === null || !coverage.stale.has(path)) return null;
   return (
-    <span className="text-amber-ink text-caption">
+    <span className="text-amber-ink text-ui">
       coverage from <code className="font-mono">{coverage.tip.slice(0, 7)}</code>; this file changed
       since
     </span>
@@ -102,7 +78,7 @@ export function StaleCoverage() {
   if (n === 0) return null;
   return (
     <span
-      className={cn("caps shrink-0 font-semibold tabular-nums max-xl:hidden", TONE.partly)}
+      className="meta shrink-0 font-semibold text-amber-ink tabular-nums max-xl:hidden"
       title={`The branch moved after the run at ${coverage?.tip.slice(0, 7)}`}
     >
       Coverage is {n === 1 ? "1 file" : `${n} files`} stale
@@ -123,7 +99,6 @@ export function CoverageRing() {
   const { branch } = data;
   const known = branch.total > 0;
   const pct = known ? percentOf(branch) : 0;
-  const tone = toneOf(branch);
   const missed = branch.total - branch.run;
   const label = coverageOn ? "Hide coverage" : "Show coverage";
   const sentence = known ? `Tests ran ${pct}% of changed lines. ` : "";
@@ -133,7 +108,6 @@ export function CoverageRing() {
         <button
           type="button"
           aria-label={label}
-          data-tone={tone}
           onClick={() => setCoverageOn(!coverageOn)}
           className={cn(
             "flex h-7 items-center gap-1.5 rounded-sm px-1 font-medium text-ui tabular-nums outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
@@ -151,7 +125,7 @@ export function CoverageRing() {
                 pathLength={100}
                 strokeDasharray={`${pct} 100`}
                 strokeWidth="2"
-                className={STROKE[tone]}
+                className="stroke-muted-foreground"
               />
             ) : null}
           </svg>

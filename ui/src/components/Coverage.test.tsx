@@ -400,8 +400,6 @@ test("the header rings how much the tests ran, coloured by threshold, and not ru
   await withCoverage();
   const figure = ring("66%");
   await expect.element(figure).toBeVisible();
-  // 66% is under 70%, so the ring is vermilion; 84% would be amber, not red for one missed line.
-  expect(figure.element().closest("[data-tone]")?.getAttribute("data-tone")).toBe("uncovered");
   await page.getByRole("button", { name: "1 not run" }).click();
   await expect.element(row(2, /^Added 5/)).toHaveFocus();
 });

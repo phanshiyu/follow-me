@@ -730,8 +730,9 @@
 
 /*
  * Margin: the branch as a manuscript. Warm paper and ink, ochre for structure, violet ink for the
- * agent, vermilion and amber for what needs a decision, emerald and rose for what was added and
- * taken out. "Paper" by day, "night reading" by night; every text pair meets WCAG 2.2 AA.
+ * agent, amber for what needs a decision, vermilion only for blockers and errors, emerald and rose
+ * for what was added and taken out. "Paper" by day, "night reading" by night; every text pair meets
+ * WCAG 2.2 AA.
  */
 :root {
   --running-h: 2.25rem;
@@ -874,13 +875,13 @@
 }
 
 /*
- * === stream A: E19 === the rows a concern names, while its card is hovered or focused: an amber
- * wash laid over the row's own tint rather than replacing it.
+ * === stream A: E19 === the rows a concern names, while its card is hovered or focused: a violet
+ * wash, the agent's colour, laid over the row's own tint rather than replacing it.
  */
 [data-concern-tint] {
   background-image: linear-gradient(
-    color-mix(in oklch, var(--vermilion) 10%, transparent),
-    color-mix(in oklch, var(--vermilion) 10%, transparent)
+    color-mix(in oklch, var(--violet-ink) 10%, transparent),
+    color-mix(in oklch, var(--violet-ink) 10%, transparent)
   );
 }
 
@@ -1021,8 +1022,9 @@
 }
 
 /*
- * A proofreader's bracket in the gutter over the rows a concern names (vermilion) or a thread is
- * about (ochre): a 2px stroke with a short serif where the run opens and where it closes.
+ * A proofreader's bracket in the gutter over the rows a concern names (violet, the agent's;
+ * vermilion while it is an undecided blocker) or a thread is about (ochre): a 2px stroke with a short serif where the run opens and where it closes.
+ * It stands clear of the coverage bar, which holds the gutter's first pixels.
  */
 [data-bracket] {
   position: absolute;
@@ -1034,6 +1036,9 @@
   pointer-events: none;
 }
 [data-bracket="concern"] {
+  --bracket: var(--violet-ink);
+}
+[data-bracket="blocker"] {
   --bracket: var(--vermilion);
 }
 [data-bracket="thread"] {
@@ -1313,12 +1318,12 @@
 :root {
   --cov-covered: oklch(0.55 0.12 158);
   --cov-partly: oklch(0.6 0.13 70);
-  --cov-uncovered: oklch(0.56 0.19 25);
+  --cov-uncovered: var(--ink-muted);
 }
 .dark {
   --cov-covered: oklch(0.72 0.13 158);
   --cov-partly: oklch(0.76 0.12 75);
-  --cov-uncovered: oklch(0.7 0.16 25);
+  --cov-uncovered: var(--ink-muted);
 }
 .cov-bar {
   position: absolute;
@@ -1382,8 +1387,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 9999px;
-  color: #fff;
-  font-size: 9px;
+  color: var(--paper);
+  font-size: 0.6875rem;
   font-weight: 700;
   line-height: 1;
 }

@@ -31,6 +31,7 @@ export function useMarks(): readonly Marks[] {
         waiting: badges.waiting,
         unread: unreadAt.get(commit.index) ?? 0,
         undecided: badges.undecided,
+        blockers: badges.blockers,
       };
     });
   }, [
@@ -97,7 +98,12 @@ function OpenCount({ open, waiting }: { open: number; waiting: boolean }) {
   );
 }
 
-const ConcernDot = () => <span className="inline-block size-1.5 rounded-full bg-vermilion" />;
+const ConcernDot = ({ blocker = false }: { blocker?: boolean }) => (
+  <span
+    data-concern-mark={blocker ? "blocker" : "concern"}
+    className={cn("inline-block size-1.5 rounded-full", blocker ? "bg-vermilion" : "bg-amber-ink")}
+  />
+);
 const UnreadDot = ({ className }: { className?: string }) => (
   <span className={cn("size-1.5 rounded-full bg-violet-ink", className)} />
 );
@@ -137,6 +143,10 @@ function Legend() {
             <ConcernDot />
           </dt>
           <dd>Agent concerns to decide</dd>
+          <dt className="flex justify-center">
+            <ConcernDot blocker />
+          </dt>
+          <dd>A blocker among them</dd>
         </dl>
       </PopoverContent>
     </Popover>
@@ -197,6 +207,7 @@ function IndexPanel() {
                   waiting: 0,
                   unread: 0,
                   undecided: 0,
+                  blockers: 0,
                 };
                 const here = commit.index === current;
                 return (
@@ -235,7 +246,7 @@ function IndexPanel() {
                             aria-hidden
                             className="ml-1.5 inline-flex -translate-y-px align-middle"
                           >
-                            <ConcernDot />
+                            <ConcernDot blocker={mine.blockers > 0} />
                           </span>
                         ) : null}
                       </span>
@@ -351,7 +362,7 @@ function IndexRail() {
                               <span className="size-1.5 rounded-full bg-violet-ink" />
                             ) : null}
                             {mine !== undefined && mine.undecided > 0 ? (
-                              <span className="size-1.5 rounded-full bg-vermilion" />
+                              <ConcernDot blocker={mine.blockers > 0} />
                             ) : null}
                           </span>
                         </button>

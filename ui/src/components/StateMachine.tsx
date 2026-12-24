@@ -81,7 +81,7 @@ function outlines(box: DOMRect, kind: StateMarkKind): SVGRectElement[] {
   return [ring, rect(PAD, "sm-outline", kind === "partly" ? line(2, "5 3") : line(2))];
 }
 
-/** A filled circle with white text in it: ✓, ✕ or a test count. */
+/** A filled circle with paper-coloured text in it: ✓, ✕ or a test count. */
 function textBadge(cx: number, cy: number, hue: string, text: string): SVGGElement {
   const group = element("g", { "aria-hidden": "true", style: "pointer-events: none" });
   group.append(
@@ -97,7 +97,7 @@ function textBadge(cx: number, cy: number, hue: string, text: string): SVGGEleme
     y: cy,
     "text-anchor": "middle",
     "dominant-baseline": "central",
-    style: "fill: #fff; font-size: 9px; font-weight: 700; stroke: none",
+    style: "fill: var(--paper); font-size: 11px; font-weight: 700; stroke: none",
   });
   mark.textContent = text;
   group.append(mark);

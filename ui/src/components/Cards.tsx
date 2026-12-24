@@ -107,9 +107,9 @@ export function ConcernCard({
           </DropdownMenuContent>
         </DropdownMenu>
         <Dot />
-        <span className="text-vermilion">{concern.kind}</span>
+        <span>{concern.kind}</span>
         {lines === null ? null : (
-          <span className="text-vermilion tabular-nums">
+          <span className="tabular-nums">
             <span aria-hidden className="text-muted-foreground/70">
               ·{" "}
             </span>
@@ -117,7 +117,7 @@ export function ConcernCard({
           </span>
         )}
       </div>
-      <div className="border-vermilion border-l-2 pl-3">
+      <div className="border-violet-ink border-l-2 pl-3">
         <AgentText>{concern.text}</AgentText>
       </div>
       <div className="mt-2.5 flex items-center gap-4">

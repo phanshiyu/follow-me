@@ -118,7 +118,7 @@ export function BranchSummary() {
             <>
               {" "}
               ·{" "}
-              <span className="whitespace-nowrap text-vermilion">
+              <span className="whitespace-nowrap text-amber-ink">
                 {undecided === 1 ? "1 concern to decide" : `${undecided} concerns to decide`}
               </span>
             </>

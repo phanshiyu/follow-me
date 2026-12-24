@@ -405,8 +405,18 @@ export function Hunk({
       tell(row, bodyIndexes(hunk.body, concern.lines ?? []));
     }
   }
-  // A proofreader's bracket in the gutter: vermilion over the rows of a concern still on the
-  // table, ochre over the rows your threads are about.
+  // A proofreader's bracket in the gutter: violet over the rows of a concern still on the table,
+  // vermilion while that concern is a blocker nobody has decided, ochre over the rows your threads
+  // are about.
+  const blocked = new Set(
+    (commit.concerns ?? []).flatMap((k) =>
+      k.unit === hunk.id &&
+      k.severity === "blocker" &&
+      !state.concerns.some((d) => d.concern === k.id)
+        ? bodyIndexes(hunk.body, k.lines ?? [])
+        : [],
+    ),
+  );
   const concerned = new Set(
     (commit.concerns ?? []).flatMap((k) =>
       k.unit === hunk.id && state.concerns.find((d) => d.concern === k.id)?.decision !== "dismissed"
@@ -497,7 +507,7 @@ export function Hunk({
     event.preventDefault();
   };
 
-  const bracketAt = brackets(shownRows, concerned, discussed);
+  const bracketAt = brackets(shownRows, blocked, concerned, discussed);
   const last = pick === null ? null : Math.max(...pick.lines);
   const range = drag === null ? null : new Set(selectionRange(visible, drag.from, drag.to));
   const tabStop = focus !== null && shownSet.has(focus) ? focus : visible[0];
@@ -622,7 +632,7 @@ export function Hunk({
                 <div
                   role="option"
                   aria-selected={picked}
-                  aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${line.text.trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}`}
+                  aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${line.text.trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}${blocked.has(row.line) ? " · blocker" : ""}`}
                   tabIndex={row.line === tabStop ? 0 : -1}
                   data-row={row.line}
                   data-uncovered={mark?.kind === "uncovered" && op === "+" ? "" : undefined}
@@ -871,23 +881,26 @@ function CoverageDetails({
 }
 
 type Bracket = {
-  readonly kind: "concern" | "thread";
+  readonly kind: "blocker" | "concern" | "thread";
   readonly open: boolean;
   readonly close: boolean;
 };
 
 /**
- * Where a proofreader's bracket runs in the gutter: over each run of shown rows a concern names
- * (vermilion) or, failing that, a thread is about (ochre). A run opens with a serif at its top
- * and closes with one at its bottom; a gap or a fold between rows ends it.
+ * Where a proofreader's bracket runs in the gutter: over each run of shown rows an undecided
+ * blocker names (vermilion), else a concern names (violet), else a thread is about (ochre). A run
+ * opens with a serif at its top and closes with one at its bottom; a gap or a fold between rows
+ * ends it.
  */
 function brackets(
   shown: readonly (Row | Gap)[],
+  blocked: ReadonlySet<number>,
   concerned: ReadonlySet<number>,
   discussed: ReadonlySet<number>,
 ): ReadonlyMap<number, Bracket> {
   const kindOf = (row: Row | Gap | undefined): Bracket["kind"] | null => {
     if (row?.kind !== "line") return null;
+    if (blocked.has(row.line)) return "blocker";
     if (concerned.has(row.line)) return "concern";
     return discussed.has(row.line) ? "thread" : null;
   };

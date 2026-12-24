@@ -30,6 +30,7 @@ test("badges count open and waiting threads and undecided concerns of one commit
       open: 2,
       waiting: 1,
       undecided: 1,
+      blockers: 0,
     },
   );
 });
@@ -50,5 +51,6 @@ test("threads carried from an earlier version count in the commit the plan place
     open: 1,
     waiting: 1,
     undecided: 0,
+    blockers: 0,
   });
 });

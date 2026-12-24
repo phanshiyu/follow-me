@@ -34,6 +34,9 @@ export function StackPicker({
   const picked = useRef(false);
   const total = state.commits.length;
   const here = state.commits[current];
+  const blocked =
+    here !== undefined &&
+    badgesOf(here, state.comments, state.concerns, resolved, placements).blockers > 0;
   return (
     <div className="flex w-full min-w-0 flex-col items-center">
       <div className="flex w-full max-w-[400px] items-center gap-1.5">
@@ -67,7 +70,7 @@ export function StackPicker({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label={`Commit ${current + 1} of ${total}${here === undefined ? "" : ` · ${titleOf(here.message)}`}`}
+            aria-label={`Commit ${current + 1} of ${total}${here === undefined ? "" : ` · ${titleOf(here.message)}`}${blocked ? " · blocker" : ""}`}
             className="-mt-0.5 flex h-[18px] max-w-full min-w-0 items-center gap-1 rounded-sm px-1 font-serif text-[13px] text-foreground leading-[18px] outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)] aria-expanded:text-foreground"
           >
             <span className="shrink-0 text-ochre-ink italic oldstyle-nums">
@@ -125,10 +128,19 @@ export function StackPicker({
                       {badges.open}
                     </span>
                   ) : null}
-                  {badges.undecided > 0 ? (
+                  {badges.blockers > 0 ? (
+                    <span
+                      title="A blocker to decide"
+                      data-concern-mark="blocker"
+                      className="size-1.5 rounded-full bg-vermilion"
+                    >
+                      <span className="sr-only">blocker</span>
+                    </span>
+                  ) : badges.undecided > 0 ? (
                     <span
                       title="Agent concerns to decide"
-                      className="size-1.5 rounded-full bg-vermilion"
+                      data-concern-mark="concern"
+                      className="size-1.5 rounded-full bg-amber-ink"
                     />
                   ) : null}
                   {isViewed(commit) ? (
