@@ -11,6 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 import { layoutMargin, unpadded } from "../lib/margin.ts";
 import { useMedia } from "../lib/media.ts";
+import { keepPlace } from "../lib/scroll.ts";
 import { usePageSelect } from "../page.tsx";
 
 /**
@@ -341,6 +342,7 @@ export class MarginEngine {
       this.drawLeader(n.note, n.entry, text, left, n.row + shiftAt(n.row) + ROW_MID, top + ROW_MID);
     });
     this.container.style.removeProperty("min-height");
+    if (padding || set.length > 0 || notes.length < this.notes.size) keepPlace();
   }
 
   private drawLeader(
