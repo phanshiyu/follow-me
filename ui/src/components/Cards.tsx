@@ -15,7 +15,7 @@ import { bodyIndexes } from "../lib/selection.ts";
 import { tintRows } from "../lib/tint.ts";
 import type { CommentResponse, PlacedConcern, Severity } from "../lib/wire.ts";
 import { scrollToCommit } from "../page.tsx";
-import { useDerived, useReview } from "../store.tsx";
+import { useActions, useDerived, useReviewSelect } from "../store.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { WriteButton } from "./Gate.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -48,10 +48,12 @@ export function ConcernCard({
   /** The commit whose hunk shows the concern's lines; they are tinted while the card has focus. */
   commit?: number;
 }) {
-  const { state, run } = useReview();
+  const { run } = useActions();
   const lines = useConcernLines(concern);
   const hover = useTint(commit, concern.unit, lines?.rows ?? null);
-  const decision = state.concerns.find((d) => d.concern === concern.id);
+  const decision = useReviewSelect((view) =>
+    view.state.concerns.find((d) => d.concern === concern.id),
+  );
   const [picked, setPicked] = useState<Severity | null>(null);
   const severity = decision?.severity ?? picked ?? concern.severity;
   const decide = (verdict: "kept" | "dismissed", level: Severity = severity) =>
@@ -200,7 +202,9 @@ export function responseStatus(status: CommentResponse["status"] | undefined): s
 
 /** A question from the previous version with the agent's answer, where the answer now lives. */
 export function AnswerCard({ card, className }: { card: Answer; className?: string }) {
-  const { state, run } = useReview();
+  const { run } = useActions();
+  const version = useReviewSelect((view) => view.state.version);
+  const previous = useReviewSelect((view) => view.state.previous?.version);
   const [asking, setAsking] = useState(false);
   const { comment, response, place } = card;
   const resolve = (resolved: boolean) => run(() => api.resolve(card.id, resolved));
@@ -218,11 +222,7 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
   const lines = comment.context.lines ?? [];
   return (
     <Card label="Answer to your question" open className={className}>
-      <TurnHead
-        author="reviewer"
-        verb={`asked in v${state.previous?.version}`}
-        at={comment.createdAt}
-      />
+      <TurnHead author="reviewer" verb={`asked in v${previous}`} at={comment.createdAt} />
       <Text>{comment.body}</Text>
       {lines.length > 0 ? (
         <pre className="mt-2 overflow-x-auto rounded-sm bg-code-paper px-2 py-1 font-mono text-xs">
@@ -231,10 +231,10 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
       ) : null}
       {response === null ? (
         <p className="mt-2 font-serif text-entry text-muted-foreground italic">
-          Not answered in v{state.version}.
+          Not answered in v{version}.
         </p>
       ) : (
-        <Turn author="agent" verb={`in v${state.version} · ${responseStatus(response.status)}`}>
+        <Turn author="agent" verb={`in v${version} · ${responseStatus(response.status)}`}>
           <div className="voice-agent">
             <Markdown text={response.note} />
           </div>

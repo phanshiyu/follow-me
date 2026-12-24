@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import type { Placement } from "../lib/carried.ts";
 import { nearRows, newRows, whatChanged } from "../lib/whatChanged.ts";
-import { useReview } from "../store.tsx";
+import { useDerived, useReviewSelect } from "../store.tsx";
 import { responseStatus } from "./Cards.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { ThreadCard, Turn } from "./Thread.tsx";
@@ -20,18 +20,21 @@ export function CarriedCard({
   placement: Placement;
   className?: string;
 }) {
-  const { state } = useReview();
   const { comment, kind } = placement;
-  const was = state.previous?.version;
+  const version = useReviewSelect((view) => view.state.version);
+  const was = useReviewSelect((view) => view.state.previous?.version);
+  const response = useReviewSelect((view) =>
+    view.state.previous?.responses.find((r) => r.comment === comment.id),
+  );
+  const { units } = useDerived();
   const lines = comment.context.lines ?? [];
-  const unit = state.units.find((u) => u.id === placement.carried.unit);
+  const unit = placement.carried.unit === null ? undefined : units.get(placement.carried.unit);
   const { row } = placement;
   const picked =
     placement.carried.offsets ??
     (unit?.kind === "hunk" && row !== null ? nearRows(unit.body, row) : []);
   const now = unit?.kind === "hunk" ? newRows(unit.body, picked) : [];
   const diff = kind === "changed" ? whatChanged(lines, now) : null;
-  const response = state.previous?.responses.find((r) => r.comment === comment.id);
   return (
     <ThreadCard
       comment={comment}
@@ -40,7 +43,7 @@ export function CarriedCard({
         kind === "changed" ? (
           <span className={chip}>Code changed since you asked</span>
         ) : kind === "gone" ? (
-          <span className={chip}>This code is gone in v{state.version}</span>
+          <span className={chip}>This code is gone in v{version}</span>
         ) : undefined
       }
       extra={
@@ -89,7 +92,7 @@ export function CarriedCard({
       answered={response !== undefined}
       after={
         response === undefined ? null : (
-          <Turn author="agent" verb={`in v${state.version} · ${responseStatus(response.status)}`}>
+          <Turn author="agent" verb={`in v${version} · ${responseStatus(response.status)}`}>
             <Markdown text={response.note} />
           </Turn>
         )

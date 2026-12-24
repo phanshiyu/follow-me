@@ -11,7 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 import { layoutMargin, type MarginBarrier, type MarginBlock, unpadded } from "../lib/margin.ts";
 import { useMedia } from "../lib/media.ts";
-import { usePage } from "../page.tsx";
+import { usePageSelect } from "../page.tsx";
 
 /**
  * The margin: on a wide page each commit is a text column and, to its right, a margin where the
@@ -22,7 +22,7 @@ import { usePage } from "../page.tsx";
 
 /** Whether the page is wide enough for a margin: 1280px with the index open, 1100px without. */
 export function useMarginOn(): boolean {
-  const { indexOpen } = usePage();
+  const indexOpen = usePageSelect((data) => data.indexOpen);
   const withIndex = useMedia("(min-width: 1280px)");
   const without = useMedia("(min-width: 1100px)");
   return indexOpen ? withIndex : without;

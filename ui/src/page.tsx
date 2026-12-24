@@ -1,16 +1,9 @@
-import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { announce } from "./lib/announce.ts";
 import { commitKey } from "./lib/commit.ts";
 import type { BoxKind } from "./lib/compose.ts";
 import type { PageCoverage } from "./lib/coverage.ts";
+import { createStore, memoBy, type Store, useSelect } from "./lib/external.ts";
 import type { Spot } from "./lib/history.ts";
 import { flash } from "./lib/jump.ts";
 import { indexOpenAtStart } from "./lib/outline.ts";
@@ -21,65 +14,146 @@ import type { ProjectedCommit, UnitId } from "./lib/wire.ts";
 /** Rows picked in one hunk of one commit. Only one pick exists on the page at a time. */
 export type PagePick = Pick & { readonly commit: number; readonly unit: UnitId };
 
-import { useCoverageData, useReview } from "./store.tsx";
+import { useCoverageData, useReviewNow, useReviewSelect } from "./store.tsx";
 
-type Page = {
-  isViewed(commit: ProjectedCommit): boolean;
+/** What this browser holds about the page: marks, the pick, what is shown. */
+export type PageData = {
+  readonly viewed: ReadonlySet<string>;
+  /** Threads resolved here only; the server holds the others. */
+  readonly local: ReadonlySet<string>;
+  readonly pick: PagePick | null;
+  readonly box: { readonly kind: BoxKind; readonly body: string | null } | null;
+  readonly notify: boolean;
+  readonly indexOpen: boolean;
+  readonly coverageOn: boolean;
+  /** "3" for a commit, "3|src/a.ts" for one of its files. */
+  readonly revealed: ReadonlySet<string>;
+};
+
+/** What components do to the page. The same object for as long as the page lives. */
+export type PageActions = {
   setViewed(commit: ProjectedCommit, viewed: boolean): void;
-  isFileViewed(commit: ProjectedCommit, path: string): boolean;
   setFileViewed(commit: ProjectedCommit, path: string, viewed: boolean): void;
+  setLocallyResolved(id: string, resolved: boolean): void;
+  setPick(pick: PagePick | null): void;
+  setBox(box: BoxKind | null, body?: string): void;
+  /** Turning it on asks the browser for permission, once, here and nowhere else. */
+  setNotify(on: boolean): Promise<void>;
+  setIndexOpen(open: boolean): void;
+  reveal(commit: number, path: string): void;
+  /** Closes again what reveal opened, as a walkthrough does when it ends. */
+  conceal(commit: number, path: string): void;
+  setCoverageOn(on: boolean): void;
+};
+
+type Page = PageActions & {
+  isViewed(commit: ProjectedCommit): boolean;
+  isFileViewed(commit: ProjectedCommit, path: string): boolean;
   /** Threads the reviewer resolved: earlier versions' questions on the server, the rest here. */
   readonly resolved: ReadonlySet<string>;
-  setLocallyResolved(id: string, resolved: boolean): void;
   readonly pick: PagePick | null;
-  setPick(pick: PagePick | null): void;
   /** The comment box under the pick, open with the kind its button chose. */
   readonly box: BoxKind | null;
   /** What the box starts with, when an action wrote it a first line. */
   readonly boxBody: string | null;
-  setBox(box: BoxKind | null, body?: string): void;
   /** Native notifications for the agent's answers while the tab is in the background. */
   readonly notify: boolean;
-  /** Turning it on asks the browser for permission, once, here and nowhere else. */
-  setNotify(on: boolean): Promise<void>;
   /** The index column beside the document; collapsed, it is a rail of numbers. */
   readonly indexOpen: boolean;
-  setIndexOpen(open: boolean): void;
   /**
    * Whether a commit, or one of its files, shows its code although marked Viewed: a jump to a
    * definition opens what it lands in without taking the mark away.
    */
   isRevealed(commit: number, path?: string): boolean;
-  reveal(commit: number, path: string): void;
-  /** Closes again what reveal opened, as a walkthrough does when it ends. */
-  conceal(commit: number, path: string): void;
   /** Coverage marks and figures, on unless the reviewer hid them in this session. */
   readonly coverageOn: boolean;
-  setCoverageOn(on: boolean): void;
 };
 
-const PageContext = createContext<Page | null>(null);
+type Pages = {
+  readonly store: Store<PageData>;
+  /** The commit at the reading line, apart: it changes on scroll, and only a few places show it. */
+  readonly current: Store<number>;
+  readonly actions: PageActions;
+};
 
-/**
- * The commit at the reading line, in its own context: it changes on scroll, and only the few
- * places that show it (the picker, the index, the overview) should render again when it does.
- */
-const CurrentContext = createContext(0);
+const PageContext = createContext<Pages | null>(null);
 
-export function useCurrent(): number {
-  return useContext(CurrentContext);
+function usePages(): Pages {
+  const pages = useContext(PageContext);
+  if (pages === null) throw new Error("usePage outside PageProvider");
+  return pages;
 }
 
+export function useCurrent(): number {
+  return useSelect(usePages().current, (current) => current);
+}
+
+export const isViewedIn = (data: PageData, commit: ProjectedCommit): boolean =>
+  data.viewed.has(commitKey(commit));
+
+export const isFileViewedIn = (data: PageData, commit: ProjectedCommit, path: string): boolean =>
+  data.viewed.has(`${commitKey(commit)}|${path}`);
+
+export const isRevealedIn = (data: PageData, commit: number, path?: string): boolean =>
+  data.revealed.has(path === undefined ? `${commit}` : `${commit}|${path}`);
+
+const resolvedOf = memoBy(
+  ([server, local]: readonly [readonly string[], ReadonlySet<string>]) => [server, local],
+  ([server, local]): ReadonlySet<string> => new Set([...server, ...local]),
+);
+
+/** The threads resolved here or on the server. */
+export function useResolved(): ReadonlySet<string> {
+  const local = usePageSelect((data) => data.local);
+  return useReviewSelect((view) => resolvedOf([view.state.resolved, local]));
+}
+
+/** One slice of the page's own state; the component renders again only when the slice changes. */
+export function usePageSelect<S>(select: (data: PageData) => S, same?: (a: S, b: S) => boolean): S {
+  return useSelect(usePages().store, select, same);
+}
+
+export function usePageActions(): PageActions {
+  return usePages().actions;
+}
+
+/** Reads the page when called, for handlers that must not render when it changes. */
+export function usePageNow(): () => { readonly data: PageData; readonly current: number } {
+  const { store, current } = usePages();
+  return useMemo(() => () => ({ data: store.get(), current: current.get() }), [store, current]);
+}
+
+/**
+ * The whole page state. The component renders again on every change to it, so this is for the few
+ * that show many marks at once; a hunk or a card takes its slice with `usePageSelect`.
+ */
 export function usePage(): Page {
-  const page = useContext(PageContext);
-  if (page === null) throw new Error("usePage outside PageProvider");
-  return page;
+  const data = usePageSelect((all) => all);
+  const resolved = useResolved();
+  const actions = usePageActions();
+  return useMemo(
+    () => ({
+      ...actions,
+      isViewed: (commit) => isViewedIn(data, commit),
+      isFileViewed: (commit, path) => isFileViewedIn(data, commit, path),
+      resolved,
+      pick: data.pick,
+      box: data.pick === null ? null : (data.box?.kind ?? null),
+      boxBody: data.pick === null ? null : (data.box?.body ?? null),
+      notify: data.notify,
+      indexOpen: data.indexOpen,
+      isRevealed: (commit, path) => isRevealedIn(data, commit, path),
+      coverageOn: data.coverageOn,
+    }),
+    [data, resolved, actions],
+  );
 }
 
 /** The run's marks and tallies as the page shows them, or null when there are none or they are hidden. */
 export function useCoverage(): PageCoverage | null {
   const data = useCoverageData();
-  return usePage().coverageOn ? data : null;
+  const on = usePageSelect((page) => page.coverageOn);
+  return on ? data : null;
 }
 
 /** The page header bar's own height. Banners under it add to the chrome; see chromePx. */
@@ -106,7 +180,8 @@ export type WriteGate = {
 
 /** Whether the page can save anything now, and why not when it cannot. */
 export function useWriteGate(): WriteGate {
-  const { ended, reconnecting } = useReview();
+  const ended = useReviewSelect((view) => view.ended);
+  const reconnecting = useReviewSelect((view) => view.reconnecting);
   return useMemo(() => {
     if (ended)
       return { canWrite: false, reason: "This review has ended, so nothing more can be saved." };
@@ -234,8 +309,7 @@ export function scrollToSpot(spot: Spot): void {
  * The last commit section whose top has passed the reading line, a third of the way down the
  * screen. A jump centres its target, so the header edge would still sit in the commit left behind.
  */
-function useCurrentCommit(): number {
-  const [current, setCurrent] = useState(0);
+function useCurrentCommit(current: Store<number>): void {
   useEffect(() => {
     let frame = 0;
     const measure = () => {
@@ -248,14 +322,14 @@ function useCurrentCommit(): number {
         if (section.getBoundingClientRect().top > line) break;
         at = Number(section.dataset["commit"]);
       }
-      setCurrent(at);
+      current.set(() => at);
     };
     const onScroll = () => {
       if (frame === 0) frame = requestAnimationFrame(measure);
     };
     const onArriving = (event: Event) => {
       if (event instanceof CustomEvent && typeof event.detail === "number")
-        setCurrent(event.detail);
+        current.set(() => event.detail);
     };
     measure();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -265,152 +339,93 @@ function useCurrentCommit(): number {
       window.removeEventListener(ARRIVING, onArriving);
       cancelAnimationFrame(frame);
     };
-  }, []);
-  return current;
+  }, [current]);
+}
+
+function createPages(commits: () => readonly ProjectedCommit[]): Pages {
+  const store = createStore<PageData>({
+    viewed: loadSet("viewed"),
+    local: loadSet("resolved"),
+    pick: null,
+    box: null,
+    notify:
+      loadSet("prefs").has("notify") &&
+      "Notification" in window &&
+      Notification.permission === "granted",
+    indexOpen: indexOpenAtStart(loadSet("index"), window.innerWidth),
+    coverageOn: !loadSet("coverage").has("off"),
+    revealed: new Set(),
+  });
+  const set = (patch: Partial<PageData>) => store.set((data) => ({ ...data, ...patch }));
+  const toggle = (key: string, on: boolean) => {
+    const next = new Set(store.get().viewed);
+    if (on) next.add(key);
+    else next.delete(key);
+    saveSet("viewed", next);
+    set({ viewed: next });
+  };
+  const actions: PageActions = {
+    setViewed: (commit, on) => {
+      toggle(commitKey(commit), on);
+      if (!on) {
+        announce(`Commit ${commit.index + 1} marked not viewed.`);
+        return;
+      }
+      const all = commits();
+      const next = all.find((c) => c.index > commit.index && !isViewedIn(store.get(), c));
+      announce(
+        next === undefined
+          ? `Viewed. Commit ${commit.index + 1} of ${all.length}.`
+          : `Viewed. Next: commit ${next.index + 1} of ${all.length}.`,
+      );
+      if (next !== undefined) requestAnimationFrame(() => scrollToCommit(next.index));
+    },
+    setFileViewed: (commit, path, on) => toggle(`${commitKey(commit)}|${path}`, on),
+    setLocallyResolved: (id, on) => {
+      const next = new Set(store.get().local);
+      if (on) next.add(id);
+      else next.delete(id);
+      saveSet("resolved", next);
+      set({ local: next });
+    },
+    setPick: (pick) => set(pick === null ? { pick, box: null } : { pick }),
+    setBox: (kind, body) => set({ box: kind === null ? null : { kind, body: body ?? null } }),
+    setNotify: async (on) => {
+      const granted =
+        on && "Notification" in window && (await Notification.requestPermission()) === "granted";
+      set({ notify: granted });
+      saveSet("prefs", new Set(granted ? ["notify"] : []));
+    },
+    setIndexOpen: (indexOpen) => {
+      set({ indexOpen });
+      saveSet("index", new Set([indexOpen ? "open" : "closed"]));
+    },
+    reveal: (commit, path) =>
+      set({ revealed: new Set([...store.get().revealed, `${commit}`, `${commit}|${path}`]) }),
+    conceal: (commit, path) =>
+      set({
+        revealed: new Set(
+          [...store.get().revealed].filter(
+            (key) => key !== `${commit}` && key !== `${commit}|${path}`,
+          ),
+        ),
+      }),
+    setCoverageOn: (coverageOn) => {
+      set({ coverageOn });
+      saveSet("coverage", new Set(coverageOn ? [] : ["off"]));
+    },
+  };
+  return { store, current: createStore(0), actions };
 }
 
 /**
  * Marks that live in the browser: Viewed on commits and files. A mark is keyed by the commit's
- * units and selections, so a new plan version that changes a commit clears its mark.
+ * units and selections, so a new plan version that changes a commit clears its mark. They sit in
+ * a store outside React, so a press renders only what shows the mark.
  */
 export function PageProvider({ children }: { children: ReactNode }) {
-  const { state } = useReview();
-  const current = useCurrentCommit();
-  const [viewed, setViewedSet] = useState(() => loadSet("viewed"));
-  const [local, setLocal] = useState(() => loadSet("resolved"));
-  const [pick, setPickState] = useState<PagePick | null>(null);
-  const [box, setBoxState] = useState<{ kind: BoxKind; body: string | null } | null>(null);
-  const setBox = useCallback(
-    (kind: BoxKind | null, body?: string) =>
-      setBoxState(kind === null ? null : { kind, body: body ?? null }),
-    [],
-  );
-  const [notify, setNotifyState] = useState(
-    () =>
-      loadSet("prefs").has("notify") &&
-      "Notification" in window &&
-      Notification.permission === "granted",
-  );
-  const setNotify = useCallback(async (on: boolean) => {
-    const granted =
-      on && "Notification" in window && (await Notification.requestPermission()) === "granted";
-    setNotifyState(granted);
-    saveSet("prefs", new Set(granted ? ["notify"] : []));
-  }, []);
-  const [indexOpen, setIndexOpenState] = useState(() =>
-    indexOpenAtStart(loadSet("index"), window.innerWidth),
-  );
-  const setIndexOpen = useCallback((open: boolean) => {
-    setIndexOpenState(open);
-    saveSet("index", new Set([open ? "open" : "closed"]));
-  }, []);
-  const [coverageOn, setCoverageOnState] = useState(() => !loadSet("coverage").has("off"));
-  const setCoverageOn = useCallback((on: boolean) => {
-    setCoverageOnState(on);
-    saveSet("coverage", new Set(on ? [] : ["off"]));
-  }, []);
-  const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
-  const reveal = useCallback(
-    (commit: number, path: string) =>
-      setRevealed((before) => new Set([...before, `${commit}`, `${commit}|${path}`])),
-    [],
-  );
-  const conceal = useCallback(
-    (commit: number, path: string) =>
-      setRevealed(
-        (before) =>
-          new Set([...before].filter((key) => key !== `${commit}` && key !== `${commit}|${path}`)),
-      ),
-    [],
-  );
-  const setPick = useCallback((next: PagePick | null) => {
-    setPickState(next);
-    if (next === null) setBoxState(null);
-  }, []);
-  const setLocallyResolved = useCallback((id: string, on: boolean) => {
-    setLocal((before) => {
-      const next = new Set(before);
-      if (on) next.add(id);
-      else next.delete(id);
-      saveSet("resolved", next);
-      return next;
-    });
-  }, []);
-
-  const toggle = useCallback((key: string, on: boolean) => {
-    setViewedSet((before) => {
-      const next = new Set(before);
-      if (on) next.add(key);
-      else next.delete(key);
-      saveSet("viewed", next);
-      return next;
-    });
-  }, []);
-
-  const page = useMemo<Page>(() => {
-    const fileKey = (commit: ProjectedCommit, path: string) => `${commitKey(commit)}|${path}`;
-    return {
-      isViewed: (commit) => viewed.has(commitKey(commit)),
-      setViewed: (commit, on) => {
-        toggle(commitKey(commit), on);
-        if (!on) {
-          announce(`Commit ${commit.index + 1} marked not viewed.`);
-          return;
-        }
-        const next = state.commits.find((c) => c.index > commit.index && !viewed.has(commitKey(c)));
-        const total = state.commits.length;
-        announce(
-          next === undefined
-            ? `Viewed. Commit ${commit.index + 1} of ${total}.`
-            : `Viewed. Next: commit ${next.index + 1} of ${total}.`,
-        );
-        if (next !== undefined) requestAnimationFrame(() => scrollToCommit(next.index));
-      },
-      isFileViewed: (commit, path) => viewed.has(fileKey(commit, path)),
-      setFileViewed: (commit, path, on) => toggle(fileKey(commit, path), on),
-      resolved: new Set([...state.resolved, ...local]),
-      setLocallyResolved,
-      pick,
-      setPick,
-      box: pick === null ? null : (box?.kind ?? null),
-      boxBody: pick === null ? null : (box?.body ?? null),
-      setBox,
-      notify,
-      setNotify,
-      indexOpen,
-      setIndexOpen,
-      isRevealed: (commit, path) =>
-        revealed.has(path === undefined ? `${commit}` : `${commit}|${path}`),
-      reveal,
-      conceal,
-      coverageOn,
-      setCoverageOn,
-    };
-  }, [
-    viewed,
-    toggle,
-    state.commits,
-    state.resolved,
-    local,
-    setLocallyResolved,
-    pick,
-    setPick,
-    box,
-    setBox,
-    notify,
-    setNotify,
-    indexOpen,
-    setIndexOpen,
-    revealed,
-    reveal,
-    conceal,
-    coverageOn,
-    setCoverageOn,
-  ]);
-
-  return (
-    <CurrentContext value={current}>
-      <PageContext value={page}>{children}</PageContext>
-    </CurrentContext>
-  );
+  const review = useReviewNow();
+  const [pages] = useState(() => createPages(() => review().state.commits));
+  useCurrentCommit(pages.current);
+  return <PageContext value={pages}>{children}</PageContext>;
 }

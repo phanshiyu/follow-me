@@ -269,3 +269,20 @@ export function commitStats(
   }
   return { added, removed };
 }
+
+/**
+ * A name for each row of a hunk that stays with its line while rows come and go around it: a line
+ * the base holds by its number there, an added one by the base line it comes before and its words.
+ * Two hunks of a file cover different base lines, so no name of one is a name in the other.
+ */
+export function rowKeys(body: readonly HunkLine[], oldStart: number): string[] {
+  let old = oldStart;
+  const added = new Map<string, number>();
+  return body.map((line) => {
+    if (line.op !== "+") return `o${old++}`;
+    const place = `${old}:${line.text}`;
+    const n = added.get(place) ?? 0;
+    added.set(place, n + 1);
+    return `+${n}:${place}`;
+  });
+}

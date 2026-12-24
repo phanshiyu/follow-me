@@ -24,8 +24,8 @@ import { ago, exactTime, timeOf } from "../lib/time.ts";
 import { plainText } from "../lib/unread.ts";
 import { useNow } from "../lib/useNow.ts";
 import type { CodeRef, WireComment } from "../lib/wire.ts";
-import { usePage } from "../page.tsx";
-import { useAgent, useReview } from "../store.tsx";
+import { usePageActions, useResolved } from "../page.tsx";
+import { useActions, useAgent, useReviewSelect } from "../store.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { Diagram } from "./Diagram.tsx";
@@ -223,8 +223,10 @@ export function TurnHead({
  * it is on screen, with one soft violet flash so the eye finds what just arrived.
  */
 function useFresh(notice: string | null) {
-  const { unread, markSeen } = useReview();
-  const fresh = notice !== null && unread.some((n) => n.key === notice);
+  const { markSeen } = useActions();
+  const fresh = useReviewSelect(
+    (view) => notice !== null && view.unread.some((n) => n.key === notice),
+  );
   const ref = useRef<HTMLDivElement>(null);
   const seen = useCallback(() => {
     if (notice === null) return;
@@ -483,12 +485,16 @@ function verbOf(comment: WireComment): string | undefined {
  * read once the card itself is on screen.
  */
 function useCardSeen(id: string, turns: ReadonlySet<string>) {
-  const { unread, markSeen } = useReview();
-  const keys = unread.filter((n) => n.thread === id && !turns.has(n.key)).map((n) => n.key);
+  const { markSeen } = useActions();
+  const joined = useReviewSelect((view) =>
+    view.unread
+      .filter((n) => n.thread === id && !turns.has(n.key))
+      .map((n) => n.key)
+      .join("\n"),
+  );
   const ref = useRef<HTMLElement>(null);
-  const joined = keys.join("\n");
   const seen = useCallback(() => markSeen(joined.split("\n")), [joined, markSeen]);
-  useSeen(ref, keys.length > 0, seen);
+  useSeen(ref, joined !== "", seen);
   return ref;
 }
 
@@ -518,8 +524,9 @@ export function ThreadCard({
   /** The agent already answered outside the replies, as a later plan version does. */
   answered?: boolean;
 }) {
-  const { run, state } = useReview();
-  const { resolved, setLocallyResolved } = usePage();
+  const { run } = useActions();
+  const resolved = useResolved();
+  const { setLocallyResolved } = usePageActions();
   const [replying, setReplying] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -540,7 +547,8 @@ export function ThreadCard({
   const latest = (comment.replies ?? []).findLast((r) => r.diagram !== undefined)?.id;
   const { fresh: openingFresh, ref: openingRef } = useFresh(opening);
   // Only words said on this version can change: earlier ones are part of a finished review.
-  const mine = author === "reviewer" && state.comments.some((c) => c.id === comment.id);
+  const written = useReviewSelect((view) => view.state.comments.some((c) => c.id === comment.id));
+  const mine = author === "reviewer" && written;
   if (resolved.has(comment.id)) {
     return (
       <ResolvedRow

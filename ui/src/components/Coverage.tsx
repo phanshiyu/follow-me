@@ -18,7 +18,7 @@ import {
   testsOf,
 } from "../lib/coverage.ts";
 import { flash } from "../lib/jump.ts";
-import { useCoverage, usePage } from "../page.tsx";
+import { useCoverage, usePage, usePageActions } from "../page.tsx";
 import { useCoverageData, useDerived, useReview } from "../store.tsx";
 import { type Measurable, useGoTo } from "./Definition.tsx";
 import { Tip } from "./Gate.tsx";
@@ -181,7 +181,7 @@ function placeOf(target: Target, line: number, last: HTMLElement | null): Place 
  */
 export function useUncoveredSteps(): (dir: 1 | -1) => void {
   const coverage = useCoverage();
-  const { reveal } = usePage();
+  const { reveal } = usePageActions();
   const last = useRef<HTMLElement | null>(null);
   return useCallback(
     (dir) => {

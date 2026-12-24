@@ -12,10 +12,11 @@ import {
   openOffers,
   wideAt,
 } from "../lib/drawings.ts";
+import { sameList } from "../lib/external.ts";
 import { ownersOf } from "../lib/rows.ts";
 import type { NewComment, Offer, OfferId, ProjectedCommit, UnitId } from "../lib/wire.ts";
-import { useCurrent, usePage, useWriteGate } from "../page.tsx";
-import { useDerived, usePlacements, useReview } from "../store.tsx";
+import { useCurrent, usePageActions, usePageSelect, useWriteGate } from "../page.tsx";
+import { derivedOf, placementsOf, useActions, useDerived, useReviewSelect } from "../store.tsx";
 import { CarriedCard } from "./Carried.tsx";
 import { MarginSpan } from "./Margin.tsx";
 import { Card, Text, ThreadCard, TurnHead, WaitingLine } from "./Thread.tsx";
@@ -25,7 +26,7 @@ import { Card, Text, ThreadCard, TurnHead, WaitingLine } from "./Thread.tsx";
  * nothing can be saved, and told to screen readers once asked, since nothing on screen moves focus.
  */
 export function useAskDrawing(): (request: NewComment) => Promise<boolean> {
-  const { run } = useReview();
+  const { run } = useActions();
   const { canWrite, reason } = useWriteGate();
   return useCallback(
     async (request: NewComment) => {
@@ -44,13 +45,14 @@ export function useAskDrawing(): (request: NewComment) => Promise<boolean> {
 /** Asks for a diagram of the picked rows and clears the pick; null while nothing is picked. */
 export function useDrawPick(): (() => void) | null {
   const askDrawing = useAskDrawing();
-  const { pick, setPick } = usePage();
-  const { state } = useReview();
+  const pick = usePageSelect((data) => data.pick);
+  const { setPick } = usePageActions();
+  const commits = useReviewSelect((view) => view.state.commits);
   const { units, owners } = useDerived();
   return useMemo(() => {
     if (pick === null) return null;
     const hunk = units.get(pick.unit);
-    const commit = state.commits[pick.commit];
+    const commit = commits[pick.commit];
     if (hunk?.kind !== "hunk" || commit === undefined) return null;
     const request = drawRows(hunk, commit, ownersOf(hunk, owners), pick.lines);
     return () => {
@@ -58,14 +60,14 @@ export function useDrawPick(): (() => void) | null {
         if (ok) setPick(null);
       });
     };
-  }, [pick, setPick, units, owners, state.commits, askDrawing]);
+  }, [pick, setPick, units, owners, commits, askDrawing]);
 }
 
 /** Asks for a diagram of the commit at the top of the page. */
 export function useDrawCurrent(): (() => void) | null {
   const askDrawing = useAskDrawing();
-  const { state } = useReview();
-  const commit = state.commits[useCurrent()];
+  const commits = useReviewSelect((view) => view.state.commits);
+  const commit = commits[useCurrent()];
   return useMemo(
     () => (commit === undefined ? null : () => void askDrawing(drawCommit(commit))),
     [commit, askDrawing],
@@ -113,19 +115,27 @@ function Chip({
  * good. A thread with a diagram, and a request waiting for one, sit here full width.
  */
 export function Drawings({ commit, unit }: { commit: ProjectedCommit; unit: UnitId | null }) {
-  const { state, run } = useReview();
+  const { run } = useActions();
   const { units } = useDerived();
-  const placements = usePlacements();
   const [dismissed, setDismissed] = useState<ReadonlySet<OfferId>>(new Set());
   const [accepting, setAccepting] = useState<ReadonlySet<OfferId>>(new Set());
-  const chips = openOffers(commit, unit, state, new Set([...dismissed, ...accepting]));
-  const wide = wideAt(commit, unit, state, placements, units);
+  const offered = useReviewSelect(
+    (view) => openOffers(commit, unit, view.state, new Set()),
+    sameList,
+  );
+  const chips = offered.filter((o) => !dismissed.has(o.id) && !accepting.has(o.id));
+  const wide = useReviewSelect(
+    (view) =>
+      wideAt(commit, unit, view.state, placementsOf(view.state), derivedOf(view.state).units),
+    (a, b) => sameList(a.comments, b.comments) && sameList(a.placed, b.placed),
+  );
+  const asked = useReviewSelect(
+    (view) => view.state.comments.flatMap((c) => (c.offer === undefined ? [] : [c.offer])),
+    sameList,
+  );
   // Accepted but not yet back from the server: the request, already waiting in its place.
   const sent = (commit.offers ?? []).filter(
-    (o) =>
-      (o.unit ?? null) === unit &&
-      accepting.has(o.id) &&
-      !state.comments.some((c) => c.offer === o.id),
+    (o) => (o.unit ?? null) === unit && accepting.has(o.id) && !asked.includes(o.id),
   );
   if (chips.length === 0 && sent.length === 0 && wide.comments.length + wide.placed.length === 0)
     return null;
