@@ -699,14 +699,18 @@ function hostSession(
   const watchers = new Set<(presence: AgentPresence) => void>();
   // A handoff keeps the agent present at least until this time.
   let heldUntil = 0;
+  // The last listener said it gave up, which only a new one takes back.
+  let resting = false;
   const setListening = (listening: boolean): void => {
-    if (presence.listening === listening) return;
-    presence = { listening, since: new Date().toISOString() };
+    const rested = resting && !listening;
+    if (presence.listening === listening && (presence.rested ?? false) === rested) return;
+    presence = { listening, since: new Date().toISOString(), ...(rested ? { rested } : {}) };
     for (const watcher of [...watchers]) watcher(presence);
   };
   /** Holds the agent present until the returned release is called, once. */
   const attend = (): (() => void) => {
     agents += 1;
+    resting = false;
     clearTimeout(away);
     setListening(true);
     let released = false;
@@ -725,6 +729,22 @@ function hostSession(
       // The grace timer alone must not keep the process alive once the review ends.
       away.unref();
     };
+  };
+  const rest = (): void => {
+    resting = true;
+    heldUntil = 0;
+    clearTimeout(away);
+    // Its own stream is still open for a moment; it is leaving all the same.
+    setListening(false);
+  };
+  // Threads an agent has been handed and not answered. Like presence, only pages hear of them.
+  const picked = new Set<CommentId>();
+  const pickWatchers = new Set<(ids: readonly CommentId[]) => void>();
+  const tellPicked = (): void => {
+    for (const watcher of [...pickWatchers]) watcher([...picked]);
+  };
+  const unpick = (id: CommentId): void => {
+    if (picked.delete(id)) tellPicked();
   };
   const handoff = (): void => {
     heldUntil = Date.now() + handoffMs;
@@ -937,6 +957,7 @@ function hostSession(
       carried: carriedOf(view),
       checks: checksOf(),
       agent: presence,
+      pickedUp: [...picked],
     }),
     agent: (): AgentPresence => presence,
     /** What the session index shows beside the summary. */
@@ -956,6 +977,26 @@ function hostSession(
     },
     attend,
     handoff,
+    rest,
+    /** Calls `watcher` with the picked up threads now and on every change, until the stop. */
+    watchPickup: (watcher: (ids: readonly CommentId[]) => void): (() => void) => {
+      pickWatchers.add(watcher);
+      watcher([...picked]);
+      return () => pickWatchers.delete(watcher);
+    },
+    /** Marks threads as handed to an agent. One the agent spoke last on is already answered. */
+    pickUp: (raw: unknown): { readonly pickedUp: readonly CommentId[] } => {
+      const ids = isRecord(raw) ? raw["ids"] : undefined;
+      if (!Array.isArray(ids)) throw new HttpError(400, "expected { ids }");
+      const before = picked.size;
+      for (const id of ids) {
+        const said = typeof id === "string" ? findSaid(view, id) : undefined;
+        if (said === undefined || (said.replies ?? []).at(-1)?.author === "agent") continue;
+        picked.add(said.id);
+      }
+      if (picked.size !== before) tellPicked();
+      return { pickedUp: [...picked] };
+    },
     /** Events after `since`, now and as they happen, until unfollowed or the review ends. */
     latest: () => events.length,
     follow: (since: number, send: (event: ServerEvent) => void, stop: () => void) => {
@@ -1080,6 +1121,7 @@ function hostSession(
       view.comments.delete(target);
       view.excludedComments.delete(gone.id);
       view.resolved.delete(gone.id);
+      unpick(gone.id);
       emit({ type: "comment-deleted", id: gone.id });
       await saveDraft();
     },
@@ -1112,6 +1154,7 @@ function hostSession(
         const later = view.earlierReplies.get(earlier.id) ?? [];
         view.earlierReplies.set(earlier.id, [...later, reply]);
       }
+      if (reply.author === "agent") unpick(owner.id);
       emit({ type: "reply", commentId: owner.id, reply });
       await saveDraft();
       return reply.id;
@@ -1504,13 +1547,15 @@ export function startServer(opts: HostOptions): Promise<Host> {
       // so it never moves the reconnect cursor.
       const page = url.searchParams.get("presence") === "1";
       const agent = url.searchParams.get("agent") === "1";
+      const frame = (name: string, data: unknown): void => {
+        if (!res.writableEnded) res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
       const stopPresence = page
-        ? session.watchAgent((p) => {
-            if (!res.writableEnded) res.write(`event: agent\ndata: ${JSON.stringify(p)}\n\n`);
-          })
+        ? session.watchAgent((p) => frame("agent", p))
         : agent
           ? session.attend()
           : () => {};
+      const stopPickup = page ? session.watchPickup((ids) => frame("pickup", { ids })) : () => {};
       const unfollow = session.follow(
         since,
         (event) => res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`),
@@ -1519,6 +1564,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
       res.on("close", () => {
         clearInterval(ping);
         stopPresence();
+        stopPickup();
         unfollow();
       });
       return;
@@ -1529,6 +1575,13 @@ export function startServer(opts: HostOptions): Promise<Host> {
       const since = queryInt(url, "since", 0, Number.MAX_SAFE_INTEGER, 0);
       const timeout = queryInt(url, "timeout", 0, MAX_POLL_MS, DEFAULT_POLL_MS);
       return sendJson(res, 200, await session.poll(since, timeout, abort.signal));
+    }
+    if (method === "POST" && rest === "/api/pickup") {
+      return sendJson(res, 200, session.pickUp(await readJson(req)));
+    }
+    if (method === "POST" && rest === "/api/rest") {
+      session.rest();
+      return sendJson(res, 200, {});
     }
     if (method === "POST" && rest === "/api/handoff") {
       session.handoff();

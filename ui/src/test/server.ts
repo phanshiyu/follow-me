@@ -15,7 +15,9 @@ export type FakeServer = {
   /** Delivers one event to every open stream, as the server would after a write. */
   push(event: EventBody): void;
   /** Sends an `agent` presence frame to every open stream that asked for presence. */
-  presence(listening: boolean): void;
+  presence(listening: boolean, rested?: boolean): void;
+  /** Sends a `pickup` frame naming these threads to every stream that asked for presence. */
+  pickup(ids: readonly string[]): void;
   /** The URLs of the streams opened so far. */
   readonly streams: string[];
   /** While down, every request fails as it does when nothing is listening. */
@@ -58,11 +60,19 @@ export function fakeServer(state: State): FakeServer {
     get streams() {
       return FakeEventSource.opened;
     },
-    presence: (listening) => {
-      const data = JSON.stringify({ listening, since: new Date().toISOString() });
+    presence: (listening, rested) => {
+      const data = JSON.stringify({ listening, since: new Date().toISOString(), rested });
       for (const source of FakeEventSource.open) {
         if (source.url.includes("presence=1")) {
           source.dispatchEvent(new MessageEvent("agent", { data }));
+        }
+      }
+    },
+    pickup: (ids) => {
+      const data = JSON.stringify({ ids });
+      for (const source of FakeEventSource.open) {
+        if (source.url.includes("presence=1")) {
+          source.dispatchEvent(new MessageEvent("pickup", { data }));
         }
       }
     },

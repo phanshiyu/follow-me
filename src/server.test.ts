@@ -1711,3 +1711,57 @@ test("presence: a handoff keeps the agent listening until its next listener is d
   await after(4_000);
   assert.equal(await listening(), false);
 });
+
+test("pickup: only pages hear it, unknown and answered threads are left out, a reply drops it", async (t) => {
+  const run = await start(t, twoCommitState());
+  const { id } = await jsonOf(await post(run.url, "api/comments", newComment("first")));
+  const page = await fetch(new URL("api/events/stream?since=0&presence=1", run.url));
+  const reader = page.body?.getReader();
+  assert.ok(reader);
+  t.after(() => reader.cancel());
+
+  const marked = await jsonOf(await post(run.url, "api/pickup", { ids: [id, "c_zzzzzz", 7] }));
+  assert.deepEqual(marked, { pickedUp: [id] });
+  assert.equal((await post(run.url, "api/pickup", {})).status, 400);
+  // It is no event of the log, so a listener never reads it.
+  const log = await eventsOf(run.url, 0, 0);
+  assert.deepEqual(
+    log.events.map((e: { type: string }) => e.type),
+    ["comment"],
+  );
+
+  await post(run.url, `api/comments/${id}/replies`, { author: "reviewer", body: "Hello?" });
+  assert.deepEqual((await jsonOf(await fetch(new URL("api/state", run.url)))).pickedUp, [id]);
+  await post(run.url, `api/comments/${id}/replies`, { author: "agent", body: "Yes." });
+  assert.deepEqual((await jsonOf(await fetch(new URL("api/state", run.url)))).pickedUp, []);
+  const late = await jsonOf(await post(run.url, "api/pickup", { ids: [id] }));
+  assert.deepEqual(late, { pickedUp: [] });
+});
+
+test("presence: a listener that rests shows the agent away and says so, until one returns", async (t) => {
+  const dir = await tempDir(t);
+  const host = await startServer({
+    port: 0,
+    idleMs: 60_000,
+    load: fixedLoader(new Map([[dir, twoCommitState()]])),
+    agentGraceMs: 50,
+    handoffMs: 60_000,
+  });
+  t.after(() => host.close());
+  const { summary } = await host.register(registration(dir));
+  const url = new URL(summary.url, host.url).href;
+  const agent = async () => (await jsonOf(await fetch(new URL("api/state", url)))).agent;
+
+  await eventsOf(url, 0, 20);
+  await fetch(new URL("api/handoff", url), { method: "POST" });
+  await fetch(new URL("api/rest", url), { method: "POST" });
+  // It said it is leaving, so no handoff holds it.
+  const rested = await agent();
+  assert.deepEqual([rested.listening, rested.rested], [false, true]);
+
+  const back = eventsOf(url, 0, 400);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const returned = await agent();
+  assert.deepEqual([returned.listening, returned.rested], [true, undefined]);
+  await back;
+});

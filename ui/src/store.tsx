@@ -39,6 +39,7 @@ type Data = {
   readonly seen: ReadonlySet<string>;
   readonly coverage: Coverage | null;
   readonly agent: AgentPresence | null;
+  readonly pickedUp: ReadonlySet<string>;
 };
 
 /** The review as components read it. */
@@ -65,6 +66,8 @@ export type ReviewView = {
   readonly coverage: Coverage | null;
   /** Whether an agent is listening, or null when the server does not say. */
   readonly agent: AgentPresence | null;
+  /** Threads an agent has been handed and not answered. */
+  readonly pickedUp: ReadonlySet<string>;
 };
 
 /** What components do to the review. The same object for as long as the page lives. */
@@ -111,6 +114,7 @@ const viewOf = memoBy(
     coverage: data.coverage,
     // A server that is down or done has no one listening; the page says it does not know.
     agent: data.ended || data.reconnecting ? null : data.agent,
+    pickedUp: data.pickedUp,
   }),
 );
 
@@ -173,6 +177,17 @@ function messageOf(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure);
 }
 
+/** A pickup frame off the stream, or null when it is not one this page understands. */
+function pickupOf(data: string): ReadonlySet<string> | null {
+  try {
+    const raw: unknown = JSON.parse(data);
+    if (typeof raw !== "object" || raw === null || !("ids" in raw)) return null;
+    return Array.isArray(raw.ids) ? new Set(raw.ids.filter((id) => typeof id === "string")) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A presence frame off the stream, or null when it is not one this page understands. */
 export function presenceOf(data: string): AgentPresence | null {
   try {
@@ -180,8 +195,9 @@ export function presenceOf(data: string): AgentPresence | null {
     if (typeof raw !== "object" || raw === null) return null;
     const listening = "listening" in raw ? raw.listening : undefined;
     const since = "since" in raw ? raw.since : undefined;
+    const rested = "rested" in raw && raw.rested === true;
     return typeof listening === "boolean" && typeof since === "string"
-      ? { listening, since }
+      ? { listening, since, ...(rested ? { rested } : {}) }
       : null;
   } catch {
     return null;
@@ -249,6 +265,11 @@ export function ReviewProvider({ initial, children }: { initial: State; children
         if (!(message instanceof MessageEvent) || typeof message.data !== "string") return;
         const presence = presenceOf(message.data);
         if (presence !== null) set({ agent: presence });
+      });
+      source.addEventListener("pickup", (message) => {
+        if (!(message instanceof MessageEvent) || typeof message.data !== "string") return;
+        const ids = pickupOf(message.data);
+        if (ids !== null) set({ pickedUp: ids });
       });
       source.onmessage = (message: MessageEvent<string>) => {
         const event: ServerEvent = JSON.parse(message.data);
@@ -323,6 +344,7 @@ function createReview(initial: State): Review {
     seen: new Set(),
     coverage: null,
     agent: initial.agent ?? null,
+    pickedUp: new Set(initial.pickedUp),
   });
   const set = (next: (data: Data) => Partial<Data>) =>
     store.set((data) => ({ ...data, ...next(data) }));
@@ -360,6 +382,7 @@ function createReview(initial: State): Review {
       set(() => ({
         state: fresh,
         agent: fresh.agent ?? null,
+        pickedUp: new Set(fresh.pickedUp),
         ...(arrived === undefined ? {} : { arrived }),
       }));
     },
