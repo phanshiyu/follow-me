@@ -67,7 +67,8 @@ After validation, `check` and `apply` hand each `write` change of each commit to
 by extension and run on a temp file with the projected bytes: `node --check` for `.js .mjs .cjs`,
 `module.stripTypeScriptTypes` in a child node for `.ts .mts .cts` (`node --check` does not strip
 types, so it rejects valid TypeScript), `JSON.parse` for `.json`, `sh -n` or `bash -n` for
-`.sh .bash` (bash when the shebang or extension says so), and `python3 -m py_compile` for `.py`.
+`.sh .bash` (bash when the shebang or extension says so), and `python3 -I -m py_compile` for `.py`
+(`-I`, so no module of the repo under review is imported).
 Everything else is skipped and counted, as is a checker whose program is not installed; `.jsx`,
 `.tsx` and yaml have no parser here. `--syntax "<command with {file}>"` replaces the table for every text
 file. Checks run four at a time and identical bytes are checked once. The last commit equals the

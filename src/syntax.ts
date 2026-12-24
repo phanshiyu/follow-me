@@ -128,7 +128,11 @@ const types = command([
   STRIP_TYPES,
   "{file}",
 ]);
-const python = command(["python3", "-m", "py_compile", "{file}"]);
+/**
+ * -I keeps the working directory off sys.path. That directory is the repo under review, and without
+ * it a py_compile.py of the branch's would run in place of Python's own.
+ */
+const python = command(["python3", "-I", "-m", "py_compile", "{file}"]);
 
 /**
  * Extension to checker. A missing extension is skipped, not guessed: .jsx and .tsx need a JSX
