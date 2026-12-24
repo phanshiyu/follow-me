@@ -751,7 +751,7 @@
   --amber-ink: oklch(0.52 0.12 70);
   --add: oklch(0.5 0.12 158);
   --del: oklch(0.52 0.17 18);
-  --code-paper: oklch(0.975 0.01 85);
+  --code-paper: oklch(0.965 0.012 85);
   --note: oklch(0.996 0.004 85);
   --sheet: oklch(0.992 0.006 85);
   --sheet-shadow:
@@ -887,8 +887,9 @@
   content: "";
   position: absolute;
   inset: 20px 0 0;
-  background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='20' viewBox='0 0 10 20'%3E%3Cpath d='M2 6v4.5a1.5 1.5 0 0 0 1.5 1.5H8M6 10l2 2-2 2' fill='none' stroke='%23888' stroke-width='1' stroke-linecap='round' stroke-linejoin='round' opacity='.7'/%3E%3C/svg%3E")
+  background: var(--rule);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='20' viewBox='0 0 10 20'%3E%3Cpath d='M2 6v4.5a1.5 1.5 0 0 0 1.5 1.5H8M6 10l2 2-2 2' fill='none' stroke='black' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
     center top / 10px 20px repeat-y;
   pointer-events: none;
 }
@@ -1000,11 +1001,13 @@
   text-decoration-color: var(--del);
   text-decoration-thickness: 1.5px;
 }
-/* A file deleted whole reads as struck through, lighter, so it stays legible. */
-[data-whole="deleted"] [data-op="-"] [data-code] {
-  text-decoration-line: line-through;
-  text-decoration-color: color-mix(in oklch, var(--del) 55%, transparent);
-  text-decoration-thickness: 1px;
+/*
+ * A file deleted whole: its rule at the gutter and its caption already say so, so the code is set
+ * quietly in muted ink, with no token colours and no strike.
+ */
+[data-whole="deleted"] [data-code],
+[data-whole="deleted"] [data-code] :where([class^="tok-"]) {
+  color: var(--ink-muted);
 }
 
 /* The rows picked for a comment: the highlighter, with an ochre rule at the left. */
@@ -1407,8 +1410,6 @@
   --ref-chip: transparent;
   --ref-chip-border: oklch(0.45 0.16 295 / 0.35);
   --ref-ink: oklch(0.38 0.14 295);
-  /* What sits on a violet disc. */
-  --on-violet: var(--paper);
 }
 .dark {
   --ref-tint: oklch(0.75 0.12 295 / 0.13);
@@ -1440,17 +1441,13 @@
 [data-ref-badge]::before {
   content: attr(data-ref-badge);
 }
+/* A ref's number: a small violet numeral raised like a note's, in a sentence and in the gutter. */
 .ref-badge,
 [data-ref-badge]::before {
-  display: inline-grid;
-  width: 14px;
-  height: 14px;
   flex-shrink: 0;
-  place-items: center;
-  border-radius: 9999px;
-  background: var(--ref-violet);
-  color: var(--on-violet);
-  font: 600 9px / 1 var(--font-sans, system-ui, sans-serif);
+  color: var(--ref-violet);
+  font: 600 0.6875rem / 1 var(--font-sans, system-ui, sans-serif);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 /*
  * A ref in the agent's words reads as a marginal reference: a small violet numeral, raised like a
@@ -1465,7 +1462,7 @@
   border-radius: 2px;
   background: transparent;
   color: var(--ref-ink);
-  font: 500 12.5px var(--font-mono, ui-monospace, monospace);
+  font: 500 0.8125rem var(--font-mono, ui-monospace, monospace);
   font-variant-numeric: normal;
   white-space: nowrap;
   cursor: pointer;
@@ -1473,7 +1470,6 @@
 }
 .ref-chip > .ref-badge {
   align-self: flex-start;
-  transform: translateY(1px);
 }
 .ref-chip:hover,
 .ref-chip:focus-visible {
@@ -1491,14 +1487,14 @@
 }
 .ref-where {
   color: var(--muted-foreground);
-  font: italic 12.5px var(--font-serif, serif);
+  font: italic 0.8125rem var(--font-serif, serif);
 }
 /* The tip moved since the agent wrote it: grey, and its quote stands in for the code. */
 .ref-chip[data-ref-state="stale"] {
   color: var(--muted-foreground);
 }
 .ref-chip[data-ref-state="stale"] .ref-badge {
-  background: var(--muted-foreground);
+  color: var(--muted-foreground);
 }
 
 /* === B: E24 — the toast stack rises above the agent's walkthrough bar while it shows. === */
@@ -1587,29 +1583,24 @@ body:has(.ref-bar) .toast-stack {
   stroke: color-mix(in oklch, var(--ochre) 45%, transparent);
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
+  transition: stroke 150ms ease-out;
 }
 [data-leaders] path[data-lit] {
   stroke: var(--ochre);
 }
-@media (prefers-reduced-motion: no-preference) {
-  [data-leaders] path[data-lit] {
-    stroke-dasharray: 1;
-    animation: leader-draw 220ms ease-out both;
-  }
-}
-@keyframes leader-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-[data-manuscript="margin"] [data-row][data-lit] {
+/*
+ * Only the gutter lights, so an added row and a removed one still read apart. A concern's rows are
+ * washed violet already, and a second tint would muddy them.
+ */
+[data-manuscript="margin"] [data-row][data-lit]:not([data-concern-tint]) [data-gutter] {
   background-image: linear-gradient(
-    color-mix(in oklch, var(--ochre) 13%, transparent),
-    color-mix(in oklch, var(--ochre) 13%, transparent)
+    color-mix(in oklch, var(--ochre) 18%, transparent),
+    color-mix(in oklch, var(--ochre) 18%, transparent)
   );
+}
+/* A walkthrough tints rows violet; a second tint under it would mix to brown. */
+body:has(.ref-bar) [data-manuscript="margin"] [data-row][data-lit] [data-gutter] {
+  background-image: none;
 }
 
 /* The two voices: the reviewer in the sans at 14/22, the agent in the serif at 16/25. */

@@ -308,6 +308,7 @@ export function WalkthroughBar() {
             {walk.step + 1} of {walk.placed.length}
           </span>
           <span className="shrink-0 font-mono text-xs" title={refPlace(ref)}>
+            <span className="ref-badge mr-1 align-top">{ref.n}</span>
             {refLabel(ref)} {where === null ? null : <span className="ref-where">{where}</span>}
           </span>
           <span className="min-w-0 flex-1 truncate text-muted-foreground" title={caption ?? ""}>
