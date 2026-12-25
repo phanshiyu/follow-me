@@ -4,6 +4,7 @@
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
 import { asText } from "../lib/bytes.ts";
 import { composeComment, type Draft } from "../lib/compose.ts";
@@ -45,7 +46,12 @@ export function DraftPill() {
           : `The page shows what it last read: ${paused}.`
       }
     >
-      <span role="status" aria-label="Working draft" className="draft-chip">
+      <span
+        role="status"
+        aria-label="Working draft"
+        // A phone's header has no room for the count beside Commit; the rows and the file say it.
+        className={cn("draft-chip", paused === null && "max-sm:sr-only")}
+      >
         {paused === null ? (
           <>
             {total} draft<span className="max-lg:sr-only">{total === 1 ? " line" : " lines"}</span>
