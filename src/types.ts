@@ -783,6 +783,8 @@ export type Messages = {
   readonly moved: Moves;
   readonly edits: readonly PlacedEdit[];
   readonly requests: readonly AgentRequest[];
+  /** The original commits' trailers that no message on the page holds. */
+  readonly lost?: { readonly trailers: readonly LostTrailer[]; readonly more: number };
 };
 
 /** Wire format of session.json. */

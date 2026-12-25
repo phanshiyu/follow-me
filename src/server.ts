@@ -20,7 +20,7 @@ import { carryConcerns, carrySession, tipLineAt } from "./evolve.ts";
 import { FinishRefusedError, finishDraft, finishSplit } from "./finish.ts";
 import { refuseStateLinks } from "./links.ts";
 import { liveDrafts } from "./live.ts";
-import { reworded } from "./message-text.ts";
+import { cutText, lostTrailers, reworded, SHOWN_TRAILER } from "./message-text.ts";
 import { MessageRefusedError, messageBook } from "./messages.ts";
 import { isConcernId, isOfferId, isPlanVersion } from "./plan.ts";
 import { type Earlier, type ReportItem, renderReport, reportItems } from "./prompt.ts";
@@ -53,9 +53,11 @@ import type {
   FinishStatus,
   HostedSummary,
   LockToken,
+  LostTrailer,
   MessageCommit,
   Messages,
   OfferId,
+  Original,
   PlacedOffer,
   PlanVersion,
   PreviousVersion,
@@ -114,6 +116,8 @@ export type Loaded = {
    * null when the review began on this version. A swap passes its own instead.
    */
   readonly earlier: Earlier | null;
+  /** The branch's commits as written, which the plan's commits replace. */
+  readonly originals?: readonly Original[];
   /** A later plan of the same commits, which a restored session moves on to; null if there is none. */
   readonly newer?: { readonly version: PlanVersion; readonly hash: string } | null;
 };
@@ -769,6 +773,16 @@ const AGENT_GRACE_MS = 3_000;
 /** The same for a listener that ended with news: the agent is waking up to start the next one. */
 const HANDOFF_MS = 30_000;
 
+/** How many lost trailers the page is sent; a branch can carry any number of them. */
+const MOST_LOST = 50;
+
+const listedLost = (lost: readonly LostTrailer[]): NonNullable<Messages["lost"]> => ({
+  trailers: lost
+    .slice(0, MOST_LOST)
+    .map((l) => ({ ...l, trailer: cutText(l.trailer, SHOWN_TRAILER) })),
+  more: Math.max(0, lost.length - MOST_LOST),
+});
+
 /** One hosted review: its comments, its event log, its autosave chain, and how it ends. */
 function hostSession(
   id: SessionId,
@@ -967,7 +981,13 @@ function hostSession(
     }));
   };
   const book = messageBook(registration.dir, loaded.state.version, planned(), tellMessages);
-  const messagesNow = (): Messages => book.view(planned());
+  /** The messages as Commit would write them, against the trailers of the commits they replace. */
+  const messagesNow = (): Messages => {
+    const said = planned();
+    const messages = book.view(said);
+    const written = reworded(said, messages.edits).map((c) => c.message);
+    return { ...messages, lost: listedLost(lostTrailers(view.loaded.originals ?? [], written)) };
+  };
   /** Refused on someone else's branch, where there is nothing of the reader's to reword. */
   const ownBranch = (): void => {
     open();
@@ -991,7 +1011,7 @@ function hostSession(
     );
     const idsOf = (unit: UnitId) => drafted.get(unit) ?? view.loaded.rows?.get(unit);
     const said: readonly DraftCommit[] = draft?.commits ?? view.loaded.state.commits;
-    const commits = reworded(said, messagesNow().edits);
+    const commits = reworded(said, book.view(planned()).edits);
     return { draft, units, idsOf, commits };
   };
 
@@ -1266,7 +1286,8 @@ function hostSession(
     },
     editMessage: (raw: unknown): Messages => {
       ownBranch();
-      return book.edit(planned(), raw);
+      book.edit(planned(), raw);
+      return messagesNow();
     },
     /** The reader asks the agent to try something: today, three versions of one message. */
     ask: (raw: unknown): RequestId => {

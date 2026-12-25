@@ -746,3 +746,49 @@ test("an editor whose commit is gone stays, keeps the typing and says so", async
   assert.ok(await page.getByRole("button", { name: "Save", exact: true }).isDisabled());
   assert.equal(await page.locator("[data-message-editor]").count(), 1);
 });
+
+test("the Commit dialog names the trailers no new message holds, until one does", async (t) => {
+  const paired = "Co-Authored-By: Grace <grace@example.com>";
+  const { page } = await open(t, {
+    commits: [["first.ts", "prep.ts"], ["second.ts"]],
+    beforeWork: (repo) =>
+      repo.commit(`Get ready\n\nRefs: ABC-12\n${paired}`, { "prep.ts": "export const p = 1;\n" }),
+  });
+  const rewordFirst = async (message: string) => {
+    await commit(page, 1).getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("textbox", { name: "Commit title" }).fill("First");
+    await page.getByRole("textbox", { name: "Commit body" }).fill(message);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("textbox", { name: "Commit title" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
+    return page.getByRole("dialog");
+  };
+  let dialog = await rewordFirst("Without them.");
+  const left = dialog.getByRole("region", { name: "Trailers left out" });
+  await left.getByText(paired).waitFor();
+  await left.getByText("Refs: ABC-12").waitFor();
+  await left.getByText("Get ready").first().waitFor();
+  await dialog.getByRole("button", { name: "Not yet" }).click();
+
+  dialog = await rewordFirst(`With them.\n\nRefs: ABC-12\n${paired}`);
+  await dialog.getByText("No file changed").waitFor();
+  assert.equal(await dialog.getByRole("region", { name: "Trailers left out" }).count(), 0);
+});
+
+test("a long list of trailers left out is folded in the Commit dialog", async (t) => {
+  const people = [1, 2, 3, 4, 5].map((n) => `Co-Authored-By: P${n} <p${n}@example.com>`);
+  const { page } = await open(t, {
+    commits: [["first.ts", "prep.ts"], ["second.ts"]],
+    beforeWork: (repo) =>
+      repo.commit(`Get ready\n\n${people.join("\n")}`, { "prep.ts": "export const p = 1;\n" }),
+  });
+  await commit(page, 1).getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("textbox", { name: "Commit title" }).fill("First");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Commit", exact: true }).click();
+  const left = page.getByRole("dialog").getByRole("region", { name: "Trailers left out" });
+  await left.getByText("these 5 trailers").waitFor();
+  assert.equal(await left.getByText(people[0] ?? "").isVisible(), false);
+  await left.getByText("these 5 trailers").click();
+  await left.getByText(people[4] ?? "").waitFor();
+});
