@@ -33,19 +33,35 @@ test("a concern sits under its line; Keep with a new severity records both, Dism
   await expect.element(card.getByText("No test covers add('1', 2).")).toBeVisible();
 
   await card.getByRole("button", { name: "Severity major" }).click();
-  await page.getByRole("menuitem", { name: "blocker" }).click();
+  await page.getByRole("menuitemradio", { name: /blocker/i }).click();
   await card.getByRole("button", { name: "Keep it", exact: true }).click();
-  await expect.element(card.getByText("Kept · in your review")).toBeVisible();
+  const kept = page.getByRole("article", { name: "Kept concern" });
+  // The line says how severe it is, and opens to the whole concern, where that can be changed.
+  await expect.element(kept.getByText("blocker", { exact: false })).toBeVisible();
   expect(server.calls.at(-1)?.body).toEqual({ decision: "kept", severity: "blocker" });
+  await kept.getByRole("button", { expanded: false }).click();
+  await expect.element(kept.getByRole("button", { name: "Kept" })).toHaveFocus();
+  await kept.getByRole("button", { name: "Severity blocker" }).click();
+  await page.getByRole("menuitemradio", { name: /minor/i }).click();
+  await expect.element(kept.getByRole("button", { name: "Severity minor" })).toBeVisible();
+  expect(server.calls.at(-1)?.body).toEqual({ decision: "kept", severity: "minor" });
+  // Back to what the agent said: what was picked before the Keep does not return.
+  await kept.getByRole("button", { name: "Severity minor" }).click();
+  await page.getByRole("menuitemradio", { name: /major/i }).click();
+  await expect.element(kept.getByRole("button", { name: "Severity major" })).toBeVisible();
+  expect(server.calls.at(-1)?.body).toEqual({ decision: "kept" });
 
-  await card.getByRole("button", { name: "Dismiss" }).click();
-  await expect.element(page.getByRole("article", { name: "Dismissed concern" })).toBeVisible();
+  await kept.getByRole("button", { name: "Dismiss" }).click();
+  const dismissed = page.getByRole("article", { name: "Dismissed concern" });
+  await dismissed.getByRole("button", { name: "Keep instead" }).click();
+  await expect.element(kept).toBeVisible();
+  expect(server.calls.at(-1)?.body).toEqual({ decision: "kept" });
 });
 
 test("a concern brackets its lines in the gutter, names them, and tints them while hovered", async () => {
   await renderReview(withConcern());
   const card = page.getByRole("article", { name: "Agent concern" });
-  await expect.element(card.getByText("· line 4")).toBeVisible();
+  await expect.element(card.getByText("line 4", { exact: true })).toBeVisible();
   const line = page
     .getByRole("listbox", { name: "Rows of src/lib.js" })
     .nth(1)

@@ -28,7 +28,7 @@ describe("layoutMargin", () => {
         { want: 70, height: 50, block: 0 },
       ],
     );
-    expect(tops).toEqual([40, 168, 226]);
+    expect(tops).toEqual([40, 176, 242]);
   });
 
   it("keeps reading order even when a later row sits higher", () => {
@@ -39,7 +39,7 @@ describe("layoutMargin", () => {
         { want: 100, height: 40, block: 0 },
       ],
     );
-    expect(tops).toEqual([300, 348]);
+    expect(tops).toEqual([300, 356]);
   });
 
   it("lets notes run on past their block while nothing below needs the room", () => {
@@ -62,9 +62,9 @@ describe("layoutMargin", () => {
         { want: 140, height: 40, block: 1 },
       ],
     );
-    // The first note ends at 170, so the second wants 178; its block, and its row, move 38px.
-    expect(pads).toEqual([38, 0]);
-    expect(tops).toEqual([20, 178]);
+    // The first note ends at 170, so the second wants 186; its block, and its row, move 46px.
+    expect(pads).toEqual([46, 0]);
+    expect(tops).toEqual([20, 186]);
   });
 
   it("never grows the commit's opening: the next note goes under the one above instead", () => {
@@ -76,7 +76,7 @@ describe("layoutMargin", () => {
       ],
     );
     expect(pads).toEqual([0, 0]);
-    expect(tops).toEqual([0, 158]);
+    expect(tops).toEqual([0, 166]);
   });
 
   it("lets the last note run on beside the chapter's end, and adds room only past it", () => {

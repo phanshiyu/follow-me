@@ -515,24 +515,31 @@ export function Peek({
         <p className="px-3 py-2 text-muted-foreground text-xs">{empty}</p>
       ) : null}
       <pre className="max-h-72 overflow-auto py-1.5 font-mono text-ui empty:hidden">
-        {candidate.preview.map((text, i) => (
-          // Preview lines have no identity beyond their position.
-          // biome-ignore lint/suspicious/noArrayIndexKey: see above
-          <div key={i} className="flex" data-ref-tint={badge === undefined ? undefined : "strong"}>
-            <span className="w-12 shrink-0 select-none pr-3 text-right text-muted-foreground/70">
-              {candidate.newLine + i}
-            </span>
-            <span className="min-w-0 flex-1 whitespace-pre-wrap pr-3 [overflow-wrap:anywhere]">
-              {spans?.[i]?.map((span, k) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: spans are positional
-                <span key={k} className={span.tone === null ? undefined : `tok-${span.tone}`}>
-                  {span.text}
-                </span>
-              )) ??
-                (text || " ")}
-            </span>
-          </div>
-        ))}
+        {candidate.preview.map((text, i) => {
+          // Wrapped code hangs under its own indent plus four, as the hunk's does.
+          const indent = (/^ */.exec(text)?.[0].length ?? 0) + 4;
+          return (
+            // Preview lines have no identity beyond their position.
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above
+            <div key={i} className="flex">
+              <span className="w-12 shrink-0 select-none pr-3 text-right text-muted-foreground/70">
+                {candidate.newLine + i}
+              </span>
+              <span
+                className="min-w-0 flex-1 whitespace-pre-wrap pr-3 [overflow-wrap:anywhere]"
+                style={{ paddingLeft: `${indent}ch`, textIndent: `-${indent}ch` }}
+              >
+                {spans?.[i]?.map((span, k) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: spans are positional
+                  <span key={k} className={span.tone === null ? undefined : `tok-${span.tone}`}>
+                    {span.text}
+                  </span>
+                )) ??
+                  (text || " ")}
+              </span>
+            </div>
+          );
+        })}
       </pre>
     </div>
   );

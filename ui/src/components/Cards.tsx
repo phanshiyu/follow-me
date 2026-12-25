@@ -1,10 +1,11 @@
-import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import { useCallback, useState } from "react";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -14,6 +15,7 @@ import { asText } from "../lib/bytes.ts";
 import { describeRows } from "../lib/rows.ts";
 import { bodyIndexes } from "../lib/selection.ts";
 import { tintRows } from "../lib/tint.ts";
+import { plainText } from "../lib/unread.ts";
 import type { CommentResponse, PlacedConcern, Severity } from "../lib/wire.ts";
 import { scrollToCommit } from "../page.tsx";
 import { useActions, useDerived, useReviewSelect } from "../store.tsx";
@@ -24,12 +26,11 @@ import { SEVERITIES, SeverityChip } from "./Severity.tsx";
 import {
   AgentText,
   Card,
-  Dot,
+  Part,
   ResolveButton,
   ResolvedRow,
   Signature,
   Text,
-  Ticked,
   Turn,
   TurnHead,
 } from "./Thread.tsx";
@@ -56,79 +57,131 @@ export function ConcernCard({
     view.state.concerns.find((d) => d.concern === concern.id),
   );
   const [picked, setPicked] = useState<Severity | null>(null);
-  const severity = decision?.severity ?? picked ?? concern.severity;
+  /** A kept concern opened from its line, to read it whole or change how severe it is. */
+  const [open, setOpen] = useState(false);
+  // Whichever of the line and the card replaces the other takes the focus that was on it.
+  const toggled = useRef(false);
+  const takeFocus = useCallback((button: HTMLButtonElement | null) => {
+    if (button === null || !toggled.current) return;
+    toggled.current = false;
+    button.focus({ preventScroll: true });
+  }, []);
+  // The pick counts only until there is a decision; after that the decision says it all.
+  const severity =
+    decision === undefined ? (picked ?? concern.severity) : (decision.severity ?? concern.severity);
   const decide = (verdict: "kept" | "dismissed", level: Severity = severity) =>
     run(() => api.decide(concern.id, verdict, level === concern.severity ? undefined : level));
-  if (decision?.decision === "dismissed") {
+  const kept = decision?.decision === "kept";
+  const flip = () => {
+    toggled.current = true;
+    setOpen((was) => !was);
+  };
+  if (decision !== undefined && !(kept && open)) {
+    const Icon = kept ? CheckIcon : XIcon;
+    const line = (
+      <>
+        <Icon aria-hidden className={cn("size-3.5 shrink-0 self-center", kept && "text-add")} />
+        {kept ? <SeverityChip severity={severity} /> : null}
+        <span className="min-w-0 truncate font-serif text-[15px] italic">
+          {kept ? "Kept" : "Dismissed"} — {plainText(firstLine(concern.text))}
+        </span>
+      </>
+    );
     return (
       <Card
-        label="Dismissed concern"
+        label={kept ? "Kept concern" : "Dismissed concern"}
+        threadId={concern.id}
         className={cn(
           "flex items-baseline gap-2 border-transparent bg-transparent py-1.5 text-muted-foreground",
           className,
         )}
       >
-        <span className="min-w-0 truncate font-serif text-[15px] italic">
-          Dismissed — <Ticked text={firstLine(concern.text)} />
-        </span>
+        <span ref={hover} hidden />
+        {kept ? (
+          <button
+            ref={takeFocus}
+            type="button"
+            aria-expanded={false}
+            onClick={flip}
+            className="flex min-w-0 flex-1 items-baseline gap-2 rounded-sm text-left outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)] max-sm:min-h-11 max-sm:items-center"
+          >
+            {line}
+            <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 self-center" />
+          </button>
+        ) : (
+          <span className="flex min-w-0 items-baseline gap-2">{line}</span>
+        )}
         <WriteButton
           variant="text"
           size="xs"
-          className="ml-auto"
-          onClick={() => void decide("kept")}
+          className="ml-auto max-sm:min-h-11"
+          onClick={() => void decide(kept ? "dismissed" : "kept")}
         >
-          Keep instead
+          {kept ? "Dismiss" : "Keep instead"}
         </WriteButton>
       </Card>
     );
   }
-  const kept = decision?.decision === "kept";
   return (
-    <Card label="Agent concern" open={!kept} threadId={concern.id} className={className}>
+    <Card
+      label={kept ? "Kept concern" : "Agent concern"}
+      open={!kept}
+      threadId={concern.id}
+      className={className}
+    >
       <span ref={hover} hidden />
       <div className="meta mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
         <Signature author="agent" />
-        <Dot />
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label={`Severity ${severity}`}
-            className="-mx-1 flex h-6 items-center gap-0.5 rounded-sm px-1 outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus,var(--ring))]"
-          >
-            <SeverityChip severity={severity}>
-              <ChevronDownIcon aria-hidden className="size-3 opacity-70" />
-            </SeverityChip>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-32">
-            {SEVERITIES.map((level) => (
-              <DropdownMenuItem
-                key={level}
-                onSelect={() => (kept ? void decide("kept", level) : setPicked(level))}
-              >
-                {level}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Dot />
-        <span>{concern.kind}</span>
+        <Part>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={`Severity ${severity}`}
+              className="-mx-1 flex h-6 items-center gap-0.5 rounded-sm px-1 outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus,var(--ring))] max-sm:-my-2.5 max-sm:h-11"
+            >
+              <SeverityChip severity={severity}>
+                <ChevronDownIcon aria-hidden className="size-3 opacity-70" />
+              </SeverityChip>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="w-36">
+              <DropdownMenuRadioGroup value={severity}>
+                {SEVERITIES.map((level) => (
+                  <DropdownMenuRadioItem
+                    key={level}
+                    value={level}
+                    onSelect={() => (kept ? void decide("kept", level) : setPicked(level))}
+                  >
+                    <SeverityChip severity={level} />
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </Part>
+        <Part>
+          <span>{concern.kind.replace("-", " ")}</span>
+        </Part>
         {lines === null ? null : (
-          <span className="tabular-nums">
-            <span aria-hidden className="text-muted-foreground/70">
-              ·{" "}
-            </span>
-            {lines.label}
-          </span>
+          <Part>
+            <span className="tabular-nums">{lines.label}</span>
+          </Part>
         )}
       </div>
       <div className="border-violet-ink border-l-2 pl-3">
         <AgentText>{concern.text}</AgentText>
       </div>
-      <div className="mt-2.5 flex items-center gap-4">
+      <div data-actions className="mt-2.5 flex items-center gap-4">
         {kept ? (
-          <span className="meta flex items-center gap-1 font-semibold text-add">
+          <button
+            ref={takeFocus}
+            type="button"
+            aria-expanded
+            onClick={flip}
+            className="meta flex items-center gap-1 rounded-sm font-semibold text-add outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+          >
             <CheckIcon aria-hidden className="size-3.5" />
-            Kept · in your review
-          </span>
+            Kept
+            <ChevronDownIcon aria-hidden className="size-3.5" />
+          </button>
         ) : (
           <WriteButton variant="ink" size="xs" onClick={() => void decide("kept")}>
             Keep it
@@ -253,7 +306,8 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
       ))}
       {asking ? (
         <CommentBox
-          className="mt-3 shadow-none"
+          className="mt-3"
+          bare
           kind="ask"
           kinds={false}
           label="Ask again"
@@ -269,7 +323,7 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
           ]}
         />
       ) : (
-        <div className="mt-2.5 flex gap-4">
+        <div data-actions className="mt-2.5 flex gap-4">
           <WriteButton variant="text" size="xs" onClick={() => setAsking(true)}>
             Ask again
           </WriteButton>

@@ -162,9 +162,7 @@ test("an offer the reviewer already answered or dismissed never shows as a chip"
   await renderReview(
     withOffers({ comments: [accepted], dismissedOffers: [JSON.parse(`"${ON_HUNK}"`)] }),
   );
-  await expect
-    .element(offerCard().getByText(/Your agent picks this up the next time/))
-    .toBeVisible();
+  await expect.element(offerCard().getByRole("status")).toHaveAttribute("data-waiting", "away");
   expect(page.getByRole("button", { name: /^Draw / }).elements()).toHaveLength(0);
 });
 

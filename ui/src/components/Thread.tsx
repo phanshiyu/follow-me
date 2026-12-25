@@ -1,4 +1,4 @@
-import { CheckIcon, EllipsisIcon, MoonIcon, PenLineIcon } from "lucide-react";
+import { CheckIcon, EllipsisIcon, MoonIcon } from "lucide-react";
 import {
   createContext,
   Fragment,
@@ -93,10 +93,11 @@ export function Card({
     <article
       ref={ref}
       aria-label={label}
+      data-card
       data-open-thread={open ? "" : undefined}
       data-thread-id={threadId}
       className={cn(
-        "my-2 ml-[var(--code-x,6rem)] max-w-[680px] max-sm:mx-1 rounded-[4px] border border-border bg-card px-3.5 pt-2.5 pb-3 font-sans text-sm text-card-foreground",
+        "my-2 ml-[var(--code-x,6rem)] max-w-[680px] max-sm:mx-0 rounded-[4px] border border-border bg-card px-3.5 pt-2.5 pb-3 font-sans text-sm text-card-foreground",
         enter && "rise-in",
         className,
       )}
@@ -138,21 +139,24 @@ export function Ticked({ text }: { text: string }) {
 
 type Author = "agent" | "reviewer";
 
-/** The agent signs in violet ink with a pen; the reviewer signs plainly. No avatars. */
+/** The agent signs in violet ink; the reviewer signs plainly. No avatars. */
 export function Signature({ author }: { author: Author }) {
   if (author === "reviewer") return <span className="font-semibold text-foreground">You</span>;
-  return (
-    <span className="flex items-center gap-1 font-semibold text-violet-ink">
-      Agent
-      <PenLineIcon aria-hidden className="size-3" />
-    </span>
-  );
+  return <span className="font-semibold text-violet-ink">Agent</span>;
 }
 
 /** The dot between a byline's parts, heard as nothing. */
 export const Dot = () => (
-  <span aria-hidden className="text-muted-foreground/70">
+  <span aria-hidden className="text-muted-foreground">
     ·
+  </span>
+);
+
+/** One more part of a byline, kept with its dot so a wrap never leaves the dot behind. */
+export const Part = ({ children }: { children: ReactNode }) => (
+  <span className="flex items-center gap-x-1.5">
+    <Dot />
+    {children}
   </span>
 );
 
@@ -179,6 +183,7 @@ export function TurnHead({
   edited,
   fresh = false,
   children,
+  menu,
 }: {
   author: Author;
   /** "asked", "flagged", "in v2 · Deferred". */
@@ -187,36 +192,40 @@ export function TurnHead({
   /** When the words were last changed, for an "edited" mark. */
   edited?: string;
   fresh?: boolean;
+  /** Further parts of the byline, each a Part. */
   children?: ReactNode;
+  /** The head's ⋯, which keeps its corner however the byline wraps. */
+  menu?: ReactNode;
 }) {
   const editedMs = edited === undefined ? null : timeOf(edited);
   return (
-    <div className="meta mb-1.5 flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground">
-      <Signature author={author} />
-      {verb === undefined ? null : (
-        <>
-          <Dot />
-          <span>{verb}</span>
-        </>
-      )}
-      {at === undefined ? null : (
-        <>
-          <Dot />
-          <When at={at} />
-        </>
-      )}
-      {editedMs === null ? null : (
-        <span title={`Edited ${exactTime(editedMs)}`}>
-          <span aria-hidden>· </span>edited
-        </span>
-      )}
-      {fresh ? (
-        <span className="ml-0.5 flex items-center gap-1 font-semibold text-violet-ink">
-          <span aria-hidden className="size-1.5 rounded-full bg-violet-ink" />
-          New
-        </span>
-      ) : null}
-      {children}
+    <div className="meta mb-1.5 flex items-start gap-x-1.5 text-muted-foreground">
+      <div className="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
+        <Signature author={author} />
+        {verb === undefined ? null : (
+          <Part>
+            <span>{verb}</span>
+          </Part>
+        )}
+        {at === undefined ? null : (
+          <Part>
+            <When at={at} />
+          </Part>
+        )}
+        {editedMs === null ? null : (
+          <Part>
+            <span title={`Edited ${exactTime(editedMs)}`}>edited</span>
+          </Part>
+        )}
+        {children}
+        {fresh ? (
+          <span className="ml-0.5 flex items-center gap-1 font-semibold text-violet-ink">
+            <span aria-hidden className="size-1.5 rounded-full bg-violet-ink" />
+            New
+          </span>
+        ) : null}
+      </div>
+      {menu}
     </div>
   );
 }
@@ -241,13 +250,15 @@ function useFresh(notice: string | null) {
 }
 
 /**
- * One turn under the opening words. The agent's carry a violet line, the reviewer's a grey one.
+ * One turn under the opening words. The agent's carry a violet line, the reviewer's a grey one. A
+ * turn by whoever spoke just before joins it: one line down both, and no second byline.
  */
 export function Turn({
   author,
   verb,
   at,
   notice = null,
+  joined = false,
   children,
 }: {
   author: Author;
@@ -255,6 +266,7 @@ export function Turn({
   at?: string;
   /** The unread key this turn clears, such as "reply:r_x". */
   notice?: string | null;
+  joined?: boolean;
   children: ReactNode;
 }) {
   const { fresh, ref } = useFresh(notice);
@@ -263,13 +275,20 @@ export function Turn({
     <div
       ref={ref}
       data-turn={author}
+      // A joined turn says when it was said on hover, having no byline to say it in.
+      title={joined && at !== undefined ? exactTime(timeOf(at) ?? 0) : undefined}
       className={cn(
-        "mt-3 border-l-2 py-0.5 pl-3",
+        "border-l-2 py-0.5 pl-3",
+        joined ? "pt-2" : "mt-3",
         enter && "rise-in",
         author === "agent" ? "border-[var(--ref-violet)]" : "border-border",
       )}
     >
-      <TurnHead author={author} verb={verb} at={at} fresh={fresh} />
+      {joined && !fresh ? (
+        <span className="sr-only">{author === "agent" ? "Agent" : "You"}: </span>
+      ) : (
+        <TurnHead author={author} verb={verb} at={at} fresh={fresh} />
+      )}
       {children}
     </div>
   );
@@ -277,7 +296,7 @@ export function Turn({
 
 const QUIET_MS = 5 * 60_000;
 const WAITING_LINE =
-  "mt-3 flex items-center gap-1.5 font-serif text-entry text-muted-foreground italic leading-5";
+  "mt-3 flex items-start gap-1.5 font-serif text-entry text-muted-foreground italic leading-5";
 
 /**
  * What the reviewer waits on after their turn. With a listening agent the answer is coming; with
@@ -301,20 +320,20 @@ export function WaitingLine({
     <p role="status" data-waiting={away ? "away" : "listening"} className={WAITING_LINE}>
       {away ? (
         <>
-          <MoonIcon aria-hidden className="size-3.5 shrink-0" />
+          <MoonIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
           <span>
             {agent?.rested
               ? "Your agent stopped listening after a long quiet spell. Ask it to pick this up."
-              : `${agent === null ? "No reply yet. " : ""}Your agent picks this up the next time it runs follow-me.`}
+              : `${agent === null ? "No reply yet. " : ""}Waiting for your agent to run follow-me.`}
           </span>
         </>
       ) : (
         <>
-          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-violet-ink" />
-          <span className="shimmer">
+          <span aria-hidden className="mt-[7px] size-1.5 shrink-0 rounded-full bg-violet-ink" />
+          {/* The header says whether it is listening. */}
+          <span className="shimmer [--shimmer-color:oklch(from_currentColor_l_c_h/0.6)]">
             {drawing ? "Waiting for the drawing" : "Waiting for the agent"}
           </span>
-          {agent?.listening ? <span>· it's listening</span> : null}
         </>
       )}
     </p>
@@ -362,7 +381,7 @@ function PickedUp({ id }: { id: string }) {
 
 const GONE = {
   here: undefined,
-  away: "Your agent picks this up the next time it runs follow-me.",
+  away: "Waiting for your agent to run follow-me.",
   rested: "Your agent stopped listening after a long quiet spell. Ask it to pick this up.",
 } as const;
 
@@ -421,7 +440,13 @@ function OwnMenu({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => voi
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-xs" className="ml-auto" aria-label="Your comment">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          // A finger's size on a phone, drawn back so the byline keeps its height.
+          className="shrink-0 max-sm:-my-2.5 max-sm:-mr-2.5 max-sm:size-11"
+          aria-label="Your comment"
+        >
           <EllipsisIcon />
         </Button>
       </DropdownMenuTrigger>
@@ -464,7 +489,7 @@ function ConfirmDelete({
         Delete this {what}?{" "}
         <span className="text-muted-foreground">Your agent may already have seen it.</span>
       </span>
-      <span className="ml-auto flex gap-1">
+      <span className="ml-auto flex gap-4">
         <Button ref={cancel} variant="text" size="xs" onClick={onCancel}>
           Cancel
         </Button>
@@ -551,6 +576,20 @@ function Turns({ turns, figure }: { turns: readonly ReactNode[]; figure: number 
 }
 
 /**
+ * The opening words stay out of the capped scroller, so what scrolls under the byline is never
+ * taken for the words of whoever opened the thread.
+ */
+function Talk({ turns, figure }: { turns: readonly ReactNode[]; figure: number | null }) {
+  if (figure === 0) return <Turns turns={turns} figure={figure} />;
+  return (
+    <>
+      {turns[0]}
+      <Turns turns={turns.slice(1)} figure={figure === null ? null : figure - 1} />
+    </>
+  );
+}
+
+/**
  * A thread inline under its lines: who opened it, the conversation (the opening words and the
  * replies, see Turns), and Reply and Resolve, which stay outside the cap.
  */
@@ -630,32 +669,39 @@ export function ThreadCard({
         at={comment.createdAt}
         edited={comment.editedAt}
         fresh={openingFresh}
+        menu={
+          mine && !editing ? (
+            <OwnMenu
+              onEdit={() => {
+                setDeleting(false);
+                setEditing(true);
+              }}
+              onDelete={() => setDeleting(true)}
+            />
+          ) : null
+        }
       >
-        {comment.severity === undefined ? null : <SeverityChip severity={comment.severity} />}
-        {chip}
+        {comment.severity === undefined ? null : (
+          <Part>
+            <SeverityChip severity={comment.severity} />
+          </Part>
+        )}
+        {chip === undefined ? null : <Part>{chip}</Part>}
         {comment.shifted ? (
           <span className="draft-chip" title="The lines this was about were edited or removed">
             code changed
           </span>
         ) : null}
-        {mine && !editing ? (
-          <OwnMenu
-            onEdit={() => {
-              setDeleting(false);
-              setEditing(true);
-            }}
-            onDelete={() => setDeleting(true)}
-          />
-        ) : null}
       </TurnHead>
-      <Turns
+      <Talk
         figure={figureTurn(comment)}
         turns={[
           <Fragment key="opening">
             <div ref={openingRef} data-turn={author} className="rounded-md">
               {editing ? (
                 <CommentBox
-                  className="mt-2 shadow-none"
+                  className="mt-2"
+                  bare
                   kind={comment.kind === "question" ? "ask" : "flag"}
                   kinds={false}
                   label={`Edit your ${what}`}
@@ -688,9 +734,10 @@ export function ThreadCard({
             </div>
             {extra}
           </Fragment>,
-          ...(comment.replies ?? []).map((reply) => (
+          ...(comment.replies ?? []).map((reply, i) => (
             <Turn
               key={reply.id}
+              joined={reply.author === (comment.replies?.[i - 1]?.author ?? author)}
               author={reply.author}
               at={reply.createdAt}
               notice={reply.author === "agent" ? `reply:${reply.id}` : null}
@@ -740,7 +787,8 @@ export function ThreadCard({
         />
       ) : replying ? (
         <CommentBox
-          className="mt-3 shadow-none"
+          className="mt-3"
+          bare
           kind="ask"
           kinds={false}
           label="Reply"
@@ -752,7 +800,7 @@ export function ThreadCard({
           ]}
         />
       ) : (
-        <div className="mt-2.5 flex gap-4">
+        <div data-actions className="mt-2.5 flex gap-4">
           <WriteButton variant="text" size="xs" onClick={() => setReplying(true)}>
             Reply
           </WriteButton>

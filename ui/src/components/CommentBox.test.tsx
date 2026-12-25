@@ -145,7 +145,6 @@ test("the caret stays in the box: severity and kind change by click or Alt key w
   await expect
     .element(page.getByRole("button", { name: "blocker", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
-  await expect.element(page.getByText(/send · Esc cancel/)).toBeVisible();
 });
 
 test("the send button says it is sending without changing its width", async () => {

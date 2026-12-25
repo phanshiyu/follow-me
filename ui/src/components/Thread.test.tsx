@@ -109,13 +109,13 @@ test("an open question waits for the agent and says whether it is listening", as
   // A server that says nothing about the agent: plain waiting at first.
   await expect.element(waitingLine()).toHaveTextContent("Waiting for the agent");
 
+  // A listening agent is named in the header; the line goes on waiting for its answer.
   server.presence(true);
-  await expect.element(waitingLine()).toHaveTextContent("Waiting for the agent· it's listening");
+  await expect.element(page.getByRole("banner").getByText("listening")).toBeVisible();
+  await expect.element(waitingLine()).toHaveAttribute("data-waiting", "listening");
 
   server.presence(false);
-  await expect
-    .element(waitingLine())
-    .toHaveTextContent("Your agent picks this up the next time it runs follow-me.");
+  await expect.element(waitingLine()).toHaveAttribute("data-waiting", "away");
 
   server.push({
     type: "reply",
@@ -173,9 +173,7 @@ test("a picked up question keeps its waiting line, which says when nobody is lis
 
   server.presence(false);
   await expect.element(thread().getByText("Picked up · agent away")).toBeInTheDocument();
-  await expect
-    .element(thread().getByText("Your agent picks this up the next time it runs follow-me."))
-    .toBeInTheDocument();
+  await expect.element(thread().getByText("Waiting for the agent")).not.toBeInTheDocument();
 
   // It gave up after a long quiet spell, so waiting will not bring it back.
   server.presence(false, true);
@@ -186,9 +184,7 @@ test("a picked up question keeps its waiting line, which says when nobody is lis
 
 test("without word from the server, a question unanswered for five minutes says when it is picked up", async () => {
   await renderReview(aState({ comments: [aComment()] }));
-  await expect
-    .element(waitingLine())
-    .toHaveTextContent("No reply yet. Your agent picks this up the next time it runs follow-me.");
+  await expect.element(waitingLine()).toHaveAttribute("data-waiting", "away");
 });
 
 test("a flag waits for nothing until the reviewer replies to the agent", async () => {
@@ -204,7 +200,6 @@ test("a flag waits for nothing until the reviewer replies to the agent", async (
     reply: aReply({ id: JSON.parse('"r_eeeeee"'), author: "reviewer", body: "Are you sure?" }),
   });
   await expect.element(card.getByText("Waiting for the agent")).toBeVisible();
-  await expect.element(card.getByText("· it's listening")).toBeVisible();
 });
 
 test("the reviewer's words render as markdown, like the agent's", async () => {
@@ -262,7 +257,7 @@ test("the reviewer edits their own words in place, and the thread says it was ed
   );
   expect(put).not.toHaveProperty("replies");
   await expect.element(thread().getByText("Is that on purpose?", { exact: false })).toBeVisible();
-  await expect.element(thread().getByTitle(/^Edited /)).toHaveTextContent("· edited");
+  await expect.element(thread().getByTitle(/^Edited /)).toHaveTextContent("edited");
 });
 
 test("deleting asks once, says the agent may have seen it, then removes the comment", async () => {
@@ -311,7 +306,6 @@ test("Esc leaves an unchanged edit at once; only new words ask before they go", 
     await expect.element(page.getByRole("textbox")).toHaveFocus();
   };
   await edit();
-  await expect.element(page.getByText(/↵ save · Esc cancel$/)).toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
 
@@ -379,7 +373,10 @@ test("a long conversation scrolls inside its thread, newest words in view, head 
   expect(list.parentElement?.querySelector("[data-fade=top]")).not.toBeNull();
   // The keyboard and a screen reader reach every turn through it.
   expect(list.tabIndex).toBe(0);
-  expect(list.querySelectorAll("[data-turn]")).toHaveLength(11);
+  expect(list.querySelectorAll("[data-turn]")).toHaveLength(10);
+  const opening = thread().element().querySelector('[data-turn="reviewer"]');
+  expect(opening).not.toBeNull();
+  expect(list.contains(opening)).toBe(false);
   // Who asked and when, and the actions, stay put outside it.
   const asked = thread().element().querySelector('time[datetime="2026-10-21T10:00:00.000Z"]');
   expect(asked).not.toBeNull();

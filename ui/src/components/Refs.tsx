@@ -1,3 +1,4 @@
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -304,7 +305,7 @@ export function WalkthroughBar() {
           ref={bar}
           role="toolbar"
           aria-label="Agent's walkthrough"
-          className="ref-bar sticky bottom-4 z-30 mx-auto mt-6 flex max-w-[1000px] items-center gap-2.5 rounded-[6px] border border-border bg-popover px-3 py-2 font-sans text-[13px] shadow-sheet"
+          className="ref-bar sticky bottom-4 z-30 mt-6 flex items-center gap-2.5 rounded-[6px] border border-border bg-popover px-3 py-2 font-sans text-[13px] shadow-sheet"
         >
           <span className="meta shrink-0 font-semibold text-violet-ink">Agent's walkthrough</span>
           <span className="shrink-0 tabular-nums">
@@ -319,21 +320,23 @@ export function WalkthroughBar() {
           </span>
           <Button
             variant="outline"
-            size="xs"
+            size="icon-xs"
             aria-label="Previous step"
+            title="Previous step (,)"
             disabled={walk.step === 0}
             onClick={() => walking.move(-1)}
           >
-            ‹ <Kbd>,</Kbd>
+            <ChevronLeftIcon />
           </Button>
           <Button
             variant="outline"
-            size="xs"
+            size="icon-xs"
             aria-label="Next step"
+            title="Next step (.)"
             disabled={walk.step === walk.placed.length - 1}
             onClick={() => walking.move(1)}
           >
-            <Kbd>.</Kbd> ›
+            <ChevronRightIcon />
           </Button>
           <span className="hidden shrink-0 text-muted-foreground text-xs xl:inline">
             <Kbd>{MAC ? "⌥←" : "Alt+←"}</Kbd> back to the reply
@@ -407,13 +410,11 @@ const HOVER_MS = 200;
 function RefChip({
   placed,
   own,
-  arrow,
   onGo,
   onHot,
 }: {
   placed: PlacedRef;
   own: number | null;
-  arrow: "↑" | "↓" | null;
   onGo: (placed: PlacedRef) => boolean;
   onHot: (n: number | null) => void;
 }) {
@@ -454,16 +455,12 @@ function RefChip({
           <span className="ref-badge">{ref.n}</span>
           <span>{refLabel(ref)}</span>
           {where === null ? null : <span className="ref-where">{where}</span>}
-          {arrow === null || !onPage ? null : (
-            <span aria-hidden className="ref-where">
-              {arrow}
-            </span>
-          )}
         </button>
       </PopoverAnchor>
       {peek === null ? null : (
         <PopoverContent
-          align="start"
+          side="left"
+          collisionPadding={16}
           className="w-[min(600px,90vw)] gap-0 p-0"
           aria-label={`Ref ${ref.n} at ${refPlace(ref)}`}
           // A glance must not take focus from the reply it belongs to.
@@ -518,7 +515,6 @@ export function RefBody({
   const api = useRefsApi();
   const current = useCurrent();
   const placed = usePlaced(refs);
-  const [arrows, setArrows] = useState<ReadonlyMap<number, "↑" | "↓" | null>>(new Map());
   const numberOf = useCallback((code: string) => refNumberOf(code, refs), [refs]);
   const captions = useMemo(() => captionsOf(text, numberOf), [text, numberOf]);
   const walkable = placed.length >= 2;
@@ -526,7 +522,6 @@ export function RefBody({
   const startAt = (step: number) => api.start({ key: id, placed, captions, own, step }, from);
   const on = () => {
     api.paint(id, placed);
-    setArrows(new Map(placed.map((p) => [p.ref.n, offscreen(p)])));
   };
   const off = () => api.paint(id, null);
   const chip = (n: number) => {
@@ -537,7 +532,6 @@ export function RefBody({
       <RefChip
         placed={here}
         own={own}
-        arrow={arrows.get(n) ?? null}
         onGo={(p) => {
           if (!walkable) return api.go(p, from);
           startAt(at);
@@ -559,11 +553,12 @@ export function RefBody({
         if (!event.currentTarget.contains(event.relatedTarget)) off();
       }}
     >
+      <Markdown text={text} numberOf={numberOf} chip={chip} />
       {walkable ? (
         <Button
           variant="text"
           size="xs"
-          className="meta mb-1.5 gap-1.5 font-sans font-semibold text-violet-ink hover:text-violet-ink"
+          className="meta mt-2 gap-1.5 font-sans font-semibold text-violet-ink hover:text-violet-ink"
           aria-keyshortcuts="Enter"
           onClick={() => startAt(0)}
         >
@@ -573,7 +568,6 @@ export function RefBody({
           </span>
         </Button>
       ) : null}
-      <Markdown text={text} numberOf={numberOf} chip={chip} />
     </div>
   );
 }

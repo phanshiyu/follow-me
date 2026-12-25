@@ -243,3 +243,13 @@ test("a numbered list that resumes after a block carries on where it left off", 
   const lists = [...screen.container.querySelectorAll("ol")];
   expect(lists.map((list) => list.getAttribute("start"))).toEqual([null, "3"]);
 });
+
+test("a checklist keeps each item's state, and a right-aligned column its side", async () => {
+  const text = ["- [x] read", "- [ ] tried", "", "| Words | Width |", "|---|--:|", "| ja | 9 |"];
+  const screen = await render(<Markdown text={text.join("\n")} />);
+  const items = [...screen.container.querySelectorAll("li")].map((li) => li.textContent?.trim());
+  expect(items).toEqual(["☑ read", "☐ tried"]);
+  const figure = screen.getByRole("cell", { name: "9" });
+  await expect.element(figure).toBeVisible();
+  expect(getComputedStyle(figure.element()).textAlign).toContain("right");
+});

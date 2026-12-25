@@ -77,6 +77,7 @@ function useDraft(key: string | undefined, initial: string) {
  * discarded. Alt+A and Alt+F pick the kind and Alt+1, 2, 3 a severity, without leaving the box.
  */
 export function CommentBox({
+  bare = false,
   kind: initialKind,
   label,
   placeholder,
@@ -101,6 +102,8 @@ export function CommentBox({
   draftKey?: string;
   /** For a box nobody just asked for: it takes no focus. */
   calm?: boolean;
+  /** Inside a thread's card: the field and its buttons, with no card or byline of its own. */
+  bare?: boolean;
 }) {
   const { body, setBody, discard } = useDraft(draftKey, initialBody);
   const [kind, setKind] = useState(initialKind);
@@ -179,11 +182,18 @@ export function CommentBox({
   return (
     <div
       className={cn(
-        "space-y-2.5 rounded-[4px] border border-border bg-card px-3.5 pt-2.5 pb-3 font-sans",
+        "space-y-2.5 font-sans",
+        !bare && "rounded-[4px] border border-border bg-card px-3.5 pt-2.5 pb-3",
         className,
       )}
     >
-      <div className="meta flex min-h-6 items-center gap-2 text-muted-foreground">
+      <div
+        className={cn(
+          "meta flex min-h-6 items-center gap-2 text-muted-foreground",
+          // Inside a thread the card already says who and where; the field carries the label.
+          bare && "hidden",
+        )}
+      >
         <span className="font-semibold text-foreground">You</span>
         <span aria-hidden>·</span>
         <span className="min-w-0 truncate">{label}</span>
@@ -267,23 +277,19 @@ export function CommentBox({
       )}
       <div className="flex flex-wrap items-center gap-2">
         {kind === "flag" && kinds ? (
-          <SeverityPicker value={severity} onChange={setSeverity} />
+          // On a phone severity has its own row, and the buttons stay together under it.
+          <div className="max-sm:w-full">
+            <SeverityPicker value={severity} onChange={setSeverity} />
+          </div>
         ) : null}
-        <span
-          aria-live="polite"
-          className={cn(
-            "ml-auto text-ui",
-            armed ? "font-medium text-vermilion" : "hidden text-muted-foreground sm:inline",
-          )}
-        >
-          {armed
-            ? "Press Esc again to discard"
-            : `${MOD}↵ ${available.some((a) => a.label === "Save") ? "save" : "send"} · Esc cancel`}
+        <span aria-live="polite" className="ml-auto font-medium text-ui text-vermilion">
+          {armed ? "Press Esc again to discard" : ""}
         </span>
         <Button
           variant="text"
           size="sm"
-          className={cn("text-[13px]", armed && "text-vermilion", !armed && "max-sm:ml-auto")}
+          className={cn("text-[13px]", armed && "text-vermilion")}
+          title="Cancel (Esc)"
           onClick={cancel}
         >
           {armed ? "Discard" : "Cancel"}
@@ -296,6 +302,7 @@ export function CommentBox({
             variant={action.primary ? "default" : "outline"}
             disabled={busy || body.trim() === ""}
             aria-busy={busy}
+            title={action.primary ? `${action.label} (${MOD}↵)` : undefined}
             onClick={() => void run(action)}
           >
             {/* Both labels share one cell, so the button keeps its width while it sends. */}
@@ -310,8 +317,8 @@ export function CommentBox({
                   !busy && "invisible",
                 )}
               >
-                <LoaderCircleIcon className="motion-safe:animate-spin" />
-                Sending…
+                <LoaderCircleIcon aria-hidden className="motion-safe:animate-spin" />
+                <span className="sr-only">Sending…</span>
               </span>
             </span>
           </WriteButton>

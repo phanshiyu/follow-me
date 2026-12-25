@@ -65,6 +65,12 @@ function lineDiff(before: readonly string[], after: readonly string[]): DiffLine
   return out;
 }
 
+/** Rows with the blank ones at either end left off, so a diff never opens on a bare sign. */
+function trimmed(lines: readonly string[]): readonly string[] {
+  const first = lines.findIndex((line) => line.trim() !== "");
+  return first === -1 ? [] : lines.slice(first, lines.findLastIndex((l) => l.trim() !== "") + 1);
+}
+
 /**
  * The old quoted lines against the new rows, at most six lines: unchanged lines at the start go
  * first, then whatever does not fit is counted in `more`. Null when nothing differs or there are
@@ -75,7 +81,7 @@ export function whatChanged(
   now: readonly string[],
 ): { readonly lines: readonly DiffLine[]; readonly more: number } | null {
   if (quoted.length === 0) return null;
-  const all = lineDiff(quoted, now);
+  const all = lineDiff(trimmed(quoted), trimmed(now));
   const firstChange = all.findIndex((l) => l.op !== " ");
   if (firstChange === -1) return null;
   // Keep one line of lead-in when there is one, so the change reads in place.

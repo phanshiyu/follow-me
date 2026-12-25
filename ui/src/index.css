@@ -1154,6 +1154,39 @@
   border-top: 0;
 }
 
+/* Every disclosure takes the page's chevron, turned down when open. */
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  vertical-align: -1px;
+  background: currentColor;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+}
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+/* On a phone a thread's actions are tall enough, and far enough apart, to press. */
+@media (width < 40rem) {
+  [data-actions] {
+    gap: 1.5rem;
+  }
+  [data-actions] > button {
+    min-height: 2.75rem;
+  }
+}
+
 /* A fold: its label centred on a dotted hairline. */
 .fold-rule {
   background-image: linear-gradient(to right, var(--rule) 1px, transparent 1px);
@@ -1240,6 +1273,11 @@
 }
 .prose-fm ul > li::marker {
   color: var(--ochre);
+}
+/* A task's box stands where the bullet would. */
+.prose-fm li:has(> [data-task], > p > [data-task]) {
+  margin-left: -1.25rem;
+  list-style: none;
 }
 /* No rule of its own: the agent's turn already has one beside it. */
 .prose-fm blockquote {
@@ -1761,7 +1799,7 @@ section:has([data-file-head][data-stuck]) > [data-running-head] {
   max-width: none;
 }
 [data-note="margin"]:not([data-set-inline]) > * + * {
-  margin-top: 8px;
+  margin-top: 16px;
 }
 [data-leaders] path {
   fill: none;
@@ -1803,6 +1841,28 @@ body:has(.ref-bar) [data-manuscript="margin"] [data-row][data-lit] [data-gutter]
 .voice-agent .prose-fm,
 .voice-reviewer .prose-fm {
   line-height: inherit;
+}
+/*
+ * Out in the margin a note needs no box: a rule down its side says who began it, grey for the
+ * reviewer and violet for the agent, as each turn under it does. A concern has its own rule inside.
+ */
+:where([data-note="margin"]:not([data-set-inline]), [data-margin-list])
+  > [data-card]:not(.border-transparent) {
+  border-width: 0 0 0 2px;
+  border-radius: 0;
+  background: transparent;
+  padding-block: 2px;
+}
+:where([data-note="margin"]) > [data-card][aria-label="Agent concern"] {
+  border-left-color: transparent;
+}
+/* What scrolls inside an unboxed note fades to the page. */
+:where([data-note="margin"]:not([data-set-inline]), [data-margin-list]) [data-fade] {
+  --tw-gradient-from: var(--background);
+}
+:where([data-note="margin"]:not([data-set-inline]), [data-margin-list])
+  > [data-card]:has(> [data-turn="agent"]) {
+  border-left-color: var(--ref-violet);
 }
 /* A note and its rows light together; the note's edge takes the ochre. */
 [data-note][data-lit] > article:not(.border-transparent) {
@@ -1888,7 +1948,7 @@ body:has(.ref-bar) [data-manuscript="margin"] [data-row][data-lit] [data-gutter]
   padding: 0 6px;
   color: var(--ochre-ink);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 18px;
   white-space: nowrap;
 }

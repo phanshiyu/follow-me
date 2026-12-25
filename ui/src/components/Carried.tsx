@@ -64,7 +64,7 @@ export function CarriedCard({
               <summary className="cursor-pointer text-muted-foreground">What changed</summary>
               <section
                 aria-label="What changed"
-                className="mt-1 overflow-x-auto whitespace-pre rounded-sm bg-code-paper py-1 font-mono"
+                className="scroll-fade-x mt-1 overflow-x-auto whitespace-pre rounded-sm bg-code-paper py-1 font-mono"
               >
                 {diff.lines.map((line, i) => (
                   <div
@@ -94,7 +94,9 @@ export function CarriedCard({
       after={
         response === undefined ? null : (
           <Turn author="agent" verb={`in v${version} · ${responseStatus(response.status)}`}>
-            <Markdown text={response.note} />
+            <div className="voice-agent">
+              <Markdown text={response.note} />
+            </div>
           </Turn>
         )
       }
