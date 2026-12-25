@@ -9,6 +9,7 @@ import {
   projectFile,
   withStoredFiles,
 } from "./diff.ts";
+import { doubledChangeIds, lostTrailers, sharedChangeIds } from "./message-text.ts";
 import type {
   CommentId,
   CommentResponse,
@@ -994,6 +995,21 @@ function sectionOrder(file: PlanFile): PlanIssue[] {
   return issues;
 }
 
+function trailerWarnings(diff: Diff, file: PlanFile): PlanWarning[] {
+  const messages = file.commits.map((c) => c.message);
+  return [
+    ...lostTrailers(diff.originals ?? [], messages).map(
+      (lost): PlanWarning => ({ kind: "lost-trailer", ...lost }),
+    ),
+    ...sharedChangeIds(messages).map(
+      (shared): PlanWarning => ({ kind: "shared-change-id", ...shared }),
+    ),
+    ...doubledChangeIds(messages).map(
+      (commit): PlanWarning => ({ kind: "doubled-change-id", commit }),
+    ),
+  ];
+}
+
 /**
  * Judges a draft against the diff. `frozen` re-checks a plan that already passed when it was
  * frozen: section order is a rule for drafts, so a plan frozen before it was one still fits.
@@ -1078,6 +1094,8 @@ export function validatePlan(
   }
 
   if (issues.length > 0) return { ok: false, issues };
+  // A warning and never an issue: dropping a trailer can be right. A live draft says nothing new.
+  if (opts.draft !== true) warnings.push(...trailerWarnings(diff, file));
   return {
     ok: true,
     plan: { [validated]: true, file, hash: planHash(file), commits },

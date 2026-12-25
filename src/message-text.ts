@@ -3,7 +3,7 @@
  * be, the trailers and issue references every rewrite keeps, and which commit of a new plan each
  * commit of the last one became. Pure.
  */
-import type { MessageCommit, RequestId, SuggestionKey } from "./types.ts";
+import type { LostTrailer, MessageCommit, Original, RequestId, SuggestionKey } from "./types.ts";
 
 export const SUGGESTION_KEYS: readonly SuggestionKey[] = ["shorter", "plainer", "why"];
 export const isSuggestionKey = (s: unknown): s is SuggestionKey =>
@@ -157,6 +157,123 @@ export function splitTrailers(message: string): { text: string; trailers: string
     text: tidy(lines.slice(0, cut).join("\n")),
     trailers: tidy(lines.slice(cut).join("\n")),
   };
+}
+
+/** The trailers that end a message, each with its continuation lines; a breaking note is one. */
+export function trailersOf(message: string): string[] {
+  return splitTrailers(message)
+    .trailers.split(/\n{2,}/)
+    .filter(Boolean)
+    .flatMap((paragraph) => {
+      if (BREAKING.test(paragraph)) return [paragraph];
+      const found: string[] = [];
+      let open = false;
+      for (const line of paragraph.split("\n")) {
+        if (open && /^[ \t]/.test(line)) found.push(`${found.pop() ?? ""}\n${line}`);
+        else {
+          // Git's own block can hold a line a tool wrote, which is no trailer.
+          open = TRAILER.test(line) || footerLine(line);
+          if (open) found.push(line);
+        }
+      }
+      return found;
+    });
+}
+
+/** A key and what follows it, with its colon or without, as in "Fixes #12". */
+const KEYED_LINE = /^([A-Za-z][A-Za-z0-9-]*)(?:[ \t]*:[ \t]*|[ \t]+)/;
+const ANY_ADDRESS = /<[^<>@]*@[^<>]*>|(?<!\S)[^\s@<>]+@[^\s<>]+/g;
+
+/**
+ * Two writings of one trailer are one: the key's case and colon, the spacing and the case of an
+ * address carry nothing.
+ */
+export function trailerKey(trailer: string): string {
+  const [opening = "", key = ""] = KEYED_LINE.exec(trailer) ?? [];
+  const value = trailer.slice(opening.length);
+  const said = value.replace(ANY_ADDRESS, (address) => address.toLowerCase());
+  return `${key.toLowerCase()} ${said.replace(/\s+/g, " ").trim()}`;
+}
+
+/** How much of one trailer is shown, in characters. A copy of what was shown holds it. */
+export const SHOWN_TRAILER = 300;
+export const cutText = (text: string, most: number): string => {
+  const chars = [...text.slice(0, 2 * most + 2)];
+  return chars.length > most ? `${chars.slice(0, most).join("")}…` : text;
+};
+
+/** A message holds at most this many trailers that are asked after, which bounds a hostile one. */
+const MOST_TRAILERS = 500;
+/** How many of the commits a lost trailer came from are told; `count` says how many there were. */
+const TOLD_FROM = 3;
+
+/** Each trailer of the original commits that no message holds as a trailer, first seen first. */
+export function lostTrailers(
+  originals: readonly Original[],
+  messages: readonly string[],
+): LostTrailer[] {
+  const held = new Set(messages.flatMap(trailersOf).map(trailerKey));
+  const lost = new Map<
+    string,
+    { trailer: string; count: number; from: LostTrailer["from"][number][]; last: string }
+  >();
+  for (const { commit, message } of originals) {
+    const title = cutText(message.split("\n", 1)[0] ?? "", SHOWN_TRAILER);
+    for (const trailer of trailersOf(message).slice(0, MOST_TRAILERS)) {
+      const key = trailerKey(trailer);
+      if (held.has(key) || held.has(trailerKey(cutText(trailer, SHOWN_TRAILER)))) continue;
+      const entry = lost.get(key) ?? { trailer, count: 0, from: [], last: "" };
+      if (entry.last !== commit) {
+        entry.count += 1;
+        entry.last = commit;
+        if (entry.from.length < TOLD_FROM) entry.from.push({ commit, title });
+      }
+      lost.set(key, entry);
+    }
+  }
+  return [...lost.values()].map(({ trailer, count, from }) => ({ trailer, count, from }));
+}
+
+const CHANGE_ID = /^change-id:/i;
+export const isChangeId = (trailer: string): boolean => CHANGE_ID.test(trailer);
+const changeIdsOf = (message: string): string[] => [
+  ...new Set(trailersOf(message).filter(isChangeId).map(trailerKey)),
+];
+
+/** The Change-Ids more than one message carries, each with the places of those messages. */
+export function sharedChangeIds(
+  messages: readonly string[],
+): { readonly trailer: string; readonly commits: readonly number[] }[] {
+  const on = new Map<string, { trailer: string; commits: number[] }>();
+  messages.forEach((message, commit) => {
+    for (const trailer of trailersOf(message).filter(isChangeId)) {
+      const entry = on.get(trailerKey(trailer)) ?? { trailer, commits: [] };
+      if (entry.commits.at(-1) !== commit) entry.commits.push(commit);
+      on.set(trailerKey(trailer), entry);
+    }
+  });
+  return [...on.values()].filter((entry) => entry.commits.length > 1);
+}
+
+/** The places of the messages with more than one Change-Id, which Gerrit refuses. */
+export const doubledChangeIds = (messages: readonly string[]): number[] =>
+  messages.flatMap((message, commit) => (changeIdsOf(message).length > 1 ? [commit] : []));
+
+/** What does not show in a line, joiners, direction marks and tag characters with the rest. */
+const SPELLED = new RegExp(String.raw`${UNSEEN.source}|\p{Default_Ignorable_Code_Point}`, "gu");
+const spelled = (c: string): string =>
+  Array.from(
+    { length: c.length },
+    (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`,
+  ).join("");
+
+/**
+ * Text from the branch as one quoted line, safe to print and to put in front of an agent: cut to
+ * `most` characters, with its newlines and whatever does not show spelled out. It reads as a JSON
+ * string, so an agent writing a plan can copy it as it stands.
+ */
+export function quoted(text: string, most = SHOWN_TRAILER): string {
+  return JSON.stringify(cutText(text, most)).replace(SPELLED, spelled);
 }
 
 /**
