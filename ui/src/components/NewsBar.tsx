@@ -21,6 +21,9 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 function said(finish: FinishStatus): string {
   if (finish.state === "working") return `${finish.step}…`;
   if (finish.state === "failed") return `Not finished: ${finish.reason}.`;
+  if (finish.messagesOnly === true) {
+    return `No file changed, so ${finish.branch} got no new commit. ${finish.split} has your messages.`;
+  }
   const branch =
     finish.commit === null
       ? `${finish.branch} already had the fixes`

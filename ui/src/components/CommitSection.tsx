@@ -33,6 +33,7 @@ import { fileKey } from "../lib/coverage.ts";
 import { drawCommit, fullWidth } from "../lib/drawings.ts";
 import { estimatedHeight } from "../lib/estimate.ts";
 import { sameList } from "../lib/external.ts";
+import { partsOf } from "../lib/messages.ts";
 import { commitStats, ownersOf } from "../lib/rows.ts";
 import { useScrollCheck } from "../lib/scrollCheck.ts";
 import { badgesOf } from "../lib/stack.ts";
@@ -71,10 +72,57 @@ import { Drawings, useAskDrawing } from "./Drawings.tsx";
 import { boxActions, Hunk } from "./Hunk.tsx";
 import { Manuscript, MarginMode, MarginNote, MarginSpan, useInMargin } from "./Margin.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { MessageRow } from "./Message.tsx";
 import { PER_TEST_ASK } from "./NotDriven.tsx";
 import { Dot, Signature, ThreadCard } from "./Thread.tsx";
 
 const EXECUTABLE = "100755";
+
+/** Where in `raw`, the message as written, a click on its drawn words fell; null when not found. */
+function inSource(element: HTMLElement, raw: string, x: number, y: number): number | null {
+  // A browser without it puts the cursor at the end, as the key does.
+  const caret = document.caretPositionFromPoint?.(x, y);
+  const word = caret?.offsetNode.textContent ?? "";
+  const words = word.trim();
+  if (!caret || words === "" || !element.contains(caret.offsetNode)) return null;
+  // The same words may stand earlier too, so as many of them are passed over in the source.
+  const before = document.createRange();
+  before.selectNodeContents(element);
+  before.setEnd(caret.offsetNode, 0);
+  let found = -1;
+  for (let left = before.toString().split(words).length; left > 0; left--) {
+    found = raw.indexOf(words, found + 1);
+    if (found < 0) return null;
+  }
+  return found + Math.max(caret.offset - word.indexOf(words), 0);
+}
+
+/**
+ * A click on the message's words edits them; a selection, a link or a diagram is left alone. A
+ * listener of the element's own: it is a pointer's short way to Edit, which is a button, so the
+ * words are no control to the keyboard or a screen reader.
+ */
+function useClickToEdit(
+  own: boolean,
+  edit: (element: HTMLElement, x: number, y: number) => void,
+): (element: HTMLElement | null) => void {
+  const latest = useRef(edit);
+  latest.current = edit;
+  return useCallback(
+    (element: HTMLElement | null) => {
+      if (element === null || !own) return;
+      const onClick = (event: globalThis.MouseEvent) => {
+        const on = event.target;
+        if (on instanceof Element && on.closest("a, button, svg, figure, summary") !== null) return;
+        if (window.getSelection()?.isCollapsed === false) return;
+        latest.current(element, event.clientX, event.clientY);
+      };
+      element.addEventListener("click", onClick);
+      return () => element.removeEventListener("click", onClick);
+    },
+    [own],
+  );
+}
 
 function describeUnit(unit: Exclude<Unit, { kind: "hunk" }>): string {
   if (unit.kind === "mode") {
@@ -327,6 +375,23 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
   const askDrawing = useAskDrawing();
   const total = useReviewSelect((view) => view.state.commits.length);
   const split = useReviewSelect((view) => view.state.mode === "split");
+  const over = useReviewSelect((view) => view.ended);
+  const own = split && !over;
+  /**
+   * A click on the words presses Edit, which keeps the state of the message below this, and says
+   * where in them the reader clicked.
+   */
+  const pressEdit = (field: "title" | "body") => (element: HTMLElement, x: number, y: number) => {
+    const button = document.querySelector<HTMLElement>(
+      `#commit-${commit.index + 1} [data-message-action="edit"]`,
+    );
+    const { title, body } = partsOf(commit.message);
+    const at = inSource(element, field === "title" ? title : body, x, y);
+    if (button && at !== null) button.dataset["caret"] = `${field}:${at}`;
+    button?.click();
+  };
+  const titleClicks = useClickToEdit(own, pressEdit("title"));
+  const bodyClicks = useClickToEdit(own, pressEdit("body"));
   const perTestMissing = usePerTestMissing(commit.index);
   const shownUnits = commit.refs.map((r) => r.unit);
   const [box, setBox] = useState<{ anchor: "message" | "position"; kind: BoxKind } | null>(null);
@@ -404,7 +469,14 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
     (commit.concerns ?? []).length > 0 ||
     shownUnits.some((u) => cardsAt(answers, commit.index, u, shownUnits).length > 0) ||
     talked;
-  const heading = useRef<HTMLHeadingElement>(null);
+  const heading = useRef<HTMLHeadingElement | null>(null);
+  const titleRef = useCallback(
+    (element: HTMLHeadingElement | null) => {
+      heading.current = element;
+      return titleClicks(element);
+    },
+    [titleClicks],
+  );
   const parts = conventional(title);
   const titleRest = curly(parts === null ? title : parts.rest);
   const titlePrefix = parts === null ? "" : title.slice(0, title.length - parts.rest.length);
@@ -486,7 +558,7 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
         >
           {n}
         </span>
-        <div className="min-w-0 flex-1">
+        <div data-message-column className="relative min-w-0 flex-1">
           <p className="meta flex h-5 items-center gap-2 overflow-hidden whitespace-nowrap pr-36 text-muted-foreground max-sm:pr-28">
             {/* Below the folio's width the number leads this line, so everything shares an edge. */}
             <span
@@ -507,23 +579,31 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
           </p>
           {/* Focus lands here when the page moves to this commit, so Tab carries on from it. */}
           <h2
-            ref={heading}
+            ref={titleRef}
             id={`commit-${n}-heading`}
             tabIndex={-1}
-            className="mt-1 font-medium font-serif text-chapter text-foreground tracking-[-0.01em] outline-none [overflow-wrap:anywhere]"
+            className={cn(
+              "mt-1 font-medium font-serif text-chapter text-foreground tracking-[-0.01em] outline-none [overflow-wrap:anywhere]",
+              own && "cursor-text",
+            )}
           >
             <span className="sr-only">{titlePrefix}</span>
             {titleRest}
           </h2>
           {viewed ? null : (
-            <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-ui">
+            // One line, so what appears on it never pushes the files down.
+            <div
+              data-message-line
+              className="no-scrollbar -mx-1 -mb-1 mt-1 flex items-center gap-x-3 overflow-x-auto whitespace-nowrap p-1 text-muted-foreground text-ui"
+            >
               <span className="tabular-nums">
                 {summary[0]}
                 <Counted added={stats.added} removed={stats.removed} />
               </span>
               <CommitCoverage commit={commit.index} />
+              <MessageRow commit={commit} />
               {emptied ? <span className="draft-chip">emptied, will be dropped</span> : null}
-            </p>
+            </div>
           )}
         </div>
       </header>
@@ -571,8 +651,13 @@ export const CommitSection = memo(function CommitSection({ commit }: { commit: P
               <div data-margin-block="opening" className="flex flex-col gap-4 empty:hidden">
                 {body === "" ? null : (
                   <div
+                    ref={bodyClicks}
                     data-margin-anchor
-                    className="prose-fm prose-serif max-w-[66ch] font-serif text-body text-foreground"
+                    data-message-body
+                    className={cn(
+                      "prose-fm prose-serif max-w-[66ch] font-serif text-body text-foreground",
+                      own && "cursor-text",
+                    )}
                   >
                     <Markdown text={body} title={`Diagram in commit ${n}'s message`} />
                   </div>

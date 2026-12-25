@@ -42,6 +42,7 @@ import { Tip, WriteButton } from "./Gate.tsx";
 import { focusIndex, Index, useMarks } from "./Index.tsx";
 import { KeySheet } from "./KeySheet.tsx";
 import { MarginMode, useMarginOn } from "./Margin.tsx";
+import { LostMessages, MessageLayers, useStepMessage } from "./Message.tsx";
 import { NewsBar } from "./NewsBar.tsx";
 import { Notices, UnreadMenu } from "./Notices.tsx";
 import { useOverlay } from "./overlay.ts";
@@ -135,6 +136,7 @@ function PageKeys({
   } = usePage();
   const stepUncovered = useUncoveredSteps();
   const drawPick = useDrawPick();
+  const stepMessage = useStepMessage();
   const hasCoverage = useCoverageData() !== null;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -156,6 +158,12 @@ function PageKeys({
       if (isTyping(event)) return;
       // With single-key shortcuts off (WCAG 2.1.4), only Escape and the modified keys above act.
       if (!singleKeys) return;
+      // A dialog is over the page: nothing behind it may change.
+      if (
+        /^[erzZ]$/.test(event.key) &&
+        document.querySelector('[role="dialog"][data-state="open"]') !== null
+      )
+        return;
       const last = state.commits.length - 1;
       const here = state.commits[current];
       switch (event.key) {
@@ -181,6 +189,21 @@ function PageKeys({
         }
         case "v":
           if (here !== undefined) setViewed(here, !isViewed(here));
+          break;
+        case "e":
+        case "r": {
+          // The commit's own button, so the key does exactly what the press does.
+          const action = event.key === "e" ? "edit" : "rewrite";
+          const button = document.querySelector<HTMLElement>(
+            `[data-commit="${current}"] [data-message-action="${action}"]`,
+          );
+          if (button === null || event.repeat) return;
+          button.click();
+          break;
+        }
+        case "z":
+        case "Z":
+          if (event.repeat || !stepMessage(event.key === "z" ? "undo" : "redo")) return;
           break;
         case "s":
           // On a phone the index is hidden, so the stack menu is the way to the list.
@@ -238,6 +261,7 @@ function PageKeys({
     singleKeys,
     openPalette,
     drawPick,
+    stepMessage,
   ]);
   return null;
 }
@@ -653,18 +677,20 @@ function Page() {
                   {/* A left gutter wide enough for each chapter's hanging numeral once there is room. */}
                   <div
                     className={cn(
-                      "mx-auto pr-[var(--page-pr)] pl-[var(--page-pl)] [--page-pl:0.75rem] [--page-pr:0.75rem] sm:[--page-pl:1.5rem] sm:[--page-pr:1.5rem] folio:[--page-pl:5.25rem]",
+                      "relative mx-auto pr-[var(--page-pr)] pl-[var(--page-pl)] [--page-pl:0.75rem] [--page-pr:0.75rem] sm:[--page-pl:1.5rem] sm:[--page-pr:1.5rem] folio:[--page-pl:5.25rem]",
                       marginOn ? "max-w-[1360px]" : "max-w-[1100px]",
                     )}
                   >
                     <MarginMode on={marginOn}>
                       <BranchSummary />
+                      <LostMessages />
                       <FirstRunHint />
                       {commits.map((commit, i) => (
                         <CommitSection key={keys[i]} commit={commit} />
                       ))}
                       <UncommittedNames />
                     </MarginMode>
+                    <MessageLayers />
                     <Finish onSubmit={() => setSubmitOpen(true)} />
                     <WalkthroughBar />
                   </div>

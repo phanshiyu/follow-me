@@ -37,7 +37,10 @@ export function DraftPill() {
   const paused = useReviewSelect((view) =>
     view.shown.draft?.state === "paused" ? (view.shown.draft.reason ?? "") : null,
   );
-  if (paused === null && total === 0) return null;
+  const words = useReviewSelect(
+    (view) => view.messages.edits.filter((e) => e.commit !== null).length,
+  );
+  if (paused === null && total === 0 && words === 0) return null;
   return (
     <Tip
       tip={
@@ -52,7 +55,12 @@ export function DraftPill() {
         // A phone's header has no room for the count beside Commit; the rows and the file say it.
         className={cn("draft-chip", paused === null && "max-sm:sr-only")}
       >
-        {paused === null ? (
+        {paused === null && total === 0 ? (
+          <>
+            {words} draft
+            <span className="max-lg:sr-only">{words === 1 ? " message" : " messages"}</span>
+          </>
+        ) : paused === null ? (
           <>
             {total} draft<span className="max-lg:sr-only">{total === 1 ? " line" : " lines"}</span>
           </>

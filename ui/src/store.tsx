@@ -24,6 +24,7 @@ import {
 import { createStore, memoBy, type Store, useSelect } from "./lib/external.ts";
 import { filesOnScreen, holdPlace } from "./lib/hold.ts";
 import { applyEvent } from "./lib/live.ts";
+import { noMessages, withMessages } from "./lib/messages.ts";
 import { type LineNumber, lineNumbers, ownership, widestNumbers } from "./lib/rows.ts";
 import { scrollSettled } from "./lib/scroll.ts";
 import { type Notice, noticeOf, unreadOf } from "./lib/unread.ts";
@@ -31,6 +32,7 @@ import type {
   AgentPresence,
   DraftFrame,
   FinishStatus,
+  Messages,
   ServerEvent,
   State,
   Unit,
@@ -62,6 +64,7 @@ type Data = {
   readonly coverage: Coverage | null;
   readonly agent: AgentPresence | null;
   readonly pickedUp: ReadonlySet<string>;
+  readonly messages: Messages;
 };
 
 /** The review as components read it. */
@@ -94,6 +97,8 @@ export type ReviewView = {
   readonly agent: AgentPresence | null;
   /** Threads an agent has been handed and not answered. */
   readonly pickedUp: ReadonlySet<string>;
+  /** Messages changed on the page and the rewrites asked for; `state` already says the changes. */
+  readonly messages: Messages;
 };
 
 /** What components do to the review. The same object for as long as the page lives. */
@@ -109,11 +114,16 @@ export type ReviewActions = {
   refresh(arrived?: string): Promise<void>;
   dismissArrived(): void;
   markSeen(keys: readonly string[]): void;
+  /** Takes what the server answered or streamed about messages. */
+  heard(messages: Messages): void;
   /** Takes one draft frame off the stream, reading everything again when one was missed. */
   draft(frame: DraftFrame): void;
   /** Hears each change of what is shown before the page draws it, to carry a pick across. */
   onShown(listener: (before: Shown, after: Shown) => void): () => void;
 };
+
+/** The same words, so nothing that reads them is drawn again. */
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 type Review = {
   readonly store: Store<Data>;
@@ -138,8 +148,9 @@ const unreadFor = memoBy(
 const viewOf = memoBy(
   (data: Data) => [data],
   (data): ReviewView => ({
-    state: data.shown.state,
-    shown: data.shown,
+    state: withMessages(data.shown, data.messages.edits).state,
+    shown: withMessages(data.shown, data.messages.edits),
+    messages: data.messages,
     upgraded: data.upgraded,
     ended: data.ended,
     error: null,
@@ -320,6 +331,10 @@ export function ReviewProvider({ initial, children }: { initial: State; children
         const presence = presenceOf(message.data);
         if (presence !== null) set({ agent: presence });
       });
+      source.addEventListener("messages", (message) => {
+        if (!(message instanceof MessageEvent) || typeof message.data !== "string") return;
+        actions.heard(JSON.parse(message.data));
+      });
       source.addEventListener("pickup", (message) => {
         if (!(message instanceof MessageEvent) || typeof message.data !== "string") return;
         const ids = pickupOf(message.data);
@@ -327,6 +342,8 @@ export function ReviewProvider({ initial, children }: { initial: State; children
       });
       source.onmessage = (message: MessageEvent<string>) => {
         const event: ServerEvent = JSON.parse(message.data);
+        // A request the reader made shows through the messages frame.
+        if (event.type === "request") return;
         store.set((data) => ({
           ...data,
           shown: compose(applyEvent(data.shown.base, event), data.shown.draft, data.shown),
@@ -415,6 +432,7 @@ function createReview(initial: State): Review {
     coverage: null,
     agent: initial.agent ?? null,
     pickedUp: new Set(initial.pickedUp),
+    messages: initial.messages ?? noMessages(initial.version),
   });
   const set = (next: (data: Data) => Partial<Data>) =>
     store.set((data) => ({ ...data, ...next(data) }));
@@ -527,10 +545,20 @@ function createReview(initial: State): Review {
         upgraded: store.get().upgraded || (initial.app !== undefined && fresh.app !== initial.app),
         agent: fresh.agent ?? null,
         pickedUp: new Set(fresh.pickedUp),
+        messages: fresh.messages ?? noMessages(fresh.version),
         ...(arrived === undefined ? {} : { arrived }),
       });
     },
     dismissArrived: () => set(() => ({ arrived: null })),
+    heard: (messages) =>
+      set((data) => {
+        // Numbered by another plan than the one shown: the read of that plan brings its own.
+        if (messages.version !== data.shown.state.version) return {};
+        if (same(data.messages, messages)) return {};
+        // The same edits stay the same object, so only what a request shows is drawn again.
+        const unchanged = same(data.messages.edits, messages.edits);
+        return { messages: unchanged ? { ...messages, edits: data.messages.edits } : messages };
+      }),
     markSeen: (keys) =>
       store.set((data) =>
         keys.every((k) => data.seen.has(k))
