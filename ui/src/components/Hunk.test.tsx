@@ -268,3 +268,28 @@ test("a long hunk renders its first 80 rows and the rest on request", async () =
   await rows.getByRole("button", { name: "Show 80 more of 80 lines" }).click();
   expect(rows.element().querySelectorAll("[role=option]")).toHaveLength(400);
 });
+
+test("code outside ASCII reads as itself, and a comment on it keeps git's bytes", async () => {
+  // As the server holds git's bytes: one character for each byte of the UTF-8.
+  const held = (text: string) => String.fromCharCode(...new TextEncoder().encode(text));
+  const line = `const done = "✅ 完了 é";`;
+  const state = aState();
+  const units = state.units.map((unit) =>
+    unit.kind === "hunk" && unit.id === aHunk().id
+      ? aHunk({
+          body: aHunk().body.map((l, i) => (i === 3 ? { ...l, text: `${held(line)}\n` } : l)),
+        })
+      : unit,
+  );
+  const { server } = await renderReview({ ...state, units });
+  server.on("POST", "/api/comments", () => ({ id: "c_aaaaaa" }));
+  const said = row(/^Added 4: const done = "✅ 完了 é"/);
+  await expect.element(said.getByText(/完了 é/)).toBeVisible();
+
+  said.element().focus();
+  await userEvent.keyboard(" f");
+  await userEvent.keyboard("Say it plainly.{Meta>}{Enter}{/Meta}");
+  await expect
+    .poll(() => server.calls.find((c) => c.method === "POST")?.body)
+    .toMatchObject({ context: { lines: [held(line)] } });
+});

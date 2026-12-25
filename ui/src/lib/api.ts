@@ -1,3 +1,4 @@
+import { asText } from "./bytes.ts";
 import type { Coverage } from "./coverage.ts";
 import type {
   Candidate,
@@ -105,9 +106,12 @@ export const api = {
       throw failure;
     }),
   /** Where a name is defined, ranked for the file it is used in. */
-  definition: (name: string, from: string) =>
-    call<{ readonly candidates: readonly Candidate[] }>(
+  definition: async (name: string, from: string) => {
+    const { candidates } = await call<{ readonly candidates: readonly Candidate[] }>(
       "GET",
       `/api/definition?${new URLSearchParams({ name, from })}`,
-    ),
+    );
+    // A preview is only ever shown, so it is read here, once. Every other preview arrives as text.
+    return { candidates: candidates.map((c) => ({ ...c, preview: c.preview.map(asText) })) };
+  },
 };

@@ -1,6 +1,7 @@
 // How a hunk reads inside one commit: which rows are its own change, which are context, which fold
 // away to the commit that brings them, and the file line numbers each row carries. Pure.
 
+import { asText } from "./bytes.ts";
 import type { HunkLine, ProjectedCommit, TextHunk, Unit, UnitId } from "./wire.ts";
 
 export type Row =
@@ -201,14 +202,14 @@ export function hunkTitle(
 }
 
 const DECLARATION =
-  /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|def|fn|func|interface|struct|enum|impl|trait|module)\s+([A-Za-z_$][\w$]*)/;
+  /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|def|fn|func|interface|struct|enum|impl|trait|module)\s+([\p{L}_$][\p{L}\p{N}_$]*)/u;
 
 /** The function or class a row sits in: the nearest declaration at or above it, removals skipped. */
 export function scopeOf(body: readonly HunkLine[], last: number): string | null {
   for (let i = last; i >= 0; i -= 1) {
     const line = body[i];
     if (line === undefined || line.op === "-") continue;
-    const name = DECLARATION.exec(line.text)?.[1];
+    const name = DECLARATION.exec(asText(line.text))?.[1];
     if (name !== undefined) return name;
   }
   return null;

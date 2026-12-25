@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { followable } from "../lib/anchorRows.ts";
 import { api } from "../lib/api.ts";
 import { commentsByHunk, hunkAt, placementsByHunk, refRowsByHunk } from "../lib/byHunk.ts";
+import { asText } from "../lib/bytes.ts";
 import { hunkHeader } from "../lib/commit.ts";
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { describeMark, missingTestDraft } from "../lib/coverage.ts";
@@ -101,7 +102,7 @@ function Code({
   );
 }
 
-const textOf = (line: HunkLine) => line.text.replace(/\n$/, "");
+const textOf = (line: HunkLine) => asText(line.text.replace(/\n$/, ""));
 
 /** Word marks for every removed row and the added row that replaces it, by body index. */
 function intralineMarks(body: readonly HunkLine[], rows: readonly Row[]): Map<number, Range[]> {
@@ -617,7 +618,7 @@ export const Hunk = memo(function Hunk({
           className="font-mono text-[13px] leading-5 max-sm:w-max max-sm:min-w-full"
           role="listbox"
           aria-multiselectable
-          aria-label={`Rows of ${hunk.path}`}
+          aria-label={`Rows of ${asText(hunk.path)}`}
           data-path={hunk.path}
           data-code-x={whole === null ? "2" : "1"}
           onMouseUp={onCodeUp}
@@ -695,7 +696,7 @@ export const Hunk = memo(function Hunk({
                   aria-selected={picked}
                   data-rid={keys[row.line]}
                   data-draft={drafted.has(row.line) ? "" : undefined}
-                  aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${line.text.trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}${blocked.has(row.line) ? " · blocker" : ""}`}
+                  aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${textOf(line).trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}${blocked.has(row.line) ? " · blocker" : ""}`}
                   tabIndex={row.line === tabStop ? 0 : -1}
                   data-row={row.line}
                   onKeyDown={(event) => onRowKey(event, row.line)}
@@ -877,7 +878,7 @@ export const Hunk = memo(function Hunk({
           onFlag={(row, line) => {
             setDetails(null);
             setPick(picking([row], row));
-            setBox("flag", missingTestDraft(hunk.path, line));
+            setBox("flag", missingTestDraft(asText(hunk.path), line));
           }}
         />
       )}
@@ -916,7 +917,7 @@ function CoverageDetails({
           align="start"
           side="bottom"
           className="w-80"
-          aria-label={`Coverage of ${hunk.path}:${line}`}
+          aria-label={`Coverage of ${asText(hunk.path)}:${line}`}
           // The mark itself toggles the popover, so pressing it is not a press outside.
           onInteractOutside={(event) => {
             if (event.target instanceof Node && markAt.current?.contains(event.target))

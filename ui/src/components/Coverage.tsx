@@ -2,6 +2,7 @@ import { useCallback, useRef } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { api } from "../lib/api.ts";
+import { asText } from "../lib/bytes.ts";
 import {
   candidateAt,
   type Loc,
@@ -192,7 +193,9 @@ export function MarkDetails({
     const file = at?.path ?? named.path;
     if (named.name !== null && file !== null) {
       const answer = await api.definition(named.name, file).catch(() => ({ candidates: [] }));
-      const found = answer.candidates.find((c) => c.path === file);
+      // A path from the test's id is text already; the run's and the server's are git's bytes.
+      const wanted = at === null ? named.path : asText(at.path);
+      const found = answer.candidates.find((c) => asText(c.path) === wanted);
       if (found !== undefined) return goTo(found, named.name, commit, near, TEST);
     }
     if (at !== null) goTo(candidateAt(at, null), id, commit, near, TEST);
@@ -224,7 +227,7 @@ export function MarkDetails({
               const where =
                 test.at === null
                   ? null
-                  : `${test.at.path}:${test.at.start} · ${shown === null ? "outside this branch" : `in commit ${shown.commit + 1}`}`;
+                  : `${asText(test.at.path)}:${test.at.start} · ${shown === null ? "outside this branch" : `in commit ${shown.commit + 1}`}`;
               return (
                 <li key={test.id}>
                   {linked ? (

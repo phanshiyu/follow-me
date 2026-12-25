@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { asText } from "../lib/bytes.ts";
 import type { Placement } from "../lib/carried.ts";
 import { nearRows, newRows, whatChanged } from "../lib/whatChanged.ts";
 import { useDerived, useReviewSelect } from "../store.tsx";
@@ -54,7 +55,7 @@ export function CarriedCard({
                 What you commented on, in v{was}
               </summary>
               <pre className="mt-1 overflow-x-auto rounded-sm bg-code-paper px-2 py-1 font-mono">
-                {lines.join("\n")}
+                {lines.map(asText).join("\n")}
               </pre>
             </details>
           ) : null}
@@ -78,7 +79,7 @@ export function CarriedCard({
                         "bg-[var(--diff-del-code)] shadow-[inset_2px_0_0_var(--del)]",
                     )}
                   >
-                    {line.op} {line.text}
+                    {line.op} {asText(line.text)}
                   </div>
                 ))}
                 {diff.more > 0 ? (

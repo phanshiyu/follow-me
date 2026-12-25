@@ -2,6 +2,7 @@ import { SearchIcon } from "lucide-react";
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { asText } from "../lib/bytes.ts";
 import { filesOf } from "../lib/commit.ts";
 import { useMedia } from "../lib/media.ts";
 import { continueAt } from "../lib/outline.ts";
@@ -99,7 +100,7 @@ function useEntries(actions: { submit: () => void; keys: () => void }): readonly
         (f): Entry => ({
           key: `f${c.index}|${f.path}`,
           kind: "File",
-          label: f.path,
+          label: asText(f.path),
           hint: `in commit ${c.index + 1}`,
           run: () => goToFile(c.index, f.path),
         }),

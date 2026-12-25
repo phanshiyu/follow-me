@@ -2,6 +2,7 @@
 // closer this is, the less the page moves when a commit is drawn above the reader. The figures are
 // the page's own: rows of 20px that wrap, folded context, and the bars around them.
 
+import { asText } from "./bytes.ts";
 import { bodyOf, type FileGroup, noteOf } from "./commit.ts";
 import { FIRST_ROWS, foldContext, LONG_HUNK, ownersOf, rowsOf } from "./rows.ts";
 import type { HunkLine, ProjectedCommit, TextHunk, UnitId } from "./wire.ts";
@@ -30,7 +31,7 @@ const PROSE_MEASURE = 66;
 
 /** How many lines a row of code takes in a column of `columns`, hanging under its indent. */
 function linesOf(line: HunkLine, columns: number): number {
-  const text = line.text.replace(/\n$/, "").replaceAll("\t", "    ");
+  const text = asText(line.text.replace(/\n$/, "")).replaceAll("\t", "    ");
   if (text.length <= columns) return 1;
   const indent = (/^ */.exec(text)?.[0].length ?? 0) + 4;
   return 1 + Math.ceil((text.length - columns) / Math.max(8, columns - indent));

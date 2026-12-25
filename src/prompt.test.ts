@@ -8,7 +8,8 @@ import {
   renderReport,
   reportItems,
 } from "./prompt.ts";
-import type { Diff, FileCoverage, PlanFile, RepoPath, Review } from "./types.ts";
+import { asText } from "./text.ts";
+import type { Diff, FileCoverage, PlanFile, RepoPath, Review, UnitId } from "./types.ts";
 
 // The plan as validation projects it: explicit lines per unit, in commit order.
 function fixtureCommits(): ReportCommit[] {
@@ -27,6 +28,8 @@ function fixtureCommits(): ReportCommit[] {
 }
 
 const REPORT = { branch: "feature", responses: [] };
+// The hunk the fixture review comments on.
+const fixtureReviewUnit: UnitId = JSON.parse('"h_aaaaaaaaaaaa"');
 
 // JSON.parse is the only brand-free way to build branded literals without a cast.
 function fixtureDiff(): Diff {
@@ -575,4 +578,35 @@ test("a drawing request reads as one in the report, and report --json carries th
     `Asked the agent for a diagram.\n\n\`\`\`\`mermaid\n${source}\n\`\`\`\``,
     "no empty Answer details when the agent said no words",
   );
+});
+
+test("code and paths outside ASCII reach the agent as text, though git's bytes are what is held", () => {
+  // As the diff holds them: one character for each byte of the UTF-8.
+  const held = (text: string) => Buffer.from(text, "utf8").toString("latin1");
+  const diff = fixtureDiff();
+  const hunk = diff.units.get(fixtureReviewUnit);
+  assert.ok(hunk?.kind === "hunk");
+  const path = held("src/café.ts");
+  assert.ok(isRepoPath(path));
+  const units = new Map(diff.units).set(hunk.id, {
+    ...hunk,
+    path,
+    body: hunk.body.map((line) => ({ ...line, text: held(line.text.replace("new1", "送る…")) })),
+  });
+  const prompt = renderPrompt({ ...first, diff: { ...diff, units } });
+  assert.ok(prompt.includes("### src/café.ts"));
+  assert.ok(prompt.includes("[1]+ 送る…"));
+  // A walk's report carries every comment as a code issue, quoting its rows.
+  const review: Review = { ...fixtureReview(), mode: "walk" };
+  const report = renderReport(review, fixtureCommits(), units, REPORT);
+  assert.ok(report.includes("src/café.ts"));
+  assert.ok(report.includes("送る…"));
+  const items = reportItems(review, fixtureCommits(), units, REPORT);
+  assert.equal(items[0]?.path, "src/café.ts");
+});
+
+test("a file that is not UTF-8 reads as Latin-1, not as replacement characters", () => {
+  // "déjà" in Latin-1: two bytes that spell nothing in UTF-8.
+  assert.equal(asText("d\xe9j\xe0 vu"), "déjà vu");
+  assert.equal(asText(Buffer.from("déjà 😀", "utf8").toString("latin1")), "déjà 😀");
 });

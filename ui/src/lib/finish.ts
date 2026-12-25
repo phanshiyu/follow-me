@@ -1,6 +1,7 @@
 // What committing the draft would do, read off the page: which commits change, what has no commit
 // yet and what is only named. And the request the reader's answers make. Pure.
 
+import { asText } from "./bytes.ts";
 import { titleOf } from "./commit.ts";
 import type { PageDraft, Shown } from "./draft.ts";
 import { ownership } from "./rows.ts";
@@ -54,7 +55,8 @@ function changedBy(shown: Shown): Map<number, Set<string>> {
   return changed;
 }
 
-const name = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+// Read as text, since it goes into a commit message.
+const name = (path: string): string => asText(path.slice(path.lastIndexOf("/") + 1));
 
 /** A first try at a message for lines no commit has: what the files are, never what they mean. */
 function suggested(files: readonly string[], fresh: boolean): string {

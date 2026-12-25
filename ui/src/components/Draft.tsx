@@ -5,6 +5,7 @@ import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "../lib/api.ts";
+import { asText } from "../lib/bytes.ts";
 import { composeComment, type Draft } from "../lib/compose.ts";
 import { sameList } from "../lib/external.ts";
 import { homeless, type Lost, pickedIn } from "../lib/homeless.ts";
@@ -85,8 +86,8 @@ export function DraftNames() {
       <ul className="space-y-0.5 text-ui">
         {names.map((name) => (
           <li key={`${name.path}|${name.why}`} className="flex min-w-0 items-baseline gap-2">
-            <span className="min-w-0 truncate font-mono text-[13px]" title={name.path}>
-              {name.path}
+            <span className="min-w-0 truncate font-mono text-[13px]" title={asText(name.path)}>
+              {asText(name.path)}
             </span>
             <span className="shrink-0 text-muted-foreground">{WHY[name.why]}</span>
           </li>
@@ -230,7 +231,7 @@ function LostWords() {
           { commitMessage: "", path: null },
           {
             ...draft,
-            body: path === null ? draft.body : `About \`${path}\`: ${draft.body}`,
+            body: path === null ? draft.body : `About \`${asText(path)}\`: ${draft.body}`,
           },
         ),
       ),

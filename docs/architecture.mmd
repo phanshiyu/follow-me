@@ -1,7 +1,7 @@
 %% follow-me Node contract (the CLI and review server). The page has its own: architecture-ui.mmd.
 %% Solid arrow = allowed dependency. -->|test| = test code only.
-%% 16 components and one placeholder. `npm run arch` lints this and the page contract.
-%% The two contracts share only src/types.ts.
+%% 17 components and one placeholder. `npm run arch` lints this and the page contract.
+%% The two contracts share only src/types.ts and src/text.ts.
 flowchart LR
   subgraph dev["Tooling and tests"]
     tooling["tooling: repo scripts"]
@@ -34,6 +34,7 @@ flowchart LR
   subgraph foundation["Foundation"]
     domain["domain: pure diff, line diff, draft placement, plan, evolve, naive plan, sanitizers"]
     links["links: refuse a path that goes through a symbolic link"]
+    text["text: read git's bytes as text"]
     types["types: domain types, no logic"]
   end
 
@@ -65,6 +66,7 @@ flowchart LR
   %% map domain: src/diff.ts, src/linediff.ts, src/draft.ts, src/draft-plan.ts, src/shown.ts, src/plan.ts, src/evolve.ts, src/naive.ts, src/plain.ts
   %% map links: src/links.ts
   %% map types: src/types.ts
+  %% map text: src/text.ts
 
   %% packages cli: node:child_process, node:fs, node:os, node:path
   %% packages server: node:child_process, node:crypto, node:fs, node:http, node:os, node:path, node:url
@@ -78,6 +80,7 @@ flowchart LR
   %% packages install: node:fs, node:path, node:url
   %% packages agent:
   %% packages types:
+  %% packages text:
 
   cli --> server
   cli --> agent
@@ -89,6 +92,7 @@ flowchart LR
   cli --> domain
   cli --> links
   cli --> types
+  cli --> text
   tooling --> cli
   tooling --> git
   tooling --> domain
@@ -111,9 +115,11 @@ flowchart LR
   finish --> domain
   finish --> worktree
   finish --> types
+  finish --> text
   agent --> evidence
   agent --> domain
   agent --> types
+  agent --> text
   live --> worktree
   live --> session
   live --> domain
@@ -127,12 +133,15 @@ flowchart LR
   evidence --> git
   evidence --> domain
   evidence --> types
+  evidence --> text
   worktree --> domain
   worktree --> types
   git --> domain
   git --> types
+  git --> text
   domain --> types
   page --> types
+  page --> text
   tests -->|test| cli
   tests -->|test| server
   tests -->|test| agent
@@ -144,4 +153,5 @@ flowchart LR
   tests -->|test| git
   tests -->|test| domain
   tests -->|test| types
+  tests -->|test| text
   tests -->|test| tooling

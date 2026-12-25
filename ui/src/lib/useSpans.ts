@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { asText } from "./bytes.ts";
 import { highlightBody, languageFor, type Span } from "./highlight.ts";
 import { prismFor, prismLoaded } from "./prism.ts";
 import type { HunkLine, TextHunk } from "./wire.ts";
@@ -21,9 +22,9 @@ function colour(body: readonly BodyLine[], language: string, prism: Prism): bool
 }
 
 /**
- * Coloured spans per line of a file's code once its grammar has loaded; null keeps it plain, as
- * it does while `wanted` is false. With the grammar already in, a body is coloured as it is first
- * drawn, so a saved line never shows the code plain and then coloured.
+ * Coloured spans per line of a file's code, given as text, once its grammar has loaded; null keeps
+ * it plain, as it does while `wanted` is false. With the grammar already in, a body is coloured as
+ * it is first drawn, so a saved line never shows the code plain and then coloured.
  */
 export function useCodeSpans(
   path: string,
@@ -47,7 +48,17 @@ export function useCodeSpans(
   return wanted ? (done.get(body) ?? null) : null;
 }
 
+/** A hunk's rows as text, the same array each time, which is what colour is remembered by. */
+const read = new WeakMap<readonly BodyLine[], readonly BodyLine[]>();
+function textOf(body: readonly BodyLine[]): readonly BodyLine[] {
+  const known = read.get(body);
+  if (known !== undefined) return known;
+  const lines = body.map(({ op, text }) => ({ op, text: asText(text) }));
+  read.set(body, lines);
+  return lines;
+}
+
 /** Coloured spans per row of a hunk; null keeps the rows plain. */
 export function useSpans(hunk: TextHunk, wanted: boolean): Span[][] | null {
-  return useCodeSpans(hunk.path, hunk.body, wanted);
+  return useCodeSpans(hunk.path, textOf(hunk.body), wanted);
 }

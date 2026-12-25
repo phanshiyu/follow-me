@@ -1,5 +1,6 @@
 // What the agent said since the reviewer last looked, and how to word it. Pure.
 
+import { asText } from "./bytes.ts";
 import { lineNumbers } from "./rows.ts";
 import type { Comment, CommentId, ServerEvent, State } from "./wire.ts";
 
@@ -97,7 +98,9 @@ export function placeOf(comment: Comment, state: State): string {
   const { anchor, context } = comment;
   if (anchor.kind === "plan") return "the branch";
   if (anchor.kind !== "hunk") return `commit ${anchor.commit + 1}`;
-  const path = context.path ?? state.units.find((u) => u.id === anchor.unit)?.path ?? "the code";
+  const path = asText(
+    context.path ?? state.units.find((u) => u.id === anchor.unit)?.path ?? "the code",
+  );
   const carried = state.carried?.find((c) => c.comment.id === comment.id);
   const numbers = lineNumbers(state.units).get(anchor.unit);
   const row = anchor.offsets?.at(-1);

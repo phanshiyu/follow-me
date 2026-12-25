@@ -156,9 +156,26 @@ export function highlightBody(
 /** [start, end) character offsets into a row's text. */
 export type Range = readonly [number, number];
 
-/** Words, runs of space, and single punctuation marks: the units an intraline diff compares. */
+/** A letter that runs into a word, accented ones too; scripts written without spaces do not. */
+const IN_WORD = /^(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}])[\p{L}\p{N}_]/u;
+const graphemes = new Intl.Segmenter();
+
+/**
+ * Words, runs of space, and single marks: the units an intraline diff compares. None is ever part of
+ * what a reader sees as one character, such as an emoji or a letter with its accent.
+ */
 function wordsOf(text: string): string[] {
-  return text.match(/\w+|\s+|[^\w\s]/g) ?? [];
+  // Most rows are ASCII, where a pattern is enough and far quicker than segmenting.
+  if (!/[\u0080-\uffff]/.test(text)) return text.match(/\w+|\s+|[^\w\s]/g) ?? [];
+  const words: string[] = [];
+  let run: "word" | "space" | null = null;
+  for (const { segment } of graphemes.segment(text)) {
+    const kind = IN_WORD.test(segment) ? "word" : /^\s+$/.test(segment) ? "space" : null;
+    if (kind !== null && kind === run) words.push(`${words.pop() ?? ""}${segment}`);
+    else words.push(segment);
+    run = kind;
+  }
+  return words;
 }
 
 /** Longer rows than this are compared whole; the table would cost more than the marks are worth. */

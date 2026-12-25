@@ -4,6 +4,7 @@ import { copyFile, link, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "
 import { join } from "node:path";
 import { isFileMode, isRepoPath, isSha, neededBlobs, parseDiff, splitLines } from "./diff.ts";
 import type { ValidPlan } from "./plan.ts";
+import { asText } from "./text.ts";
 import type { Diff, Entry, FileMode, RepoPath, Sha, TextFile, TreeChange } from "./types.ts";
 
 export class GitError extends Error {
@@ -176,7 +177,7 @@ async function catBatch(
   if (specs.length === 0) return [];
   const broken = specs.find((spec) => BREAKS_THE_LINE.test(spec));
   if (broken !== undefined) {
-    const name = JSON.stringify(Buffer.from(broken, "latin1").toString("utf8"));
+    const name = JSON.stringify(asText(broken));
     throw new GitError(["cat-file", "--batch"], `cannot read ${name}: the name has a line break`);
   }
   const input = Buffer.from(`${specs.join("\n")}\n`, "latin1");

@@ -10,6 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 import { type AnswerCard as Answer, askAgain } from "../lib/answers.ts";
 import { api } from "../lib/api.ts";
+import { asText } from "../lib/bytes.ts";
 import { describeRows } from "../lib/rows.ts";
 import { bodyIndexes } from "../lib/selection.ts";
 import { tintRows } from "../lib/tint.ts";
@@ -226,7 +227,7 @@ export function AnswerCard({ card, className }: { card: Answer; className?: stri
       <Text>{comment.body}</Text>
       {lines.length > 0 ? (
         <pre className="mt-2 overflow-x-auto rounded-sm bg-code-paper px-2 py-1 font-mono text-xs">
-          {lines.join("\n")}
+          {lines.map(asText).join("\n")}
         </pre>
       ) : null}
       {response === null ? (

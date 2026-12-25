@@ -5,6 +5,7 @@ import { Mark } from "@/components/ui/mark";
 import { cn } from "@/lib/utils";
 import { announce } from "../lib/announce.ts";
 import { api } from "../lib/api.ts";
+import { asText } from "../lib/bytes.ts";
 import {
   changedOf,
   isIncluded,
@@ -82,7 +83,7 @@ function Quote({ rows }: { rows: readonly QuoteRow[] }) {
           <span aria-hidden className="w-4 shrink-0 select-none opacity-70">
             {row.op === " " ? "" : row.op === "-" ? "−" : "+"}
           </span>
-          <span>{row.text || "\u00a0"}</span>
+          <span>{asText(row.text) || "\u00a0"}</span>
         </div>
       ))}
     </div>

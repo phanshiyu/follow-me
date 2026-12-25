@@ -4,6 +4,7 @@
  * Finding them in markdown, resolving them against the plan and the tip, and parsing the stored
  * form are pure; reading tip files the branch does not change is the caller's.
  */
+import { asText } from "./text.ts";
 import type {
   CodeRef,
   HunkLine,
@@ -218,10 +219,6 @@ export function repoPathOfTyped(typed: string): string {
   return Buffer.from(typed, "utf8").toString("latin1");
 }
 
-function utf8(latin1: string): string {
-  return Buffer.from(latin1, "latin1").toString("utf8");
-}
-
 function spanOf(ns: readonly number[]): LineSpan | null {
   if (ns.length === 0) return null;
   return { start: Math.min(...ns), end: Math.max(...ns) };
@@ -271,7 +268,7 @@ export function resolveRef(spec: RefSpec, n: number, source: RefSource): CodeRef
     start,
     end,
     at,
-    quote: picked.slice(0, QUOTE_LINES).map((l) => utf8(l.text).replace(/\r?\n$/, "")),
+    quote: picked.slice(0, QUOTE_LINES).map((l) => asText(l.text).replace(/\r?\n$/, "")),
     tip: source.tip,
     lines: spanOf(kept),
     old: spanOf(removed),
