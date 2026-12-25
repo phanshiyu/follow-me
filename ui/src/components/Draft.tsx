@@ -175,7 +175,7 @@ function ChangedElsewhere() {
     <Button
       size="sm"
       variant="outline"
-      className="banner-in pointer-events-auto self-center rounded-full bg-card shadow-sheet"
+      className="banner-in pointer-events-auto self-center rounded-[4px] bg-card shadow-sheet"
       // Keeps the caret where it is until the reader chooses to go.
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {
