@@ -42,6 +42,8 @@ A unit is a text hunk (`h_â€¦`), a whole file that cannot be split by line (`f_â
 
 ### What apply guarantees
 
+The new commits keep the trailers of the ones they replace, such as `Co-Authored-By` and `Refs`: the agent is told which code carried which, and `check` and `apply` warn of any that no new message holds. A `Change-Id` goes on one commit only.
+
 `apply` builds the commits in a temporary index and points `<branch>-split` at them, or the branch you give with `--name`. It refuses the branch being split and any branch checked out in a worktree, with or without `--force`. `--force` only lets it move a branch follow-me did not create.
 
 Then it compares the last commit's tree with your tip's, prints both, and exits with code 1 if they differ:

@@ -3,7 +3,7 @@
  * be, the trailers and issue references every rewrite keeps, and which commit of a new plan each
  * commit of the last one became. Pure.
  */
-import type { MessageCommit, RequestId, SuggestionKey } from "./types.ts";
+import type { LostTrailer, MessageCommit, Original, RequestId, SuggestionKey } from "./types.ts";
 
 export const SUGGESTION_KEYS: readonly SuggestionKey[] = ["shorter", "plainer", "why"];
 export const isSuggestionKey = (s: unknown): s is SuggestionKey =>
@@ -34,7 +34,7 @@ export function tidy(raw: string): string {
     .split("\n")
     .map((line) => line.trimEnd())
     .join("\n")
-    .replace(/^\n+|\n+$/g, "");
+    .replace(/^\n+|(?<!\n)\n+$/g, "");
 }
 
 export const unseen = (text: string): boolean => UNSEEN.test(text.replace(/[\n\t]/g, " "));
@@ -61,21 +61,50 @@ export function handEdit(raw: string): Checked {
   return { message };
 }
 
-/** An issue as a footer names one. */
-const REF = String.raw`(?:(?:[\w.-]+\/[\w.-]+)?#\d+|GH-\d+|[A-Z][A-Z0-9]+-\d+|https?:\/\/\S+)`;
-const REFERENCE = new RegExp(
-  String.raw`^(close[sd]?|fix(es|ed)?|resolve[sd]?|refs?|see|part of|related to)\b:?[ \t]+` +
-    String.raw`${REF}([ \t]*(,|and)?[ \t]*${REF})*\.?$`,
-  "i",
-);
+/**
+ * An issue as a footer names one. Every line here is a stranger's, so each rule reads it once: a
+ * list is split at its spaces and commas and each piece is matched alone, never by one pattern
+ * repeating another, which can take exponential time on a line that ends in words.
+ */
+const REF = /^(?:(?:[\w.-]+\/[\w.-]+)?#\d+|GH-\d+|[A-Z][A-Z0-9]+-\d+|https?:\/\/[^\s,]+)$/i;
+const BETWEEN = /[ \t,]+/;
+/** The words that open a line naming issues, as "Fixes #12" does. */
+const NAMES = /^(close[sd]?|fix(es|ed)?|resolve[sd]?|refs?|see|part of|related to)\b:?[ \t]+/i;
+
+function isReference(line: string): boolean {
+  const opening = NAMES.exec(line);
+  if (opening === null) return false;
+  const tokens = line.slice(opening[0].length).split(BETWEEN).filter(Boolean);
+  const last = tokens.pop()?.replace(/\.$/, "") ?? "";
+  return (
+    REF.test(last) &&
+    tokens.every((token, i) => REF.test(token) || (i > 0 && token.toLowerCase() === "and"))
+  );
+}
+
+/** A name and an address, then an address alone. Neither part can hold what ends it. */
+const PERSON = /^[^<>]*<[^<>\s@]*@[^<>\s]*>/;
+const ADDRESS = /^[^\s@]+@\S+$/;
+
+/** A value that is only references, after at most one address or person. */
+function isValue(value: string): boolean {
+  const person = PERSON.exec(value)?.[0] ?? "";
+  const rest = value.slice(person.length);
+  if (person !== "" && rest !== "" && !BETWEEN.test(rest.charAt(0))) return false;
+  const tokens = rest.split(BETWEEN).filter(Boolean);
+  const first = person === "" ? (tokens.shift() ?? "") : person;
+  return (
+    (person !== "" || REF.test(first) || ADDRESS.test(first)) &&
+    tokens.every((token) => REF.test(token))
+  );
+}
+
 /** `Key: value`, the shape git calls a trailer. */
 const TRAILER = /^([A-Za-z][A-Za-z0-9-]*)[ \t]*:[ \t]*(\S.*)$/;
 /** The keys git and forges write, which begin no sentence. */
 const KEY = /^([a-z-]+-by|change-id|reviewed-on|depends-on|see-also|reverts|jira|ticket)$/i;
 /** Keys of theirs that prose begins with too, so a reference or a person must follow. */
 const WORD_KEY = /^(cc|refs?|fix(es|ed)?|close[sd]?|resolve[sd]?)$/i;
-/** A value that is only references, addresses or people. */
-const VALUE = new RegExp(String.raw`^(${REF}|\S+@\S+|[^<>]*<\S+@\S+>)([ \t,]+${REF})*$`);
 const PICKED = /^\(cherry picked from commit [0-9a-f]{7,64}\)$/;
 const BREAKING = /^BREAKING[ -]CHANGE:/;
 /** A line git itself writes, which makes its whole paragraph trailers. */
@@ -86,8 +115,8 @@ const REVERTED = /^(?:This )?[Rr]everts commit ([0-9a-f]{7,64})\b/;
 /** A line of an agent's that is a footer's beyond doubt, and so no words of its own. */
 function gitLine(line: string): boolean {
   const [, key = "", value = ""] = TRAILER.exec(line) ?? [];
-  if (PICKED.test(line) || REFERENCE.test(line) || KEY.test(key)) return true;
-  return WORD_KEY.test(key) && VALUE.test(value);
+  if (PICKED.test(line) || isReference(line) || KEY.test(key)) return true;
+  return WORD_KEY.test(key) && isValue(value);
 }
 
 /**
@@ -96,7 +125,7 @@ function gitLine(line: string): boolean {
  */
 function footerLine(line: string): boolean {
   const [, key = "", value = ""] = TRAILER.exec(line) ?? [];
-  return gitLine(line) || WORD_KEY.test(key) || key.includes("-") || VALUE.test(value);
+  return gitLine(line) || WORD_KEY.test(key) || key.includes("-") || isValue(value);
 }
 
 /**
@@ -130,6 +159,123 @@ export function splitTrailers(message: string): { text: string; trailers: string
   };
 }
 
+/** The trailers that end a message, each with its continuation lines; a breaking note is one. */
+export function trailersOf(message: string): string[] {
+  return splitTrailers(message)
+    .trailers.split(/\n{2,}/)
+    .filter(Boolean)
+    .flatMap((paragraph) => {
+      if (BREAKING.test(paragraph)) return [paragraph];
+      const found: string[] = [];
+      let open = false;
+      for (const line of paragraph.split("\n")) {
+        if (open && /^[ \t]/.test(line)) found.push(`${found.pop() ?? ""}\n${line}`);
+        else {
+          // Git's own block can hold a line a tool wrote, which is no trailer.
+          open = TRAILER.test(line) || footerLine(line);
+          if (open) found.push(line);
+        }
+      }
+      return found;
+    });
+}
+
+/** A key and what follows it, with its colon or without, as in "Fixes #12". */
+const KEYED_LINE = /^([A-Za-z][A-Za-z0-9-]*)(?:[ \t]*:[ \t]*|[ \t]+)/;
+const ANY_ADDRESS = /<[^<>@]*@[^<>]*>|(?<!\S)[^\s@<>]+@[^\s<>]+/g;
+
+/**
+ * Two writings of one trailer are one: the key's case and colon, the spacing and the case of an
+ * address carry nothing.
+ */
+export function trailerKey(trailer: string): string {
+  const [opening = "", key = ""] = KEYED_LINE.exec(trailer) ?? [];
+  const value = trailer.slice(opening.length);
+  const said = value.replace(ANY_ADDRESS, (address) => address.toLowerCase());
+  return `${key.toLowerCase()} ${said.replace(/\s+/g, " ").trim()}`;
+}
+
+/** How much of one trailer is shown, in characters. A copy of what was shown holds it. */
+export const SHOWN_TRAILER = 300;
+export const cutText = (text: string, most: number): string => {
+  const chars = [...text.slice(0, 2 * most + 2)];
+  return chars.length > most ? `${chars.slice(0, most).join("")}…` : text;
+};
+
+/** A message holds at most this many trailers that are asked after, which bounds a hostile one. */
+const MOST_TRAILERS = 500;
+/** How many of the commits a lost trailer came from are told; `count` says how many there were. */
+const TOLD_FROM = 3;
+
+/** Each trailer of the original commits that no message holds as a trailer, first seen first. */
+export function lostTrailers(
+  originals: readonly Original[],
+  messages: readonly string[],
+): LostTrailer[] {
+  const held = new Set(messages.flatMap(trailersOf).map(trailerKey));
+  const lost = new Map<
+    string,
+    { trailer: string; count: number; from: LostTrailer["from"][number][]; last: string }
+  >();
+  for (const { commit, message } of originals) {
+    const title = cutText(message.split("\n", 1)[0] ?? "", SHOWN_TRAILER);
+    for (const trailer of trailersOf(message).slice(0, MOST_TRAILERS)) {
+      const key = trailerKey(trailer);
+      if (held.has(key) || held.has(trailerKey(cutText(trailer, SHOWN_TRAILER)))) continue;
+      const entry = lost.get(key) ?? { trailer, count: 0, from: [], last: "" };
+      if (entry.last !== commit) {
+        entry.count += 1;
+        entry.last = commit;
+        if (entry.from.length < TOLD_FROM) entry.from.push({ commit, title });
+      }
+      lost.set(key, entry);
+    }
+  }
+  return [...lost.values()].map(({ trailer, count, from }) => ({ trailer, count, from }));
+}
+
+const CHANGE_ID = /^change-id:/i;
+export const isChangeId = (trailer: string): boolean => CHANGE_ID.test(trailer);
+const changeIdsOf = (message: string): string[] => [
+  ...new Set(trailersOf(message).filter(isChangeId).map(trailerKey)),
+];
+
+/** The Change-Ids more than one message carries, each with the places of those messages. */
+export function sharedChangeIds(
+  messages: readonly string[],
+): { readonly trailer: string; readonly commits: readonly number[] }[] {
+  const on = new Map<string, { trailer: string; commits: number[] }>();
+  messages.forEach((message, commit) => {
+    for (const trailer of trailersOf(message).filter(isChangeId)) {
+      const entry = on.get(trailerKey(trailer)) ?? { trailer, commits: [] };
+      if (entry.commits.at(-1) !== commit) entry.commits.push(commit);
+      on.set(trailerKey(trailer), entry);
+    }
+  });
+  return [...on.values()].filter((entry) => entry.commits.length > 1);
+}
+
+/** The places of the messages with more than one Change-Id, which Gerrit refuses. */
+export const doubledChangeIds = (messages: readonly string[]): number[] =>
+  messages.flatMap((message, commit) => (changeIdsOf(message).length > 1 ? [commit] : []));
+
+/** What does not show in a line, joiners, direction marks and tag characters with the rest. */
+const SPELLED = new RegExp(String.raw`${UNSEEN.source}|\p{Default_Ignorable_Code_Point}`, "gu");
+const spelled = (c: string): string =>
+  Array.from(
+    { length: c.length },
+    (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`,
+  ).join("");
+
+/**
+ * Text from the branch as one quoted line, safe to print and to put in front of an agent: cut to
+ * `most` characters, with its newlines and whatever does not show spelled out. It reads as a JSON
+ * string, so an agent writing a plan can copy it as it stands.
+ */
+export function quoted(text: string, most = SHOWN_TRAILER): string {
+  return JSON.stringify(cutText(text, most)).replace(SPELLED, spelled);
+}
+
 /**
  * The agent's text without the footer it wrote, since the message's own goes back in its place:
  * from the end, the lines git or a forge writes and those repeated from that footer. Nothing else
@@ -148,9 +294,11 @@ function ownWords(raw: string, kept: ReadonlySet<string>): string {
   return paragraphs.filter(Boolean).join("\n\n");
 }
 
+// A link ends at a comma, so that a list of them is not read as one.
 const ISSUE_URL =
-  /https?:\/\/[^\s<>()[\]]+\/(issues|pull|pulls|merge_requests|work_items|browse)\/[\w-]+/g;
-const NUMBERED = /(?<![\w&#/])((?:[\w.-]+\/[\w.-]+)?#(\d+))\b|\b(GH-\d+)\b/g;
+  /https?:\/\/[^\s<>()[\],]+\/(issues|pull|pulls|merge_requests|work_items|browse)\/[\w-]+/g;
+// An owner's name starts a run of its characters, or a long run would be scanned from each of them.
+const NUMBERED = /(?<![\w&#/])((?:(?<![\w.-])[\w.-]+\/[\w.-]+)?#(\d+))\b|\b(GH-\d+)\b/g;
 const BEFORE_REF = /(close[sd]?|fix(es|ed)?|resolve[sd]?|refs?|see|issue|pr|mr|\()[ :]*$/i;
 
 /**
@@ -162,14 +310,21 @@ function references(message: string): string[] {
     const [, ref, digits = "", gh] = found;
     if (ref === undefined) return gh === undefined ? [] : [gh];
     const colour = digits.length === 6 || digits.length === 8 || /^(\d)\1\1$/.test(digits);
-    return colour && !BEFORE_REF.test(message.slice(0, found.index)) ? [] : [ref];
+    // Only the words just before can say it is an issue, however long the message is.
+    const before = message.slice(Math.max(0, found.index - 40), found.index);
+    return colour && !BEFORE_REF.test(before) ? [] : [ref];
   });
   return [...new Set([...numbered, ...(message.match(ISSUE_URL) ?? [])])];
 }
 
-const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const names = (message: string, ref: string): boolean =>
-  new RegExp(`${escaped(ref)}(?![\\w-])`).test(message);
+/** Whether a message has the reference, not only as the start of a longer one. No pattern is built
+ * from it: it is branch text, and a long enough one is no valid pattern. */
+function names(message: string, ref: string): boolean {
+  for (let at = message.indexOf(ref); at >= 0; at = message.indexOf(ref, at + 1)) {
+    if (!/[\w-]/.test(message.charAt(at + ref.length))) return true;
+  }
+  return false;
+}
 
 const CONVENTIONAL = /^[a-z]+(\([^)\n]*\))?!?: /;
 /** A tracker key in front of a title, unless it is the name of a standard such as UTF-8. */
@@ -189,7 +344,7 @@ function notAMessage(title: string, lines: readonly string[]): string | null {
   if (title.endsWith(":")) return "the first line must be a commit title";
   if (lines.length > 1 && lines[1] !== "") return "leave the second line blank";
   const all = lines.join("\n");
-  if (/^\s*(```|~~~)/m.test(all)) return "no code blocks";
+  if (/^[ \t]*(```|~~~)/m.test(all)) return "no code blocks";
   if (
     /!\[|<!--|<\/?(a|img|script|iframe|style|svg|video|audio|object|embed|form|input|link|meta|picture|source)\b/i.test(
       all,

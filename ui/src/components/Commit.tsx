@@ -89,6 +89,56 @@ function Commits({ commits }: { commits: Preview["commits"] }) {
   );
 }
 
+/** A list of lost trailers longer than this is folded. */
+const LOST_SHOWN = 3;
+
+/**
+ * The trailers of the commits being replaced that no new message holds. Dropping one can be right,
+ * so it is only said, quietly, after what the reader has to answer. It is text from the branch,
+ * kept from reordering what is around it.
+ */
+function Lost({ lost }: { lost: Messages["lost"] }) {
+  if (lost === undefined || lost.trailers.length === 0) return null;
+  const total = lost.trailers.length + lost.more;
+  const list = (
+    <ul className="mt-1.5 space-y-1.5">
+      {lost.trailers.map(({ trailer, count, from }) => (
+        <li key={trailer} className="[overflow-wrap:anywhere]">
+          <bdi className="block whitespace-pre-wrap font-mono text-[13px] text-foreground">
+            {trailer}
+          </bdi>
+          from <span className="font-mono text-[13px]">{from[0]?.commit.slice(0, 7)}</span>{" "}
+          <bdi>{from[0]?.title}</bdi>
+          {count > 1 ? ` and ${count - 1} more` : null}
+        </li>
+      ))}
+      {lost.more > 0 ? <li>and {lost.more} more</li> : null}
+    </ul>
+  );
+  const said =
+    total === 1
+      ? "No new message has this trailer of the original commits:"
+      : `No new message has these ${total} trailers of the original commits:`;
+  return (
+    <section
+      aria-label="Trailers left out"
+      className="border-border border-t pt-3 text-muted-foreground text-ui"
+    >
+      {total > LOST_SHOWN ? (
+        <details>
+          <summary className="cursor-pointer">{said.slice(0, -1)}</summary>
+          {list}
+        </details>
+      ) : (
+        <>
+          <p>{said}</p>
+          {list}
+        </>
+      )}
+    </section>
+  );
+}
+
 type Ask = {
   readonly preview: Preview;
   readonly answers: Answers;
@@ -293,6 +343,7 @@ export function CommitDialog({
             <Commits commits={preview.commits} />
             <Loose preview={preview} answers={answers} onAnswer={onAnswer} />
             <Named preview={preview} answers={answers} onAnswer={onAnswer} />
+            <Lost lost={messages.lost} />
           </div>
         )}
         {stale ? (

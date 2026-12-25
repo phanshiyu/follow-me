@@ -119,7 +119,7 @@ import {
   threadsOf,
   wakingAgent,
 } from "./listen.ts";
-import { isSuggestionKey, SUGGESTION_KEYS } from "./message-text.ts";
+import { isSuggestionKey, quoted, SUGGESTION_KEYS } from "./message-text.ts";
 import { naiveDraft } from "./naive.ts";
 import {
   isCommentId,
@@ -555,6 +555,20 @@ function formatIssue(issue: PlanIssue): string {
 }
 
 function formatWarning(w: PlanWarning): string {
+  if (w.kind === "lost-trailer") {
+    const from = w.from.map((c) => `${short(c.commit)} ${quoted(c.title, 60)}`);
+    const more = w.count - from.length;
+    const rest = more === 0 ? "" : ` and ${more} more`;
+    return `warning: no new message has ${quoted(w.trailer)}, from ${from.join(", ")}${rest}`;
+  }
+  if (w.kind === "shared-change-id") {
+    const commits = w.commits.map((c) => c + 1);
+    const named = commits.length > 10 ? [...commits.slice(0, 10), "…"] : commits;
+    return `warning: commits ${named.join(", ")} share ${quoted(w.trailer)}; Gerrit reads that as one change, so keep it on one`;
+  }
+  if (w.kind === "doubled-change-id") {
+    return `warning: ${commitName(w.commit)}: more than one Change-Id; Gerrit takes one a commit`;
+  }
   if (w.kind === "long-title") {
     return `warning: ${commitName(w.commit)}: title is ${w.length} characters; keep it to 50`;
   }
@@ -562,6 +576,21 @@ function formatWarning(w: PlanWarning): string {
     return `warning: question ${w.comment} is marked addressed; explain it with "answered" and "at" unless answering it changed the plan`;
   }
   return `warning: comment ${w.comment} from review v${w.review} has no response`;
+}
+
+/** How many warnings about trailers are printed; a branch can carry any number of them. */
+const MOST_CARRYING = 20;
+
+/** A walk of another's branch writes no split, so what its messages carry is no matter. */
+function sayWarnings(warnings: readonly PlanWarning[], mode: ReviewMode): void {
+  let carrying = 0;
+  for (const w of warnings) {
+    const kinds = ["lost-trailer", "shared-change-id", "doubled-change-id"];
+    if (!kinds.includes(w.kind)) say(formatWarning(w));
+    else if (mode === "split" && ++carrying <= MOST_CARRYING) say(formatWarning(w));
+  }
+  const unsaid = carrying - MOST_CARRYING;
+  if (unsaid > 0) say(`warning: and ${unsaid} more about trailers, ${carrying} in all`);
 }
 
 function concernTally(commits: readonly { readonly concerns?: readonly { severity: string }[] }[]) {
@@ -625,7 +654,7 @@ async function check(cwd: string, args: Args): Promise<number> {
     return 1;
   }
   listPlan(verdict.plan);
-  for (const w of verdict.warnings) say(formatWarning(w));
+  sayWarnings(verdict.warnings, "split");
   const syntax = await checkSyntax(verdict.plan, syntaxOverride(args));
   for (const line of formatSyntax(syntax)) say(line);
   if (syntax.issues.length > 0) {
@@ -757,7 +786,7 @@ async function applyHosted(session: Session, args: Args, open: Open): Promise<nu
     say(`follow-me review: ${sessionUrl(open.port, swapped)}`);
     say(`the page now shows plan v${version}; the comments on v${open.summary.version} are saved`);
   }
-  for (const w of warnings) say(formatWarning(w));
+  sayWarnings(warnings, "split");
   // The page already shows the plan, so what stops the write has to reach it too.
   let failure: string | null = null;
   try {
@@ -788,7 +817,7 @@ async function applyLocked(session: Session, args: Args): Promise<number> {
   if (gated === null) return 1;
   const { plan, syntax, warnings } = gated;
   const version = session.freeze(plan);
-  for (const w of warnings) say(formatWarning(w));
+  sayWarnings(warnings, "split");
   const written = await writeSplit(session, plan, version, target, say);
   markDone(session, version, { issues: syntax.issues, blocked: false, failure: null });
   return written === "differs" ? 1 : 0;
@@ -838,7 +867,7 @@ function naive(session: Session, cwd: string, args: Args): number {
   if (args.flags.has("walk")) {
     throw new UsageError("--naive writes no story, so --walk does not apply");
   }
-  const draft = naiveDraft(session.diff);
+  const draft = naiveDraft(session.diff, asText);
   session.writeDraft(draft);
   const verdict = validate(session, draft);
   if (!verdict.ok) return 1;
@@ -1481,7 +1510,7 @@ async function openThenCheck(
   };
   const hosted = await hostReview(session, mode, args, prepare, reportSaved);
   if (hosted.kind !== "elsewhere" || frozen.version === null) return { hosted, outcome: "ok" };
-  for (const w of draft.warnings) say(formatWarning(w));
+  sayWarnings(draft.warnings, mode);
   const outcome = await runChecks(session, hosted, frozen.version, draft.prepared, mode, args);
   return { hosted, outcome };
 }
@@ -1614,7 +1643,7 @@ async function swapOpenPage(
     const where = path === null ? "no file" : newLine === null ? path : `${path}:${newLine}`;
     say(`  ${comment.id} now on ${where}`);
   }
-  for (const w of draft.warnings) say(formatWarning(w));
+  sayWarnings(draft.warnings, mode);
   const page = { port: open.port, summary: swapped };
   if ((await runChecks(session, page, version, draft.prepared, mode, args)) === "fix") {
     next(fixStep(session, cwd, submitted));

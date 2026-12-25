@@ -679,3 +679,38 @@ test("a plan arriving while the draft is paused takes no message off its commit"
     [[0, "First"]],
   );
 });
+
+test("a line naming many issues and ending in words is read at once", () => {
+  // In a process of its own: a pattern that runs away cannot be stopped from inside one.
+  const code = `
+    import { rewriteOf, splitTrailers } from ${JSON.stringify(new URL("../src/message-text.ts", import.meta.url).href)};
+    const many = (n, piece, between) => Array.from({ length: n }, (_, i) => piece + i).join(between);
+    const hostile = [
+      "Fixes " + many(400, "#", " ") + " in one go",
+      "Refs: " + many(400, "https://x/", ",") + " and then words",
+      "Fixes " + "#1".repeat(4000) + " x",
+      "Cc: " + "a@".repeat(8000) + " x",
+      "Cc: <" + "a@".repeat(8000),
+      "Refs: " + "\\n".repeat(8000) + "x",
+      "a.".repeat(8000),
+      "http://x/" + "-".repeat(20000),
+    ];
+    for (const line of hostile) {
+      const message = "Title\\n\\n" + line;
+      splitTrailers(message);
+      rewriteOf("Other words", message);
+    }
+  `;
+  const read = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+    timeout: 5_000,
+    encoding: "utf8",
+  });
+  assert.equal(read.status, 0, read.signal ?? read.stderr);
+});
+
+test("fifteen hundred issue links joined by commas are read as links", () => {
+  const links = Array.from({ length: 1500 }, (_, i) => `https://e.x/o/r/issues/${i}`);
+  const made = rewriteOf("New title\n\nWhy.", `T\n\nThe links are ${links.join(",")} here.`);
+  assert.ok("message" in made, JSON.stringify(made));
+  assert.match(made.message, /Refs: https:\/\/e\.x\/o\/r\/issues\/0, https/);
+});

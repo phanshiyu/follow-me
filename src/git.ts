@@ -3,9 +3,21 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { copyFile, link, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isFileMode, isRepoPath, isSha, neededBlobs, parseDiff, splitLines } from "./diff.ts";
+import { trailersOf } from "./message-text.ts";
+import { heldOriginals, patchesWanted, unspaced } from "./originals.ts";
 import type { ValidPlan } from "./plan.ts";
 import { asText } from "./text.ts";
-import type { Diff, Entry, FileMode, RepoPath, Sha, TextFile, TreeChange } from "./types.ts";
+import type {
+  Committed,
+  Diff,
+  Entry,
+  FileMode,
+  PatchHunk,
+  RepoPath,
+  Sha,
+  TextFile,
+  TreeChange,
+} from "./types.ts";
 
 export class GitError extends Error {
   override readonly name = "GitError";
@@ -358,7 +370,197 @@ export async function grepTip(
     });
 }
 
-const DIFF_FLAGS = ["--no-renames", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv"];
+const PLAIN_FLAGS = ["--no-color", "--no-ext-diff", "--no-textconv"];
+const DIFF_FLAGS = ["--no-renames", "--full-index", ...PLAIN_FLAGS];
+
+/** A longer branch keeps the newest of its commits, which bounds what is read of it. */
+const MAX_ORIGINALS = 1000;
+/** A longer message keeps its end, where its trailers are. */
+const MAX_MESSAGE = 20_000;
+
+/** Git with no program of the repository's naming in the way. */
+const QUIET = ["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"];
+
+/** The commits of base..tip as logged, oldest first: each message as written, and its parents. */
+async function logged(
+  repo: string,
+  base: Sha,
+  tip: Sha,
+): Promise<{ commit: Sha; parent: string; message: string }[]> {
+  const range = [`--max-count=${MAX_ORIGINALS}`, "--reverse", "--topo-order", `${base}..${tip}`];
+  const read = ["--no-show-signature", "--encoding=UTF-8", "-z", "--format=%H%x00%P%x00%B"];
+  const out = await git(repo, [...QUIET, "log", ...read, ...range]);
+  const fields = out.toString("utf8").split("\0");
+  const commits = [];
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    const commit = toSha(fields[i] ?? "", "a commit of the branch");
+    const [parent = ""] = (fields[i + 1] ?? "").split(" ");
+    const message = fields[i + 2] ?? "";
+    const kept =
+      message.length > MAX_MESSAGE
+        ? `${message.split("\n", 1)[0]?.slice(0, 200)}\n\n${message.slice(-MAX_MESSAGE)}`
+        : message;
+    commits.push({ commit, parent, message: kept });
+  }
+  return commits;
+}
+
+/** A commit and the parent it is compared with, as `diff-tree --stdin` reads them. */
+const compared = (commit: Sha, parent: string): string =>
+  parent === "" ? commit : `${commit} ${parent}`;
+
+/** The file's objects before and after, and its names. */
+type Touched = {
+  readonly path: RepoPath;
+  readonly was: RepoPath | null;
+  readonly objects: readonly string[];
+};
+
+/** `--raw -z`: each commit's id, then for each path its objects and names. */
+function touched(text: string, ids: readonly Sha[]): Map<Sha, Touched[]> {
+  const found = new Map<Sha, Touched[]>();
+  // A path cannot spell the id of a commit still to come, so an id not yet seen opens its commit.
+  const ahead = new Set<string>(ids);
+  let paths: Touched[] = [];
+  const fields = text.split("\0").values();
+  for (const field of fields) {
+    if (ahead.delete(field) && isSha(field)) {
+      paths = [];
+      found.set(field, paths);
+      continue;
+    }
+    if (!field.startsWith(":")) continue;
+    const [, , before = "", after = "", status = ""] = field.split(" ");
+    const moved = status.startsWith("R") || status.startsWith("C");
+    const was = moved ? String(fields.next().value) : null;
+    const path = String(fields.next().value);
+    if (isRepoPath(path) && (was === null || isRepoPath(was))) {
+      paths.push({ path, was, objects: [before, after] });
+    }
+  }
+  return found;
+}
+
+/** The bytes of each object; one that is not there, as a submodule's commit, has none. */
+async function sizes(repo: string, objects: readonly string[]): Promise<Map<string, number>> {
+  const input = `${[...new Set(objects)].join("\n")}\n`;
+  const out = await git(repo, ["cat-file", "--batch-check=%(objectname) %(objectsize)"], { input });
+  return new Map(
+    out
+      .toString("latin1")
+      .split("\n")
+      .map((line) => {
+        const [object = "", size] = line.split(" ");
+        return [object, Number(size) || 0];
+      }),
+  );
+}
+
+/**
+ * The commits of base..tip for their trailers: each message, the paths it changed, and the hunks of
+ * those that could show code taken back out. A branch without a trailer is only logged, and nothing
+ * past `patchesWanted` is compared. A merge is told against its first parent.
+ */
+export async function originalCommits(repo: string, base: Sha, tip: Sha): Promise<Committed[]> {
+  const commits = await logged(repo, base, tip);
+  if (!commits.some(({ message }) => trailersOf(message).length > 0)) return [];
+  const tree = [...QUIET, "diff-tree", "--stdin", "--root", "-r", "-M30%", ...PLAIN_FLAGS];
+  const asked = (wanted: typeof commits) => ({
+    input: wanted.map((c) => `${compared(c.commit, c.parent)}\n`).join(""),
+  });
+  const raw = await git(repo, [...tree, "--no-abbrev", "-z", "--raw"], asked(commits));
+  const ids = commits.map((c) => c.commit);
+  const paths = touched(raw.toString("latin1"), ids);
+  const bytes = await sizes(
+    repo,
+    [...paths.values()].flatMap((list) => list.flatMap((t) => t.objects)),
+  );
+  const listed = commits.map(({ commit, message }) => ({
+    commit,
+    message,
+    changed: (paths.get(commit) ?? []).map(({ path, was, objects }) => ({
+      path,
+      was,
+      bytes: objects.reduce((sum, object) => sum + (bytes.get(object) ?? 0), 0),
+    })),
+  }));
+  const wanted = patchesWanted(listed);
+  const patched =
+    wanted.size === 0
+      ? Buffer.alloc(0)
+      : await git(
+          repo,
+          [...tree, "-p", "-U0", "--src-prefix=a/", "--dst-prefix=b/"],
+          asked(commits.filter((c) => wanted.has(c.commit))),
+        );
+  const hunks = patchHunks(patched, [...wanted]);
+  return listed.map(({ commit, message, changed }) => {
+    const own = hunks.get(commit) ?? [];
+    const counted = new Map<RepoPath, number>();
+    for (const { path, removed, added } of own) {
+      counted.set(path, (counted.get(path) ?? 0) + removed.length + added.length);
+    }
+    return {
+      commit,
+      message,
+      // A line is some 40 bytes, near enough to say which file a commit not read changed most.
+      changed: changed.map(({ path, was, bytes }) => ({
+        path,
+        was,
+        lines: counted.get(path) ?? Math.ceil(bytes / 40),
+      })),
+      hunks: own,
+    };
+  });
+}
+
+const PIECE = 1 << 20;
+
+/** The lines of a buffer a piece at a time, so that a long patch is never also one long string. */
+function* linesOf(out: Buffer): Generator<string> {
+  for (let start = 0; start < out.length; ) {
+    // A piece ends with a line, and a line longer than a piece makes it longer.
+    const end = out.indexOf(10, Math.min(start + PIECE, out.length - 1));
+    const stop = end < 0 ? out.length : end;
+    yield* out.toString("latin1", start, stop).split("\n");
+    start = stop + 1;
+  }
+}
+
+/**
+ * The hunks of `-p -U0` output, by commit. A path git has to quote, one with a quote or a newline
+ * in it, keeps no hunks, so its commits count as having code while the path stands.
+ */
+function patchHunks(out: Buffer, ids: readonly Sha[]): Map<Sha, PatchHunk[]> {
+  const found = new Map<Sha, PatchHunk[]>();
+  const ahead = new Set<string>(ids);
+  let hunks: PatchHunk[] = [];
+  let [from, path]: [string, string] = ["", ""];
+  let open: { readonly removed: string[]; readonly added: string[] } | null = null;
+  // Names with a space end in a tab here.
+  const named = (line: string, side: string) =>
+    line.startsWith(side) ? line.slice(side.length).replace(/\t$/, "") : "";
+  for (const line of linesOf(out)) {
+    // Most lines are a hunk's own, and are told by their first character alone.
+    const first = line[0];
+    if (open !== null && first === "+") open.added.push(unspaced(line.slice(1)));
+    else if (open !== null && first === "-") open.removed.push(unspaced(line.slice(1)));
+    else if (line.startsWith("diff --git ")) [from, path, open] = ["", "", null];
+    else if (line.startsWith("@@")) {
+      open = { removed: [], added: [] };
+      if (isRepoPath(path)) hunks.push({ path, ...open });
+    } else if (ahead.has(line) && isSha(line)) {
+      ahead.delete(line);
+      hunks = [];
+      found.set(line, hunks);
+      open = null;
+    } else if (open === null && line.startsWith("--- ")) from = named(line, "--- a/");
+    else if (open === null && line.startsWith("+++ ")) {
+      path = line === "+++ /dev/null" ? from : named(line, "+++ b/");
+    }
+  }
+  return found;
+}
 
 export async function loadDiff(repo: string, baseRef: string, tipRef: string): Promise<Diff> {
   const [tip, baseCommit] = await Promise.all([
@@ -366,16 +568,25 @@ export async function loadDiff(repo: string, baseRef: string, tipRef: string): P
     resolveCommit(repo, baseRef),
   ]);
   const base = toSha(await gitText(repo, ["merge-base", baseCommit, tip]), "merge-base");
-  const [baseTree, tipTree, raw, patch] = await Promise.all([
+  const whole = async () => {
+    const [raw, patch] = await Promise.all([
+      git(repo, ["diff", "--raw", "-z", "--no-abbrev", ...DIFF_FLAGS, base, tip]),
+      git(repo, ["diff", "-U3", ...DIFF_FLAGS, base, tip]),
+    ]);
+    const rawZ = raw.toString("latin1");
+    const patchText = patch.toString("latin1");
+    const blobs = await catBlobs(repo, neededBlobs(rawZ, patchText));
+    return { rawZ, patchText, blobs };
+  };
+  // The history is read beside the whole diff, which it is usually the slower of.
+  const [baseTree, tipTree, { rawZ, patchText, blobs }, history] = await Promise.all([
     treeOf(repo, base),
     treeOf(repo, tip),
-    git(repo, ["diff", "--raw", "-z", "--no-abbrev", ...DIFF_FLAGS, base, tip]),
-    git(repo, ["diff", "-U3", ...DIFF_FLAGS, base, tip]),
+    whole(),
+    originalCommits(repo, base, tip),
   ]);
-  const rawZ = raw.toString("latin1");
-  const patchText = patch.toString("latin1");
-  const blobs = await catBlobs(repo, neededBlobs(rawZ, patchText));
-  return parseDiff({ base, tip, baseTree, tipTree, rawZ, patch: patchText, blobs });
+  const diff = parseDiff({ base, tip, baseTree, tipTree, rawZ, patch: patchText, blobs });
+  return { ...diff, originals: heldOriginals(history, diff.units.values()) };
 }
 
 /**

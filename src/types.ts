@@ -97,7 +97,61 @@ export type TextFile = {
   readonly hunks: readonly TextHunk[];
 };
 
+/** One commit of the branch as it was written, which a split replaces. Its message is untrusted. */
+export type Original = {
+  readonly commit: Sha;
+  readonly message: string;
+  /**
+   * The paths of the diff that hold its code, under the names they have now, the one it changed
+   * most first. A merge's are those it changed against its first parent.
+   */
+  readonly files: readonly RepoPath[];
+};
+
+/** Lines one place of a commit's patch removed and added, as it wrote them but for their spacing. */
+export type PatchHunk = {
+  readonly path: RepoPath;
+  readonly removed: readonly string[];
+  readonly added: readonly string[];
+};
+
+/** One commit of the branch as logged, before any of its files are compared. */
+export type Logged = {
+  readonly commit: Sha;
+  readonly message: string;
+  /** Each path it changed, the name it had before if renamed, and the bytes of both versions. */
+  readonly changed: readonly {
+    readonly path: RepoPath;
+    readonly was: RepoPath | null;
+    readonly bytes: number;
+  }[];
+};
+
+/** One commit of the branch as git tells it, before it is known what is left of its code. */
+export type Committed = {
+  readonly commit: Sha;
+  readonly message: string;
+  /** Each path it changed with its changed lines, estimated where its hunks were not read. */
+  readonly changed: readonly {
+    readonly path: RepoPath;
+    readonly was: RepoPath | null;
+    readonly lines: number;
+  }[];
+  /** None where nothing was asked of it, which counts as code still there. */
+  readonly hunks: readonly PatchHunk[];
+};
+
+/** A trailer of the original commits that no new message holds, and the commits it was on. */
+export type LostTrailer = {
+  readonly trailer: string;
+  /** How many commits had it; `from` names the first of them. */
+  readonly count: number;
+  readonly from: readonly { readonly commit: Sha; readonly title: string }[];
+};
+
 export type Diff = {
+  /** The branch's own commits, oldest first; absent where nothing is to be carried from them. */
+  readonly originals?: readonly Original[];
   /** The files whose hunks are a plan's own lines in place of git's; see StoredFile. */
   readonly stored?: readonly StoredFile[];
   /** Each file as last shown before this plan, whose rows its own take their names from. */
@@ -308,7 +362,16 @@ export type PlanWarning =
   | { readonly kind: "unanswered"; readonly comment: CommentId; readonly review: PlanVersion }
   /** A title over LONG_TITLE characters; the page clamps titles, so long ones lose their end. */
   | { readonly kind: "long-title"; readonly commit: number; readonly length: number }
-  | { readonly kind: "question-addressed"; readonly comment: CommentId };
+  | { readonly kind: "question-addressed"; readonly comment: CommentId }
+  | ({ readonly kind: "lost-trailer" } & LostTrailer)
+  /** One Change-Id on several commits, which Gerrit would take for one change. */
+  | {
+      readonly kind: "shared-change-id";
+      readonly trailer: string;
+      readonly commits: readonly number[];
+    }
+  /** A message with more than one Change-Id. */
+  | { readonly kind: "doubled-change-id"; readonly commit: number };
 
 export type Anchor =
   | {
@@ -720,6 +783,8 @@ export type Messages = {
   readonly moved: Moves;
   readonly edits: readonly PlacedEdit[];
   readonly requests: readonly AgentRequest[];
+  /** The original commits' trailers that no message on the page holds. */
+  readonly lost?: { readonly trailers: readonly LostTrailer[]; readonly more: number };
 };
 
 /** Wire format of session.json. */

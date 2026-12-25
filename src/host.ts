@@ -322,6 +322,7 @@ async function loadHosted(
       (lockToken === null ? session.lock(command) : session.adoptLock(lockToken, command)).release;
     return {
       newer,
+      originals: session.diff.originals ?? [],
       repo: session.root,
       reviewsDir,
       release,

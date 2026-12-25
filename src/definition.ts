@@ -49,7 +49,7 @@ const LANGUAGES: readonly Language[] = [
     patterns: [
       {
         kind: "function",
-        source: "^\\s*(export\\s+)?(default\\s+)?(async\\s+)?function\\s*[*]?\\s*NAME\\s*[(<]",
+        source: "^\\s*(export\\s+)?(default\\s+)?(async\\s+)?function\\s*([*]\\s*)?NAME\\s*[(<]",
       },
       {
         kind: "const",
