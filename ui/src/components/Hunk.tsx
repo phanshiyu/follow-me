@@ -1,9 +1,4 @@
-import {
-  ArrowDownIcon,
-  ChevronsUpDownIcon,
-  MessageSquarePlusIcon,
-  WorkflowIcon,
-} from "lucide-react";
+import { ArrowDownIcon, ChevronsUpDownIcon, MessageSquarePlusIcon } from "lucide-react";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -211,8 +206,8 @@ function FoldCommits({
   ));
 }
 
-/** A drawn thread takes the text column's width, inset from the code's edge. */
-const WIDE = "mx-2 max-w-none";
+/** A drawn thread takes the text column's width, edge to edge with the code. */
+const WIDE = "mx-0 max-w-none";
 
 /** How many more rows of a long hunk a press shows. */
 const MORE_ROWS = 240;
@@ -330,13 +325,8 @@ function PickBar({ onBox }: { onBox: (kind: BoxKind) => void }) {
         onMouseDown={hold}
         onClick={onDraw}
       >
-        <WorkflowIcon aria-hidden />
         Draw
       </Button>
-      <span aria-hidden className="meta ml-1 hidden pr-1 text-muted-foreground sm:inline">
-        or press <kbd className="font-mono">a</kbd> · <kbd className="font-mono">f</kbd> ·{" "}
-        <kbd className="font-mono">d</kbd>
-      </span>
     </div>
   );
 }
@@ -626,8 +616,8 @@ export const Hunk = memo(function Hunk({
     const box = frame.getBoundingClientRect();
     setOffer({
       ...picked,
-      top: end.bottom - box.top + 6,
-      left: Math.max(8, Math.min(end.right - box.left - 40, box.width - 220)),
+      top: end.top - box.top - 3,
+      left: Math.max(8, Math.min(end.right - box.left + 8, box.width - 220)),
     });
   };
 
@@ -684,6 +674,7 @@ export const Hunk = memo(function Hunk({
       {/* A caption over a hairline, set like a figure's: "LINES 36–46 · IN refill". */}
       <div
         data-margin-anchor
+        data-caption
         className="meta flex min-h-9 items-center gap-1.5 border-border border-t pt-px text-muted-foreground"
         title={`${hunkHeader(at)} · ${hunk.id}`}
       >
@@ -698,7 +689,7 @@ export const Hunk = memo(function Hunk({
         )}
       </div>
       {/* On a phone the code scrolls sideways inside the hunk instead of wrapping to a sliver. */}
-      <div className="rounded-md bg-code-paper py-1 max-sm:overflow-x-auto max-sm:[container-type:inline-size]">
+      <div className="hunk-paper rounded-md bg-code-paper max-sm:overflow-x-auto max-sm:[container-type:inline-size]">
         <div
           ref={container}
           className="font-mono text-[13px] leading-5 max-sm:w-max max-sm:min-w-full"
@@ -754,6 +745,8 @@ export const Hunk = memo(function Hunk({
             const owner = line.op === " " ? undefined : own[line.change];
             // A line an earlier commit wrote is context here; one a later commit removes still stands.
             const earlier = !row.mine && line.op === "+" && owner !== undefined ? owner : null;
+            // Said on a changed row only, where it is why two rows can read the same.
+            const unended = op !== " " && !line.text.endsWith("\n");
             const indent = indentOf(textOf(line)) + 4;
             const barHere = row.line === last && box === null && drag === null && pick !== null;
             const boxHere = row.line === last && box !== null && pick !== null;
@@ -764,14 +757,17 @@ export const Hunk = memo(function Hunk({
                   aria-selected={picked}
                   data-rid={keys[row.line]}
                   data-draft={drafted.has(row.line) ? "" : undefined}
-                  aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${textOf(line).trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}${bracket === undefined ? "" : ` · ${bracket.kind}`}`}
+                  aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${textOf(line).trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}${bracket === undefined ? "" : ` · ${bracket.kind}`}${unended ? " · no newline at end" : ""}`}
                   tabIndex={row.line === tabStop ? 0 : -1}
                   data-row={row.line}
                   onKeyDown={(event) => onRowKey(event, row.line)}
                   onFocus={() => setFocus(keys[row.line] ?? null)}
                   onMouseDown={(event) => {
                     if (event.target instanceof Element && event.target.closest("[data-gutter]")) {
-                      onGutterDown(event, row.line);
+                      if (event.altKey && covered?.has(row.line)) {
+                        event.preventDefault();
+                        openDetails(row.line);
+                      } else onGutterDown(event, row.line);
                     }
                   }}
                   onMouseEnter={() => setDrag((d) => (d === null ? d : { ...d, to: row.line }))}
@@ -790,7 +786,7 @@ export const Hunk = memo(function Hunk({
                     <span
                       data-coverage={mark?.kind}
                       data-stale={mark?.stale || undefined}
-                      className="absolute inset-y-0 left-0 z-10 w-2 select-none"
+                      className="absolute inset-y-0 left-0 z-10 w-4 select-none"
                     >
                       {mark === undefined ? null : (
                         <button
@@ -854,6 +850,11 @@ export const Hunk = memo(function Hunk({
                     style={{ paddingLeft: `${indent}ch`, textIndent: `-${indent}ch` }}
                   >
                     <Code line={line} spans={spans?.[row.line]} changed={changed?.get(row.line)} />
+                    {unended ? (
+                      <span className="ml-3 select-none font-sans text-caption text-muted-foreground">
+                        no newline at end
+                      </span>
+                    ) : null}
                   </span>
                 </div>
                 {barHere || boxHere || under?.has(row.line) || threads.has(row.line) ? (
@@ -977,8 +978,8 @@ function CoverageDetails({
       <PopoverAnchor virtualRef={markAt} />
       {shown ? (
         <PopoverContent
-          align="start"
-          side="bottom"
+          side="left"
+          collisionPadding={16}
           className="w-80"
           aria-label={`Coverage of ${asText(hunk.path)}:${line}`}
           // The mark itself toggles the popover, so pressing it is not a press outside.

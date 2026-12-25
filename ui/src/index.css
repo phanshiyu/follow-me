@@ -1097,6 +1097,63 @@
   border: 0;
 }
 
+/*
+ * A hunk's rows fill their paper to its corners, with the room the paper had inside the first and
+ * last row, so the changed rule at the gutter runs the whole way. Not clipped: the margin's notes
+ * hang outside it.
+ */
+.hunk-paper > [role="listbox"] > :first-child > [role="option"] {
+  padding-top: 4px;
+  border-radius: 6px 6px 0 0;
+}
+.hunk-paper > [role="listbox"] > :last-child > [role="option"] {
+  padding-bottom: 4px;
+  border-radius: 0 0 6px 6px;
+}
+/* A gap or a fold at an edge keeps the same room, on the paper itself. */
+.hunk-paper > [role="listbox"] > button:first-child {
+  margin-top: 4px;
+}
+.hunk-paper > [role="listbox"] > button:last-child {
+  margin-bottom: 4px;
+}
+/*
+ * A phone scrolls code sideways, so a line cut at the edge fades out. Each row draws its own fade,
+ * in its own tint, which leaves the cards between the rows whole.
+ */
+@media (width < 40rem) {
+  .hunk-paper [data-row]::after {
+    --tint: var(--code-paper);
+    content: "";
+    position: sticky;
+    right: 0;
+    flex: none;
+    width: 1.5rem;
+    margin-left: -1.5rem;
+    background: linear-gradient(to right, transparent, var(--tint));
+    pointer-events: none;
+  }
+  .hunk-paper [data-row][aria-selected="true"]::after {
+    --tint: color-mix(in srgb, var(--ochre) 11%, var(--code-paper));
+  }
+  /* A file added or deleted whole leaves its rows untinted, so its fade stays paper. */
+  [data-unit]:not([data-whole])
+    .hunk-paper
+    [data-row][data-op="+"]:not([aria-selected="true"])::after {
+    --tint: color-mix(in srgb, var(--add) 8%, var(--code-paper));
+  }
+  [data-unit]:not([data-whole])
+    .hunk-paper
+    [data-row][data-op="-"]:not([aria-selected="true"])::after {
+    --tint: color-mix(in srgb, var(--del) 8%, var(--code-paper));
+  }
+}
+/* The first hunk's caption belongs to the file's bar above it, so it needs no rule or room. */
+[data-file-head] + [data-margin-block] [data-caption] {
+  min-height: 1.5rem;
+  border-top: 0;
+}
+
 /* A fold: its label centred on a dotted hairline. */
 .fold-rule {
   background-image: linear-gradient(to right, var(--rule) 1px, transparent 1px);

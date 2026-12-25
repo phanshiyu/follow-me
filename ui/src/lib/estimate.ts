@@ -10,8 +10,9 @@ import type { HunkLine, ProjectedCommit, TextHunk, UnitId } from "./wire.ts";
 /** One line of code, and one gap or fold between rows. */
 const LINE = 20;
 const FOLD = 28;
-/** A hunk's caption and the padding round its rows. */
+/** A hunk's caption and the padding round its rows; a file's first caption is shorter. */
 const CAPTION = 44;
+const FIRST_CAPTION = 12;
 /** A file's bar and the space after the file. */
 const FILE = 52;
 /** The space between a file's hunks, and between the blocks of a commit. */
@@ -81,7 +82,10 @@ export function estimatedHeight(
     let hunks = 0;
     for (const { unit } of file.parts) {
       if (unit.kind !== "hunk") continue;
-      height += PART + (hunks > 0 ? LATER : 0) + hunkHeight(unit, commit.index, owners, columns);
+      height +=
+        PART +
+        (hunks > 0 ? LATER : -FIRST_CAPTION) +
+        hunkHeight(unit, commit.index, owners, columns);
       hunks += 1;
     }
   });

@@ -237,6 +237,25 @@ function rangesOf(words: readonly string[], out: readonly boolean[]): Range[] {
   });
 }
 
+const inToken = (c: string | undefined) => c !== undefined && /[\p{L}\p{M}\p{N}_$.]/u.test(c);
+
+/** A mark of a character or two reads as a flaw in the print, so it takes in the whole token. */
+function widened(text: string, ranges: readonly Range[]): Range[] {
+  const out: [number, number][] = [];
+  for (const [start, end] of ranges) {
+    let from = start;
+    let to = end;
+    if (end - start < 3) {
+      while (inToken(text[from - 1])) from -= 1;
+      while (inToken(text[to])) to += 1;
+    }
+    const last = out.at(-1);
+    if (last !== undefined && from <= last[1]) last[1] = Math.max(last[1], to);
+    else out.push([from, to]);
+  }
+  return out;
+}
+
 /**
  * What changed inside a removed row and the added row that replaces it, word by word. null when
  * the rows are equal, too long, or share less than 40% of their code: a rewrite reads better
@@ -257,7 +276,7 @@ export function intraline(
   const shared = size(a, (k) => outA[k] === false);
   const total = size(a, () => true) + size(b, () => true);
   if (total === 0 || (2 * shared) / total < MIN_SHARED) return null;
-  return { before: rangesOf(a, outA), after: rangesOf(b, outB) };
+  return { before: widened(before, rangesOf(a, outA)), after: widened(after, rangesOf(b, outB)) };
 }
 
 /**
