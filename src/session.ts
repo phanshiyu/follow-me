@@ -34,6 +34,7 @@ import {
   unchangedFile,
 } from "./git.ts";
 import { refuseLinksWithin, refuseStateLinks } from "./links.ts";
+import { lostTrailers, trailerKey } from "./message-text.ts";
 import {
   isArray,
   isFields,
@@ -1114,7 +1115,9 @@ export async function diffOfPlan(session: Session, plan: StoredPlan): Promise<Di
  */
 export async function sinceLastPlan(
   session: Session,
-): Promise<(Evolution & { readonly since: PlanVersion }) | null> {
+): Promise<
+  (Evolution & { readonly since: PlanVersion; readonly settled: readonly string[] }) | null
+> {
   const latest = session.plans().at(-1);
   if (latest === undefined || latest.file.tip === session.anchor.tip) return null;
   const { base, tip, files = [] } = latest.file;
@@ -1123,7 +1126,11 @@ export async function sinceLastPlan(
     await loadDiff(session.root, base, tip),
     files,
   );
-  return { since: latest.version, ...evolvePlan(latest.file, oldDiff, session.diff) };
+  // What the last plan's messages had dropped of its own originals is not asked for again: the
+  // reader may have taken it out, and the check names it either way.
+  const said = latest.file.commits.map((c) => c.message);
+  const settled = lostTrailers(oldDiff.originals ?? [], said).map((l) => trailerKey(l.trailer));
+  return { since: latest.version, settled, ...evolvePlan(latest.file, oldDiff, session.diff) };
 }
 
 /**

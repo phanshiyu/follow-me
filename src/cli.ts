@@ -867,7 +867,7 @@ function naive(session: Session, cwd: string, args: Args): number {
   if (args.flags.has("walk")) {
     throw new UsageError("--naive writes no story, so --walk does not apply");
   }
-  const draft = naiveDraft(session.diff);
+  const draft = naiveDraft(session.diff, asText);
   session.writeDraft(draft);
   const verdict = validate(session, draft);
   if (!verdict.ok) return 1;

@@ -43,6 +43,7 @@ Give each commit the `section` its rule puts it in, and the page groups them und
 One idea per commit. Prefer many small commits over a few large ones. Split a new file by function across commits when the order needs it; units split per change line, so this is always possible. Commits do not need to compile or pass tests on their own, and a call to a function that does not exist yet still parses. The last commit must bring the tree to exactly the tip, which follows from covering every unit.
 
 Write each commit message as a short imperative title, then a blank line and a body that says why. Put the why in the body first, before anything else. Keep the title to 50 characters or fewer; put detail in the body.
+Each trailer of an original commit, as prompt.md lists them, goes at the end of every new commit that holds some of that original's code. A `Change-Id` is the exception: it goes on one commit only, the one with most of that code, and no commit gets two.
 ### Format
 Write the plan as JSON to the draft path in prompt.md, with its base and tip. Write only the file, in this format:
 ```json
