@@ -24,7 +24,7 @@ import {
 import { createStore, memoBy, type Store, useSelect } from "./lib/external.ts";
 import { filesOnScreen, holdPlace } from "./lib/hold.ts";
 import { applyEvent } from "./lib/live.ts";
-import { type LineNumber, lineNumbers, ownership } from "./lib/rows.ts";
+import { type LineNumber, lineNumbers, ownership, widestNumbers } from "./lib/rows.ts";
 import { scrollSettled } from "./lib/scroll.ts";
 import { type Notice, noticeOf, unreadOf } from "./lib/unread.ts";
 import type {
@@ -545,15 +545,21 @@ export type Derived = {
   readonly units: ReadonlyMap<UnitId, Unit>;
   readonly owners: ReadonlyMap<UnitId, ReadonlyMap<number, number>>;
   readonly numbers: ReadonlyMap<UnitId, readonly LineNumber[]>;
+  /** The largest line number in each file, by path. */
+  readonly widest: ReadonlyMap<string, number>;
 };
 
 export const derivedOf = memoBy(
   (state: State) => [state.units, state.commits],
-  (state): Derived => ({
-    units: new Map(state.units.map((u) => [u.id, u])),
-    owners: ownership(state.commits),
-    numbers: lineNumbers(state.units),
-  }),
+  (state): Derived => {
+    const numbers = lineNumbers(state.units);
+    return {
+      units: new Map(state.units.map((u) => [u.id, u])),
+      owners: ownership(state.commits),
+      numbers,
+      widest: widestNumbers(state.units, numbers),
+    };
+  },
 );
 
 /**

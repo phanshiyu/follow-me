@@ -5,6 +5,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import {
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   memo,
@@ -376,6 +377,8 @@ export const Hunk = memo(function Hunk({
     (view) => derivedOf(view.state).numbers.get(hunk.id) ?? NONE,
     sameNumbers,
   );
+  // The file's, so that its hunks' code all starts in one place.
+  const widest = useReviewSelect((view) => derivedOf(view.state).widest.get(hunk.path) ?? 0);
   const named = useReviewSelect((view) => view.shown.rows.get(hunk.id), Object.is);
   const drafted = useReviewSelect((view) => view.shown.drafted.get(hunk.id) ?? NO_ROWS);
   const fresh = useReviewSelect((view) => view.shown.fresh.get(hunk.id) ?? NO_ROWS);
@@ -544,23 +547,19 @@ export const Hunk = memo(function Hunk({
   // A proofreader's bracket in the gutter: violet over the rows of a concern still on the table,
   // vermilion while that concern is a blocker nobody has decided, ochre over the rows your threads
   // are about.
-  const blocked = new Set(
-    (commit.concerns ?? []).flatMap((k) =>
-      k.unit === hunk.id && k.severity === "blocker" && !decisions.some((d) => d.concern === k.id)
-        ? bodyIndexes(hunk.body, k.lines ?? [])
-        : [],
-    ),
-  );
-  const concerned = new Set(
-    (commit.concerns ?? []).flatMap((k) =>
-      k.unit === hunk.id && decisions.find((d) => d.concern === k.id)?.decision !== "dismissed"
-        ? bodyIndexes(hunk.body, k.lines ?? [])
-        : [],
-    ),
-  );
-  const discussed = new Set(
-    on.comments.flatMap((c) => (c.anchor.kind === "hunk" ? rowsOfAnchor(c.anchor, hunk.body) : [])),
-  );
+  const blocked: Named = new Map();
+  const concerned: Named = new Map();
+  for (const concern of commit.concerns ?? []) {
+    if (concern.unit !== hunk.id) continue;
+    const decision = decisions.find((d) => d.concern === concern.id)?.decision;
+    const rows = bodyIndexes(hunk.body, concern.lines ?? []);
+    if (concern.severity === "blocker" && decision === undefined) name(blocked, rows, concern.id);
+    if (decision !== "dismissed") name(concerned, rows, concern.id);
+  }
+  const discussed: Named = new Map();
+  for (const { id, anchor } of on.comments) {
+    if (anchor.kind === "hunk") name(discussed, rowsOfAnchor(anchor, hunk.body), id);
+  }
 
   const picking = (lines: readonly number[], from: number) => ({
     commit: commit.index,
@@ -653,6 +652,10 @@ export const Hunk = memo(function Hunk({
   };
 
   const bracketAt = brackets(shownRows, blocked, concerned, discussed);
+  const numberWidth = whole ? "w-[var(--number-w,2rem)]" : "w-[var(--number-w,2.5rem)]";
+  // Read by the number columns and by --code-x, so both move together.
+  const room: CSSProperties & Record<`--${string}`, string> =
+    widest < 1000 ? {} : { "--number-w": `${String(widest).length * 8 + 12}px` };
   const last = pick === null ? null : Math.max(...pick.lines);
   const range = drag === null ? null : new Set(selectionRange(visible, drag.from, drag.to));
   const focused = focus === null ? -1 : keys.indexOf(focus);
@@ -704,6 +707,7 @@ export const Hunk = memo(function Hunk({
           aria-label={`Rows of ${asText(hunk.path)}`}
           data-path={hunk.path}
           data-code-x={whole === null ? "2" : "1"}
+          style={room}
           onMouseUp={onCodeUp}
         >
           {shownRows.map((row) => {
@@ -750,7 +754,6 @@ export const Hunk = memo(function Hunk({
             const owner = line.op === " " ? undefined : own[line.change];
             // A line an earlier commit wrote is context here; one a later commit removes still stands.
             const earlier = !row.mine && line.op === "+" && owner !== undefined ? owner : null;
-            const later = !row.mine && line.op === "-" && owner !== undefined ? owner : null;
             const indent = indentOf(textOf(line)) + 4;
             const barHere = row.line === last && box === null && drag === null && pick !== null;
             const boxHere = row.line === last && box !== null && pick !== null;
@@ -761,7 +764,7 @@ export const Hunk = memo(function Hunk({
                   aria-selected={picked}
                   data-rid={keys[row.line]}
                   data-draft={drafted.has(row.line) ? "" : undefined}
-                  aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${textOf(line).trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}${blocked.has(row.line) ? " · blocker" : ""}`}
+                  aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${textOf(line).trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}${bracket === undefined ? "" : ` · ${bracket.kind}`}`}
                   tabIndex={row.line === tabStop ? 0 : -1}
                   data-row={row.line}
                   onKeyDown={(event) => onRowKey(event, row.line)}
@@ -777,7 +780,6 @@ export const Hunk = memo(function Hunk({
                     "group relative flex outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
                     op === "+" && whole === null && "bg-[var(--diff-add-code)]",
                     op === "-" && whole === null && "bg-[var(--diff-del-code)]",
-                    picked && "bg-[var(--pick-wash)]",
                   )}
                 >
                   {fresh.has(row.line) ? (
@@ -813,18 +815,18 @@ export const Hunk = memo(function Hunk({
                     {/* To the cell's right, clear of the coverage bar that holds the first 8px. */}
                     <span data-plus className="flex w-6 items-center justify-end max-sm:hidden" />
                     {whole === "added" ? null : (
-                      <span className="w-10 pr-2 text-right max-sm:hidden">
-                        {n?.old ?? (earlier === null ? "" : "·")}
+                      <span className={cn("pr-2 text-right max-sm:hidden", numberWidth)}>
+                        {n?.old}
                       </span>
                     )}
                     {whole === "deleted" ? null : (
-                      <span className="w-10 pr-2 text-right max-sm:hidden">
-                        {n?.new ?? (later === null ? "" : "·")}
+                      <span className={cn("pr-2 text-right max-sm:hidden", numberWidth)}>
+                        {n?.new}
                       </span>
                     )}
-                    {/* One column on a phone: the tip number, or the base one for a removal. */}
-                    <span className="hidden w-9 pr-2 text-right max-sm:block">
-                      {n?.new ?? n?.old ?? ""}
+                    {/* One column on a phone, of tip numbers: a removal's − says enough. */}
+                    <span className="hidden w-[var(--number-w,2.75rem)] pr-2 text-right max-sm:block">
+                      {n?.new}
                     </span>
                     {bracket === undefined ? null : (
                       <span
@@ -843,11 +845,7 @@ export const Hunk = memo(function Hunk({
                       op === "-" && "text-del",
                     )}
                   >
-                    {earlier === null ? (
-                      op
-                    ) : (
-                      <span aria-hidden className="mt-2 size-1 rounded-full bg-ochre" />
-                    )}
+                    {op}
                   </span>
                   <span
                     data-code
@@ -1016,32 +1014,48 @@ type Bracket = {
   readonly close: boolean;
 };
 
+/** Which concerns or threads name each row. */
+type Named = Map<number, Set<string>>;
+
+function name(named: Named, rows: readonly number[], id: string): void {
+  for (const row of rows) named.set(row, (named.get(row) ?? new Set()).add(id));
+}
+
 /**
- * Where a proofreader's bracket runs in the gutter: over each run of shown rows an undecided
- * blocker names (vermilion), else a concern names (violet), else a thread is about (ochre). A run
- * opens with a serif at its top and closes with one at its bottom; a gap or a fold between rows
- * ends it.
+ * Where a proofreader's mark runs in the gutter: over the shown rows an undecided blocker names,
+ * else a concern names, else a thread is about. Each one has its own head: a mark opens where a row
+ * brings one the row above lacks, and closes where the row below keeps none of its own. A gap or a
+ * fold between rows ends it.
  */
 function brackets(
   shown: readonly (Row | Gap)[],
-  blocked: ReadonlySet<number>,
-  concerned: ReadonlySet<number>,
-  discussed: ReadonlySet<number>,
+  blocked: Named,
+  concerned: Named,
+  discussed: Named,
 ): ReadonlyMap<number, Bracket> {
-  const kindOf = (row: Row | Gap | undefined): Bracket["kind"] | null => {
+  const markOf = (row: Row | Gap | undefined) => {
     if (row?.kind !== "line") return null;
-    if (blocked.has(row.line)) return "blocker";
-    if (concerned.has(row.line)) return "concern";
-    return discussed.has(row.line) ? "thread" : null;
+    const kinds = [
+      ["blocker", blocked],
+      ["concern", concerned],
+      ["thread", discussed],
+    ] as const;
+    for (const [kind, named] of kinds) {
+      const ids = named.get(row.line);
+      if (ids !== undefined) return { kind, ids };
+    }
+    return null;
   };
   const out = new Map<number, Bracket>();
   shown.forEach((row, i) => {
-    const kind = kindOf(row);
-    if (kind === null || row.kind !== "line") return;
+    const mark = markOf(row);
+    if (mark === null || row.kind !== "line") return;
+    const above = markOf(shown[i - 1]);
+    const below = markOf(shown[i + 1]);
     out.set(row.line, {
-      kind,
-      open: kindOf(shown[i - 1]) !== kind,
-      close: kindOf(shown[i + 1]) !== kind,
+      kind: mark.kind,
+      open: above?.kind !== mark.kind || [...mark.ids].some((id) => !above.ids.has(id)),
+      close: below?.kind !== mark.kind || ![...mark.ids].some((id) => below.ids.has(id)),
     });
   });
   return out;

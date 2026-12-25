@@ -188,6 +188,23 @@ export function lineNumbers(units: readonly Unit[]): Map<UnitId, LineNumber[]> {
   return numbers;
 }
 
+/** The largest line number among each file's hunks, so their number columns are one width. */
+export function widestNumbers(
+  units: readonly Unit[],
+  numbers: ReadonlyMap<UnitId, readonly LineNumber[]>,
+): Map<string, number> {
+  const widest = new Map<string, number>();
+  for (const unit of units) {
+    if (unit.kind !== "hunk") continue;
+    const most = (numbers.get(unit.id) ?? []).reduce(
+      (top, n) => Math.max(top, n.old ?? 0, n.new ?? 0),
+      widest.get(unit.path) ?? 0,
+    );
+    widest.set(unit.path, most);
+  }
+  return widest;
+}
+
 /** A whole file shown in one commit: every shown row is that commit's addition, or removal. */
 export function wholeFile(
   body: readonly HunkLine[],

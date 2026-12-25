@@ -855,19 +855,20 @@
 
 /*
  * === stream A: E30 === where the code starts inside a hunk, so the bar under a pick, the comment
- * box and the fold rows line up with it: the + cell 24px, numbers 40px each, op 20px. The coverage
+ * box and the fold rows line up with it: the + cell 24px, numbers 40px each (one of 32px in a
+ * whole file), op 20px. The coverage
  * bar lies over the gutter's first 8px and takes no room, so showing coverage moves nothing.
  */
 [data-code-x] {
-  --code-x: 124px;
+  --code-x: calc(44px + 2 * var(--number-w, 40px));
 }
 [data-code-x="1"] {
-  --code-x: 84px;
+  --code-x: calc(44px + var(--number-w, 32px));
 }
-/* A phone shows one number column, 36px, and no + cell. */
+/* A phone shows one number column, 44px unless a file's numbers need more, and no + cell. */
 @media (width < 40rem) {
   [data-code-x] {
-    --code-x: 56px;
+    --code-x: calc(20px + var(--number-w, 44px));
   }
 }
 
@@ -1018,19 +1019,26 @@
   --pick-wash: color-mix(in oklch, var(--ochre) 13%, transparent);
 }
 [role="option"][aria-selected="true"] {
+  background-image: linear-gradient(var(--pick-wash), var(--pick-wash));
   box-shadow: inset 2px 0 0 var(--ochre);
+}
+/* Weight says picked where colour can't. */
+[aria-selected="true"] > [data-gutter] {
+  color: var(--foreground);
+  font-weight: 700;
 }
 
 /*
- * A proofreader's bracket in the gutter over the rows a concern names (violet, the agent's;
- * vermilion while it is an undecided blocker) or a thread is about (ochre): a 2px stroke with a short serif where the run opens and where it closes.
- * It stands clear of the coverage bar, which holds the gutter's first pixels.
+ * A proofreader's mark in the gutter over the rows a concern names or a thread is about. Its shape
+ * says which, so colour is never the only sign: a triangle for a blocker nobody has decided, a
+ * hollow diamond for the agent's concern, a dot for your own thread. A run of rows has the shape at
+ * its head and a stroke down to a serif. It stands clear of the coverage bar in the first pixels.
  */
 [data-bracket] {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 8px;
+  left: 9px;
   width: 6px;
   border-left: 2px solid var(--bracket);
   pointer-events: none;
@@ -1042,23 +1050,51 @@
   --bracket: var(--vermilion);
 }
 [data-bracket="thread"] {
-  --bracket: var(--ochre);
-}
-[data-bracket][data-open] {
-  top: 2px;
-  border-top: 2px solid var(--bracket);
+  --bracket: var(--ochre-ink);
 }
 [data-bracket][data-close] {
   bottom: 2px;
   border-bottom: 2px solid var(--bracket);
 }
-/* One row is a tick, not a bracket: serifs that close on themselves read as a stray "[". */
+/* The head row: the shape in the row's middle, the stroke starting under it. */
+[data-bracket][data-open] {
+  top: 16px;
+}
+[data-bracket][data-open]::before {
+  content: "";
+  position: absolute;
+  top: -11px;
+  left: -5px;
+  width: 9px;
+  height: 9px;
+  background: var(--bracket);
+}
+[data-bracket="thread"][data-open]::before {
+  top: -10px;
+  left: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+[data-bracket="concern"][data-open]::before {
+  top: -10px;
+  left: -4.5px;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  border: 1.5px solid var(--bracket);
+  background: none;
+}
+[data-bracket="blocker"][data-open]::before {
+  left: -5px;
+  width: 11px;
+  height: 10px;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+/* One row is the shape alone. */
 [data-bracket][data-open][data-close] {
-  top: 4px;
   bottom: 4px;
-  border-top: 0;
-  border-bottom: 0;
-  border-radius: 1px;
+  border: 0;
 }
 
 /* A fold: its label centred on a dotted hairline. */
@@ -1389,10 +1425,10 @@
   background: color-mix(in oklch, var(--cov-covered) 30%, transparent);
 }
 [data-coverage="partly"] .cov-bar {
-  background: linear-gradient(
-    var(--cov-partly) 50%,
-    color-mix(in oklch, var(--cov-partly) 35%, transparent) 50%
-  );
+  width: 3px;
+  background:
+    linear-gradient(var(--cov-uncovered) 0 0) top / 100% 50% no-repeat,
+    repeating-linear-gradient(to bottom, var(--cov-uncovered) 0 1px, transparent 1px 3px);
 }
 /* A file changed since the run: the same shape, hatched, because the line may have moved. */
 [data-stale] .cov-bar {
@@ -1763,13 +1799,17 @@ body:has(.ref-bar) [data-manuscript="margin"] [data-row][data-lit] [data-gutter]
 [data-row]:hover [data-plus]::after,
 [data-row]:focus-visible [data-plus]::after {
   content: "";
-  width: 1rem;
+  width: 0.75rem;
   height: 1rem;
+  /* At the cell's end, clear of the mark that says what the row is about. */
+  margin-right: -4px;
   border-radius: var(--radius-sm);
   background:
-    linear-gradient(var(--background) 0 0) center / 0.5rem 1.5px no-repeat,
-    linear-gradient(var(--background) 0 0) center / 1.5px 0.5rem no-repeat,
-    var(--foreground);
+    linear-gradient(var(--ochre-ink) 0 0) center / 0.625rem 1.5px no-repeat,
+    linear-gradient(var(--ochre-ink) 0 0) center / 1.5px 0.625rem no-repeat;
+}
+[data-row]:active [data-plus]::after {
+  background-color: color-mix(in oklch, var(--ochre) 30%, transparent);
 }
 
 /*

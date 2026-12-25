@@ -223,6 +223,30 @@ test("the list of later commits opens, closes and takes focus to the one picked"
   await expect.element(page.getByRole("heading", { name: "Commit 3" })).toHaveFocus();
 });
 
+test("the code of a file starts in one place, whatever its hunks' line numbers", async () => {
+  const near = aHunk();
+  const far = aHunk({ id: JSON.parse('"h_000000000002"'), oldStart: 1200 });
+  await renderReview(
+    aState({
+      commits: [
+        aCommit(0, {
+          refs: [near, far].map((h) => ({
+            unit: h.id,
+            select: { kind: "lines", changes: [0, 1, 2, 3] },
+          })),
+        }),
+      ],
+      units: [near, far],
+    }),
+  );
+  const boxes = page.getByRole("listbox", { name: "Rows of src/lib.js" });
+  await expect.poll(() => boxes.all().length).toBe(2);
+  const starts = boxes
+    .elements()
+    .map((box) => box.querySelector("[data-code]")?.getBoundingClientRect().left);
+  expect(starts[0]).toBe(starts[1]);
+});
+
 test("the hunk header names its lines in words and keeps the @@ form in the tooltip", async () => {
   await renderReview(aState());
   const header = guards().element().parentElement?.previousElementSibling;
