@@ -27,7 +27,15 @@ import { applyEvent } from "./lib/live.ts";
 import { type LineNumber, lineNumbers, ownership } from "./lib/rows.ts";
 import { scrollSettled } from "./lib/scroll.ts";
 import { type Notice, noticeOf, unreadOf } from "./lib/unread.ts";
-import type { AgentPresence, DraftFrame, ServerEvent, State, Unit, UnitId } from "./lib/wire.ts";
+import type {
+  AgentPresence,
+  DraftFrame,
+  FinishStatus,
+  ServerEvent,
+  State,
+  Unit,
+  UnitId,
+} from "./lib/wire.ts";
 
 /** A write that failed where no one claimed it: shown as an error toast with Retry. */
 export type Failure = {
@@ -47,6 +55,8 @@ type Data = {
   readonly failures: readonly Failure[];
   readonly reconnecting: boolean;
   readonly arrived: string | null;
+  /** How the last commit of the draft stands. */
+  readonly finish: FinishStatus | null;
   readonly events: readonly ServerEvent[];
   readonly seen: ReadonlySet<string>;
   readonly coverage: Coverage | null;
@@ -72,6 +82,8 @@ export type ReviewView = {
   readonly failures: readonly Failure[];
   /** The one-line notice that a new plan version arrived, until the reviewer dismisses it. */
   readonly arrived: string | null;
+  /** How the last commit of the draft stands, or null when none was asked for. */
+  readonly finish: FinishStatus | null;
   /** Every event so far that told the reviewer something, for toasts and the unread badge. */
   readonly events: readonly ServerEvent[];
   /** What the agent said that the reviewer has not looked at yet. */
@@ -137,6 +149,7 @@ const viewOf = memoBy(
       data.arrived === null
         ? null
         : arrival(data.shown.state.version, data.shown.state.carried ?? []),
+    finish: data.finish,
     events: data.events,
     unread: unreadFor(data),
     coverage: data.coverage,
@@ -297,6 +310,11 @@ export function ReviewProvider({ initial, children }: { initial: State; children
         const frame: DraftFrame = JSON.parse(message.data);
         actions.draft(frame);
       });
+      source.addEventListener("finish", (message) => {
+        if (!(message instanceof MessageEvent) || typeof message.data !== "string") return;
+        const finish: FinishStatus = JSON.parse(message.data);
+        set({ finish });
+      });
       source.addEventListener("agent", (message) => {
         if (!(message instanceof MessageEvent) || typeof message.data !== "string") return;
         const presence = presenceOf(message.data);
@@ -326,8 +344,12 @@ export function ReviewProvider({ initial, children }: { initial: State; children
         if (event.type === "ended") set({ ended: true });
       };
       source.onopen = () => {
-        // A server that came back may be another follow-me's, and its draft starts over.
-        if (store.get().reconnecting) void actions.refresh().catch(() => undefined);
+        // A server that came back may be another follow-me's, and its draft starts over. It knows
+        // of no commit under way, and says so again if it does.
+        if (store.get().reconnecting) {
+          set({ finish: null });
+          void actions.refresh().catch(() => undefined);
+        }
         set({ reconnecting: false });
       };
       source.onerror = () => {
@@ -387,6 +409,7 @@ function createReview(initial: State): Review {
     failures: [],
     reconnecting: false,
     arrived: null,
+    finish: initial.finish ?? null,
     events: [],
     seen: new Set(),
     coverage: null,
@@ -493,7 +516,14 @@ function createReview(initial: State): Review {
       // A server just back has no draft yet; what was last seen stays until it says.
       const samePlan = fresh.planHash === shown.base.planHash;
       const draft = fresh.draft ? draftOf(fresh.draft) : samePlan ? shown.draft : null;
-      show(shownOf(fresh, draft, shown), {
+      const next = shownOf(fresh, draft, shown);
+      // A plan made by the reader's own commit moved their lines only where they said.
+      const { finish } = store.get();
+      const theirs =
+        fresh.version !== shown.base.version &&
+        (finish?.state === "working" ||
+          (finish?.state === "done" && finish.version === fresh.version));
+      show(theirs ? { ...next, moved: [] } : next, {
         upgraded: store.get().upgraded || (initial.app !== undefined && fresh.app !== initial.app),
         agent: fresh.agent ?? null,
         pickedUp: new Set(fresh.pickedUp),

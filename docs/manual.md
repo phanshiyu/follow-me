@@ -114,9 +114,22 @@ Ask your agent to post them. It reads `follow-me report --json` and uses `gh` or
 
 In Claude Code the agent runs `follow-me wait` in the background, which ends when you say something. Elsewhere the agent runs `follow-me` again and again, each call waiting up to 90 seconds (`--wait`, at most 300). [How each agent listens](harnesses.md#how-each-harness-listens).
 
+## Committing the draft
+
+While you review your own branch, the page follows the working tree. Each save shows in the commit it belongs to, marked as draft, and nothing is committed. **Commit**, in the header, turns that into commits:
+
+- your branch gets one new commit, "Apply review fixes", made through your commit hooks;
+- `<branch>-split` gets the page's commits, with each fix inside the commit it belongs to.
+
+The dialog asks what the page cannot answer. Lines in no commit yet go into the commit you pick, or a new one with your message. A file the page only names, such as a binary or a submodule, is committed or left out as you say. A file git does not know is left out, or `git add` it first. A file you took out with `git rm --cached` is committed as removed and stays on your disk. If the draft changes while the dialog is open, it says what changed and waits for you to look.
+
+follow-me commits what was on the page when you pressed, and checks every commit against it before it moves anything. It stops, says why and leaves your branch and index as they were when a file was saved since, a hook rewrote or refused the commit, you switched branches or started a merge meanwhile, the branch has a commit by someone else, a file would no longer parse, or `<branch>-split` is checked out or holds commits it did not write. **Try again** keeps your answers. If only the split could not be written, the branch keeps its commit and **Try again** writes the split.
+
+You can commit in the middle of a review and carry on. The page then marks only what is new. Committing needs git 2.36 or newer, which can run your hooks on their own.
+
 ## A second round
 
-Each `apply` saves the draft as a new plan version. When your agent changes the code and runs `follow-me`, unchanged hunks keep their commits, the open page moves to the new code, and your threads come with it. The next draft answers each comment as `addressed`, `declined`, `deferred` or, for a question, `answered`.
+Each `apply` saves the draft as a new plan version. A rebase, a merge or `follow-me extract` moves the review to the new code: unchanged hunks keep their commits and your threads come with them. The next draft answers each comment as `addressed`, `declined`, `deferred` or, for a question, `answered`. Commits added on top of the branch while the page shows the working tree do not move the review, since the page already shows their content.
 
 ## The server, and what stays on disk
 

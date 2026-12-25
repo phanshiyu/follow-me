@@ -135,7 +135,7 @@ export function start(cwd: string, env: NodeJS.ProcessEnv, port: number, bin = B
 
 /** A branch of one commit over `base`, planned and open on the review server. */
 export async function review(
-  t: TestContext,
+  t: Pick<TestContext, "after">,
   base: Files,
   work: Files,
   options: ReviewOptions = {},

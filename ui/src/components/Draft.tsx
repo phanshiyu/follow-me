@@ -1,19 +1,18 @@
 // What the page says about the working draft: how much of it there is, which files hold it, what
 // is only named, and where the latest save landed when that is off screen.
 
-import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "../lib/api.ts";
 import { composeComment, type Draft } from "../lib/compose.ts";
-import type { Move } from "../lib/draft.ts";
 import { sameList } from "../lib/external.ts";
 import { homeless, type Lost, pickedIn } from "../lib/homeless.ts";
 import { listDrafts } from "../lib/storage.ts";
 import { ago } from "../lib/time.ts";
 import { useNow } from "../lib/useNow.ts";
 import type { DraftName } from "../lib/wire.ts";
-import { chromePx, scrollToCommit, usePageActions, usePageSelect } from "../page.tsx";
+import { chromePx, usePageActions, usePageSelect } from "../page.tsx";
 import { answersOf, useActions, useReviewSelect } from "../store.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { Tip } from "./Gate.tsx";
@@ -60,7 +59,7 @@ export function DraftPill() {
   );
 }
 
-const WHY: Readonly<Record<DraftName["why"], string>> = {
+export const WHY: Readonly<Record<DraftName["why"], string>> = {
   untracked: "not tracked by git",
   secret: "looks like it holds a secret",
   binary: "binary",
@@ -71,6 +70,8 @@ const WHY: Readonly<Record<DraftName["why"], string>> = {
   unreadable: "could not be read",
   "not-shown": "no lines to show",
   mode: "executable bit changed",
+  removed: "removed from git, kept on disk",
+  submodule: "submodule at another commit",
 };
 
 /** Files of the working tree that are named and never shown. */
@@ -134,7 +135,7 @@ function closest(): { element: Element; by: number } | null {
   return places.sort((a, b) => Math.abs(a.by) - Math.abs(b.by))[0] ?? null;
 }
 
-const glide = (element: Element | null | undefined) => {
+export const glide = (element: Element | null | undefined) => {
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   element?.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
 };
@@ -184,54 +185,6 @@ function ChangedElsewhere() {
       <Arrow aria-hidden />
       Changed {where}
     </Button>
-  );
-}
-
-/**
- * Lines the reader had seen that are now in another commit, said under the header where they are
- * looking. The strip lies over the page, so it moves nothing and covers no box in the margin.
- */
-export function MovedLines() {
-  const moved = useReviewSelect((view) => view.shown.moved);
-  const [dismissed, setDismissed] = useState<readonly Move[] | null>(null);
-  if (moved.length === 0 || moved === dismissed) return null;
-  const show = (move: Move) => {
-    scrollToCommit(move.commit);
-    const [line] = move.lines;
-    requestAnimationFrame(() =>
-      glide(
-        line &&
-          document.querySelector(
-            `#commit-${move.commit + 1} [data-path="${CSS.escape(line.path)}"] [data-rid="${CSS.escape(line.id)}"]`,
-          ),
-      ),
-    );
-    setDismissed(moved);
-  };
-  return (
-    <section
-      aria-label="Lines that moved"
-      className="banner-in absolute inset-x-0 top-full flex min-h-8 flex-wrap items-center justify-center gap-x-4 gap-y-1 border-border border-b bg-background px-4 py-1 text-ui"
-    >
-      {moved.map((move) => (
-        <span key={move.commit} className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate font-serif text-[15px] italic">
-            {plural(move.lines.length, "line")} now in commit {move.commit + 1} · {move.title}
-          </span>
-          <Button variant="text" size="xs" onClick={() => show(move)}>
-            Show
-          </Button>
-        </span>
-      ))}
-      <button
-        type="button"
-        aria-label="Dismiss"
-        className="shrink-0 text-muted-foreground hover:text-foreground"
-        onClick={() => setDismissed(moved)}
-      >
-        <XIcon aria-hidden className="size-3.5" />
-      </button>
-    </section>
   );
 }
 

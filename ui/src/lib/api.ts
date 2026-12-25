@@ -1,5 +1,13 @@
 import type { Coverage } from "./coverage.ts";
-import type { Candidate, NewComment, ReportItem, Severity, State, WireComment } from "./wire.ts";
+import type {
+  Candidate,
+  FinishRequest,
+  NewComment,
+  ReportItem,
+  Severity,
+  State,
+  WireComment,
+} from "./wire.ts";
 
 /** "/s/<id>": every session API sits under it, and the page is served at its root. */
 export const sessionPrefix = /^\/s\/[^/]+/.exec(location.pathname)?.[0] ?? "";
@@ -74,6 +82,10 @@ export const api = {
     }),
   resolve: (id: string, resolved: boolean) =>
     call<unknown>("POST", "/api/resolved", { comment: id, resolved }),
+  /** Commits the draft as the page shows it; how it goes comes on the stream. */
+  finish: (request: FinishRequest) => call<unknown>("POST", "/api/finish", request),
+  /** Writes the split a finish could not, committing nothing. */
+  split: () => call<unknown>("POST", "/api/split"),
   submit: (summary: string) =>
     call<unknown>("POST", "/api/submit", summary.trim() === "" ? {} : { summary }),
   exclude: (id: string, excluded: boolean) =>

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { link, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { copyFile, link, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isFileMode, isRepoPath, isSha, neededBlobs, parseDiff, splitLines } from "./diff.ts";
 import type { ValidPlan } from "./plan.ts";
@@ -514,6 +514,8 @@ export async function writeBranch(
     readonly force: boolean;
     /** commit-tree is plumbing and ignores commit.gpgsign, so the caller resolves it. */
     readonly sign: boolean;
+    /** Told what the branch is about to hold, and what it holds now, before it moves. */
+    readonly moving?: (head: Sha, before: Sha | null) => void;
   },
 ): Promise<WriteResult> {
   const ref = `refs/heads/${opts.name}`;
@@ -591,6 +593,7 @@ export async function writeBranch(
       }
     }
     await adoptObjects(dir, objects);
+    opts.moving?.(head, current);
     await git(repo, ["update-ref", "-m", "follow-me apply", ref, head, current ?? zero]);
     return { kind: current === null ? "created" : "updated", branch: opts.name, head, commits };
   } finally {
@@ -773,4 +776,324 @@ export async function treeState(
     throw error;
   }
   return "ok";
+}
+
+/** Whether `head` is `base` with only plain commits on top: no rewrite and no merge. */
+export async function isPlainDescendant(repo: string, base: Sha, head: Sha): Promise<boolean> {
+  try {
+    await look(repo, ["merge-base", "--is-ancestor", base, head]);
+  } catch (error) {
+    if (error instanceof GitError && error.status === 1) return false;
+    throw error;
+  }
+  const merges = await look(repo, ["rev-list", "--count", "--merges", `${base}..${head}`]);
+  return merges.toString("utf8").trim() === "0";
+}
+
+/** A commit hook said no, or rewrote what was about to be committed. */
+export class HookError extends Error {
+  override readonly name = "HookError";
+}
+
+/** Long enough for a hook that runs tests; one that hangs is stopped. */
+const HOOK_TIMEOUT_MS = 600_000;
+const HOOK_SAID = 1_000;
+
+/** Runs a hook of the repository as `git commit` would, doing nothing when there is none. */
+async function runHook(
+  repo: string,
+  name: string,
+  env: Record<string, string>,
+  args: readonly string[] = [],
+): Promise<void> {
+  try {
+    await git(repo, ["hook", "run", "--ignore-missing", name, "--", ...args], {
+      env: { GIT_EDITOR: ":", ...env },
+      timeout: HOOK_TIMEOUT_MS,
+    });
+  } catch (error) {
+    if (!(error instanceof GitError)) throw error;
+    const said = error.message.slice(error.message.indexOf(": ") + 2);
+    throw new HookError(`your ${name} hook failed: ${said.slice(-HOOK_SAID)}`);
+  }
+}
+
+const latin1List = (paths: readonly RepoPath[]): Buffer =>
+  Buffer.from(paths.map((p) => `${p}\0`).join(""), "latin1");
+
+export type DraftCommitting = {
+  /** The commit to build on. */
+  readonly head: Sha;
+  /** The files to take from the working tree; every other file stays as `head` has it. */
+  readonly paths: readonly RepoPath[];
+  /** The files to take out of git, whether or not they are still on disk. */
+  readonly removed: readonly RepoPath[];
+  /** Files that keep this mode whatever the working tree's executable bit says. */
+  readonly modes: ReadonlyMap<RepoPath, "100644" | "100755">;
+  readonly message: string;
+  readonly sign: boolean;
+};
+
+/** A finish's own folder in the git folder, named for the process so a dead one's can be told. */
+const SCRATCH = /^follow-me-finish-([0-9]+)-/;
+
+function scratchDir(gitDir: string): Promise<string> {
+  return mkdtemp(join(gitDir, `follow-me-finish-${process.pid}-`));
+}
+
+/**
+ * A commit of `head` plus these files of the working tree, after the repository's commit hooks, or
+ * `head` itself when that changes nothing. It goes through an index of its own and moves no ref, so
+ * a hook that refuses or rewrites it leaves the branch and the index as they were.
+ */
+export async function commitDraft(repo: string, draft: DraftCommitting): Promise<Sha> {
+  const gitDir = await gitDirOf(repo);
+  const scratch = await scratchDir(gitDir);
+  try {
+    const env = { GIT_INDEX_FILE: join(scratch, "index") };
+    const written = () => gitText(repo, ["write-tree"], { env });
+    const update = async (flags: readonly string[], paths: readonly RepoPath[]) => {
+      if (paths.length === 0) return;
+      await git(repo, ["update-index", ...flags, "-z", "--stdin"], {
+        input: latin1List(paths),
+        env,
+      });
+    };
+    await git(repo, ["read-tree", draft.head], { env });
+    await update(["--add", "--remove"], draft.paths);
+    await update(["--force-remove"], draft.removed);
+    for (const [mode, flag] of [
+      ["100644", "--chmod=-x"],
+      ["100755", "--chmod=+x"],
+    ] as const) {
+      await update(
+        [flag],
+        [...draft.modes].flatMap(([path, is]) => (is === mode ? [path] : [])),
+      );
+    }
+    const staged = await written();
+    if (staged === (await treeOf(repo, draft.head))) return draft.head;
+    await runHook(repo, "pre-commit", env);
+    const hooked = await written();
+    if (hooked !== staged) {
+      const changed = await git(repo, ["diff-tree", "-r", "-z", "--name-only", staged, hooked]);
+      const names = [...pathList(changed)].join(", ");
+      throw new HookError(
+        `your pre-commit hook changed ${names} while committing, so nothing was committed. ` +
+          "If it wrote that to your files, the page now shows it: look, then finish again",
+      );
+    }
+    const messageFile = join(scratch, "message");
+    await writeFile(messageFile, `${draft.message}\n`);
+    await runHook(repo, "prepare-commit-msg", env, [messageFile, "message"]);
+    await runHook(repo, "commit-msg", env, [messageFile]);
+    const sign = draft.sign ? "-S" : "--no-gpg-sign";
+    const commit = await gitText(repo, [
+      "commit-tree",
+      staged,
+      "-p",
+      draft.head,
+      sign,
+      "-F",
+      messageFile,
+    ]);
+    return toSha(commit, "commit-tree");
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+/** The branch is no longer as the commit was made for, so nothing is written. */
+export class MoveRefusedError extends Error {
+  override readonly name = "MoveRefusedError";
+}
+
+/** Refuses unless `branch` is still checked out at `head` with nothing under way. */
+export async function checkStill(repo: string, branch: string, head: Sha): Promise<void> {
+  const gitDir = await gitDirOf(repo);
+  if (UNDER_WAY.some((name) => existsSync(join(gitDir, name)))) {
+    throw new MoveRefusedError("a merge, rebase or cherry-pick is in progress");
+  }
+  if ((await headOf(repo, gitDir)) !== `refs/heads/${branch}`) {
+    throw new MoveRefusedError("another branch is checked out");
+  }
+  if ((await branchHead(repo, branch)) !== head) {
+    throw new MoveRefusedError("the branch moved while committing; look again, then finish");
+  }
+}
+
+const sameFile = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map((path) => statSync(path, { bigint: true, throwIfNoEntry: false }));
+  return x !== undefined && y !== undefined && x.ino === y.ino && x.dev === y.dev;
+};
+
+/**
+ * Takes index.lock as git itself does, so that no checkout, merge or commit runs until it is let
+ * go. The lock is a link to a file in the scratch folder, which tells it from anyone else's.
+ */
+async function holdIndex<T>(gitDir: string, scratch: string, held: () => Promise<T>): Promise<T> {
+  const lock = join(gitDir, "index.lock");
+  const mine = join(scratch, "lock");
+  await writeFile(mine, "");
+  try {
+    await link(mine, lock);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+    throw new MoveRefusedError("git is busy in this repository; try again");
+  }
+  try {
+    return await held();
+  } finally {
+    if (sameFile(mine, lock)) await rm(lock, { force: true });
+    await rm(mine, { force: true });
+  }
+}
+
+type BranchMove = { readonly branch: string; readonly from: Sha; readonly to: Sha };
+
+async function updateBranch(repo: string, move: BranchMove): Promise<void> {
+  const ref = `refs/heads/${move.branch}`;
+  try {
+    await git(repo, ["update-ref", "-m", "commit: follow-me finish", ref, move.to, move.from]);
+  } catch (error) {
+    if (!(error instanceof GitError)) throw error;
+    if ((await branchHead(repo, move.branch)) === move.from) throw error;
+    throw new MoveRefusedError("the branch moved while committing; look again, then finish");
+  }
+}
+
+/**
+ * Takes back a commit the repository's post-commit hook rewrote into something the reader has not
+ * seen: the branch and the index return to what they were before the finish.
+ */
+async function takeBack(repo: string, scratch: string, move: BranchMove): Promise<void> {
+  const gitDir = await gitDirOf(repo);
+  await holdIndex(gitDir, scratch, async () => {
+    await checkStill(repo, move.branch, move.from);
+    await updateBranch(repo, move);
+    await rename(join(scratch, "old"), join(gitDir, "index"));
+  });
+}
+
+/**
+ * Moves a branch to a commit made by commitDraft, brings the index up to it for the files it took,
+ * and runs post-commit. The branch and the index change together or not at all: the index is held
+ * locked, everything is checked under the lock, and a note in the scratch folder lets
+ * recoverFinish complete a move that was cut off. Answers with the commit the branch ends on, which
+ * a hook may have reworded.
+ */
+export async function moveBranch(
+  repo: string,
+  move: BranchMove,
+  paths: readonly RepoPath[],
+): Promise<Sha> {
+  const gitDir = await gitDirOf(repo);
+  const scratch = await scratchDir(gitDir);
+  const index = join(gitDir, "index");
+  try {
+    await holdIndex(gitDir, scratch, async () => {
+      await checkStill(repo, move.branch, move.from);
+      const next = join(scratch, "new");
+      await copyFile(index, join(scratch, "old"));
+      await copyFile(index, next);
+      await git(repo, ["reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul", move.to], {
+        input: latin1List(paths),
+        env: { GIT_LITERAL_PATHSPECS: "1", GIT_INDEX_FILE: next },
+      });
+      await writeFile(join(scratch, "move.json"), JSON.stringify(move));
+      await updateBranch(repo, move);
+      await rename(next, index);
+    });
+    // git ignores what post-commit returns, the commit being made already.
+    await runHook(repo, "post-commit", {}).catch(() => {});
+    return await settledOn(repo, scratch, move);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+/** Where the branch stands after post-commit, which may have rewritten the commit. */
+async function settledOn(repo: string, scratch: string, move: BranchMove): Promise<Sha> {
+  const now = await branchHead(repo, move.branch);
+  // A commit added on top leaves this one as it was made.
+  if (now === null || (await isPlainDescendant(repo, move.to, now))) return move.to;
+  if ((await treeOf(repo, now)) === (await treeOf(repo, move.to))) return now;
+  await takeBack(repo, scratch, { branch: move.branch, from: now, to: move.from });
+  throw new MoveRefusedError(
+    "your post-commit hook changed the commit into one the page had not shown, so it was taken back",
+  );
+}
+
+/** The move a finish noted before making it, or null when the note is missing or not one. */
+function notedMove(path: string): BranchMove | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+  if (typeof raw !== "object" || raw === null) return null;
+  if (!("branch" in raw && "from" in raw && "to" in raw)) return null;
+  const { branch, from, to } = raw;
+  if (typeof branch !== "string" || typeof from !== "string" || typeof to !== "string") return null;
+  return isSha(from) && isSha(to) ? { branch, from, to } : null;
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
+}
+
+/**
+ * Clears up after finishes whose process died. A move cut off after the branch moved gets its
+ * index; one cut off before changes nothing. Either way the lock and the folder go.
+ */
+export async function recoverFinish(repo: string): Promise<void> {
+  const gitDir = await gitDirOf(repo);
+  for (const name of await readdir(gitDir)) {
+    const pid = Number(SCRATCH.exec(name)?.[1]);
+    if (!Number.isInteger(pid) || alive(pid)) continue;
+    const scratch = join(gitDir, name);
+    const lock = join(gitDir, "index.lock");
+    if (sameFile(join(scratch, "lock"), lock)) {
+      const move = notedMove(join(scratch, "move.json"));
+      const next = join(scratch, "new");
+      if (move !== null && existsSync(next) && (await branchHead(repo, move.branch)) === move.to) {
+        await rename(next, join(gitDir, "index"));
+      }
+      await rm(lock, { force: true });
+    }
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+/** The version of git here, as it says it: "2.36.0". */
+export async function gitVersion(repo: string): Promise<string> {
+  const said = await gitText(repo, ["version"]);
+  return /[0-9]+\.[0-9]+(\.[0-9]+)?/.exec(said)?.[0] ?? said;
+}
+
+/** Authors of the commits past `base` who are not the user, by email. */
+export async function otherAuthors(repo: string, base: Sha, tip: Sha): Promise<string[]> {
+  const me = await gitText(repo, ["config", "--default=", "user.email"]);
+  const authors = await gitText(repo, ["log", "--format=%ae", `${base}..${tip}`]);
+  return [...new Set(authors.split("\n").filter((email) => email !== "" && email !== me))];
+}
+
+/** The commit checked out in a submodule, or null when none is checked out there. */
+export async function submoduleHead(repo: string, path: RepoPath): Promise<Sha | null> {
+  // A name git's arguments cannot carry is left to the index to tell of.
+  const inside = join(repo, Buffer.from(path, "latin1").toString("utf8"));
+  // Without its own .git, git would answer for the repository around it.
+  if (!existsSync(join(inside, ".git"))) return null;
+  try {
+    return toSha((await look(inside, ["rev-parse", "HEAD"])).toString("utf8").trim(), path);
+  } catch (error) {
+    if (error instanceof GitError) return null;
+    throw error;
+  }
 }

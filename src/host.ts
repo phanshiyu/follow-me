@@ -43,8 +43,10 @@ import {
   isAlive,
   keepLineage,
   openSessionAt,
+  type Session,
   SessionFileError,
   SessionLockedError,
+  type StoredPlan,
   sessionComments,
   slugOf,
   withLineage,
@@ -137,10 +139,21 @@ export function packageVersion(): string {
   throw new Error("cannot find the package.json of follow-me");
 }
 
+/**
+ * Asks the server on this port over a connection of its own. One kept from an earlier call may be
+ * closing under it, as after a sleep or a long synchronous step, and the request would be lost: a
+ * reply cannot safely be sent twice, and a new loopback connection costs next to nothing.
+ */
+function ask(port: number, path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set("connection", "close");
+  return fetch(loopbackUrl(port, path), { ...init, headers });
+}
+
 /** What the follow-me server on this port says of itself, or null for anything else. */
 async function health(port: number): Promise<{ pid: number; version: string | null } | null> {
   try {
-    const res = await fetch(loopbackUrl(port, "/api/health"), {
+    const res = await ask(port, "/api/health", {
       signal: AbortSignal.timeout(1_000),
     });
     const body: unknown = await res.json();
@@ -223,18 +236,30 @@ function removeRecord(dir: string, pid: number): void {
   if (readServerRecord(dir)?.pid === pid) rmSync(join(dir, RECORD), { force: true });
 }
 
+/**
+ * The plan a session is to show when asked for `asked`: the newest one when `asked` is for commits
+ * the session has left, as after a finish that was cut off before its page moved.
+ */
+function current(session: Session, asked: StoredPlan): StoredPlan {
+  const latest = session.plans().at(-1);
+  const left = asked.file.tip !== session.anchor.tip;
+  return left && latest?.file.tip === session.anchor.tip ? latest : asked;
+}
+
 async function loadHosted(
   registration: Registration,
   held: Loaded["release"] | null,
 ): Promise<Loaded> {
-  const { dir, mode, version, hash, lockToken } = registration;
+  const { dir, mode, version: wanted, hash, lockToken } = registration;
   try {
     const session = await openSessionAt(dir);
     const branch = session.anchor.branch;
-    const stored = session.plans().find((p) => p.version === version);
-    if (stored === undefined || stored.hash !== hash) {
-      throw new RegistrationError(`${branch} has no plan v${version} with hash ${hash}`);
+    const asked = session.plans().find((p) => p.version === wanted);
+    if (asked === undefined || asked.hash !== hash) {
+      throw new RegistrationError(`${branch} has no plan v${wanted} with hash ${hash}`);
     }
+    const stored = current(session, asked);
+    const { version } = stored;
     // Each mode has its own slot, so a walk can follow the author's review of the same plan.
     const reviewed = mode === "walk" ? session.walkReviews() : session.reviews();
     if (reviewed.some((r) => r.version === version)) {
@@ -410,7 +435,7 @@ export async function spawnDetached(dir: string, port: number | undefined): Prom
 }
 
 async function call(port: number, method: string, path: string, body?: unknown): Promise<unknown> {
-  const res = await fetch(loopbackUrl(port, path), {
+  const res = await ask(port, path, {
     method,
     headers: { "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -609,8 +634,9 @@ export async function followEvents(
   onEvent: (event: ServerEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(
-    loopbackUrl(port, `${summary.url}api/events/stream?since=${Number(since)}&agent=1`),
+  const res = await ask(
+    port,
+    `${summary.url}api/events/stream?since=${Number(since)}&agent=1`,
     signal === undefined ? {} : { signal },
   );
   if (!res.ok || res.body === null) {
@@ -678,9 +704,18 @@ export async function fetchReport(
   summary: HostedSummary,
   format: "markdown" | "json" = "markdown",
 ): Promise<string> {
-  const res = await fetch(loopbackUrl(port, `${summary.url}api/report?format=${format}`));
+  const res = await ask(port, `${summary.url}api/report?format=${format}`);
   if (!res.ok) throw new RegistrationError(`GET api/report failed with ${res.status}`);
   return res.text();
+}
+
+/** Whether the page shows work of the tree that no commit of the review holds. */
+export async function draftShown(port: number, summary: HostedSummary): Promise<boolean> {
+  const state = await call(port, "GET", `${summary.url}api/state`);
+  const draft = isFields(state) ? state["draft"] : undefined;
+  if (!isFields(draft)) return false;
+  const { files, names } = draft;
+  return [files, names].some((some) => Array.isArray(some) && some.length > 0);
 }
 
 export async function listSessions(port: number): Promise<readonly HostedSummary[]> {
@@ -699,7 +734,7 @@ export function sessionUrl(port: number, summary: HostedSummary): string {
 /** Whether the server on this port still serves the session's state; a gone server serves none. */
 export async function stillHosted(port: number, summary: HostedSummary): Promise<boolean> {
   try {
-    const res = await fetch(loopbackUrl(port, `${summary.url}api/state`), {
+    const res = await ask(port, `${summary.url}api/state`, {
       signal: AbortSignal.timeout(2_000),
     });
     await res.body?.cancel();

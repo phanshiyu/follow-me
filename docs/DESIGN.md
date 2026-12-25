@@ -813,8 +813,8 @@ answer is left alone, since its lock cannot be taken.
 
 ## Live update after a code change
 
-The reviewer flags "change X" on some rows; the comment reaches the listening agent at once. The agent
-edits the original branch, commits, and runs `follow-me`. The tip has moved, so:
+When the branch moves other than by commits on top of a working draft (see "The live working draft"),
+as after a rebase, a merge or `follow-me extract`, the next `follow-me` carries the plan over:
 
 1. `openFresh` re-extracts into the same session: new anchor and diff, plans and reviews kept.
 2. `sinceLastPlan` loads the latest plan's own diff from its `base` and `tip` and runs
@@ -895,10 +895,9 @@ the review ends, whichever page is showing, so it outlasts the server.
 
 ## The live working draft
 
-Being built in steps. During a review of the author's own branch the page shows the working tree:
-a save appears in the commit it belongs to, marked as draft, with no commit, plan or check first. The
-commit that writes the draft as the page shows it is not built yet, so the agent still commits each
-fix and runs `follow-me`, as before.
+During a review of the author's own branch the page shows the working tree: a save appears in the
+commit it belongs to, marked as draft, with no commit, plan or check first. The reader turns the draft
+into commits from the page ("Finishing", below).
 
 **Why a plan has to store lines.** git's diff of base and tip cannot always say what the page shows.
 Take base `A B C D`, where commit 1 deletes B, commit 2 deletes C, and both lines are then put back
@@ -979,3 +978,31 @@ load before it owns the record. A deliberate stop removes the list.
 stops it, writes that list and starts its own on the same port, under `upgrade.lock` so that no other
 call starts a server without the list meanwhile. A newer server is left running.
 
+**Finishing.** `POST /api/finish` carries what the reader answered and the number of the draft they
+read, which changes with every change of files, names or commits. The page sends the number it had
+when the dialog opened. `finish.ts` runs it in the server: the tree is read once more into a copy of
+the draft that nothing changes afterwards, and another number refuses. Everything after is held
+against that copy, never against the disk. The files the page shows are staged into an index of
+their own on top of the branch's head, `pre-commit` and the message hooks run on it, and a commit that
+a hook rewrote is refused. The new commit is then held against the page: it differs from the planned
+tip only where the page shows, each drafted file has the page's bytes, and each file taken by name
+looks as it did. `draftPlan` builds the next plan from the rows, loose lines where the reader said,
+and every commit's content is read off that plan and compared with the rows. New parse errors refuse.
+
+**Moving the branch.** `index.lock` is held, as git holds it, so no checkout or merge can run. Under
+the lock the branch, its head and any operation under way are checked again, the next index is made
+beside the real one, the ref moves by compare and swap and the index is renamed into place. A note in
+the finish's folder in the git folder says what was moving: the next follow-me completes or undoes a
+move whose process died, and clears the folder. A `post-commit` hook that only rewords the commit is
+kept; one that changes its content has the commit taken back.
+
+Only then does the page swap and the split get written. A failure here says the branch has the commit,
+and `POST /api/split` writes the split alone.
+
+Committing needs git 2.36 for `git hook run`. It is refused when the branch holds commits by someone
+else since the review began, because the split is written under one name.
+
+An agent that commits anyway, from habit or an older skill, changes nothing on the page. While a draft
+is open, plain commits on top of the reviewed tip leave the session where it is, and finishing then
+adds only what the head lacks, or nothing. A rebase or a merge is no plain commit and re-plans as
+before. The branch keeps one commit per finish; rewriting it to match the split is not done.

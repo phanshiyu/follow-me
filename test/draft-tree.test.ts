@@ -109,7 +109,7 @@ test("once the page moves to a new plan, the draft is drawn over that plan", asy
   );
 });
 
-test("a file taken out of the index is named only, whatever the tip has of it", async (t) => {
+test("a file taken out of the index is never read, whatever the tip has of it", async (t) => {
   const r = await review(t, plain.base, {
     ...plain.work,
     ".env": "TOKEN=placeholder\n",
@@ -121,7 +121,13 @@ test("a file taken out of the index is named only, whatever the tip has of it", 
   r.repo.write(".env", `TOKEN=${SECRET}\n`);
   r.repo.write("config.js", `export const token = '${SECRET}';\n`);
   const draft = await draftOf(r, (d) => d.names.length >= 3);
-  assert.deepEqual(names(draft), [".env untracked", ".gitignore untracked", "config.js untracked"]);
+  assert.deepEqual(names(draft), [".env removed", ".gitignore untracked", "config.js removed"]);
+  // The branch added both files, so removing them leaves their commit nothing of either. The
+  // secret-named one is not even drafted.
+  assert.deepEqual(
+    draft.files.map((f) => [f.path, f.units.length]),
+    [["config.js", 0]],
+  );
   await neverSent(r, page.heard());
 });
 

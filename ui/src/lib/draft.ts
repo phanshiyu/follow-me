@@ -28,6 +28,7 @@ export type PageDraft = {
   readonly names: readonly DraftName[];
   readonly more: number;
   readonly rev: number;
+  readonly content: number;
   readonly places: Readonly<Record<string, CommentPlace>>;
 };
 
@@ -390,7 +391,9 @@ export function nextSlice(
     const said = next ?? (held === undefined ? undefined : saidBy(held));
     return said === undefined ? [] : [{ ...said, refs }];
   });
-  return { ...target, commits, files };
+  // Not yet the draft the server counted, so a commit asked for now is refused, not guessed at.
+  const content = before.draft?.content ?? -1;
+  return { ...target, commits, files, content };
 }
 
 /** The plan and the draft as one, given what was shown before. */

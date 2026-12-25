@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { isRepoPath, isSha, splitLines } from "../src/diff.ts";
 import { MAX_FILE_LINES, plainRows, stepRows, storedText, unreadable } from "../src/draft.ts";
-import { type DraftPlan, draftPlan, plannedRows } from "../src/draft-plan.ts";
+import { type DraftPlan, differsFromPage, draftPlan, plannedRows } from "../src/draft-plan.ts";
 import { loadDiff, treeFiles, writeBranch } from "../src/git.ts";
 import { serializePlanFile, type ValidPlan, validatePlan } from "../src/plan.ts";
 import { diffWithStored } from "../src/session.ts";
@@ -61,12 +61,15 @@ async function planned(t: TestContext, base: Files, tip: Files, takes: Takes): P
 
 type Finished = DraftPlan & {
   readonly plan: ValidPlan;
+  /** Where the written commits differ from a page that shows these rows. */
+  readonly rows: ReadonlyMap<RepoPath, FileRows>;
+  differs(rows?: ReadonlyMap<RepoPath, FileRows>): readonly string[];
   /** Each written commit's message and the content of a path in it, null when absent. */
   content(path: string): readonly (readonly [string, string | null])[];
 };
 
 /** Edits the branch, commits, and writes the draft's plan as commits on "split". */
-async function finish(from: Planned, edit: Files): Promise<Finished> {
+async function finish(from: Planned, edit: Files, into?: number): Promise<Finished> {
   const { repo, diff, plan } = from;
   repo.commit("fix", edit);
   const next = await loadDiff(repo.dir, "main", "feat");
@@ -80,7 +83,9 @@ async function finish(from: Planned, edit: Files): Promise<Finished> {
       old === undefined ? plainRows(path, now?.base?.lines ?? []) : plannedRows(plan, diff, old);
     rows.set(path, stepRows(start, start, splitLines(Buffer.from(content).toString("latin1"))));
   }
-  const made = draftPlan({ plan, diff, next, rows }, { unplaced: "Unplaced", dropEmpty: true });
+  const drafted = { plan, diff, next, rows };
+  const loose = into === undefined ? {} : { into };
+  const made = draftPlan(drafted, { unplaced: "Unplaced", dropEmpty: true, ...loose });
   const overlaid = await diffWithStored(repo.dir, next, made.file.files ?? []);
   const verdict = validatePlan(overlaid, serializePlanFile(made.file));
   assert.ok(verdict.ok, JSON.stringify(verdict.ok ? [] : verdict.issues));
@@ -104,6 +109,11 @@ async function finish(from: Planned, edit: Files): Promise<Finished> {
   return {
     ...made,
     plan: verdict.plan,
+    rows,
+    differs: (shown = rows) =>
+      differsFromPage({ ...drafted, rows: shown }, made, verdict.plan, into, new Set()).map(
+        (d) => `${d.path} in commit ${d.commit + 1}`,
+      ),
     content: (path) =>
       written.commits.map((sha, k) => [
         verdict.plan.commits[k]?.message ?? "",
@@ -308,4 +318,52 @@ test("reading a tree asks a partial clone for none of the blobs it lacks", async
   // With the remote gone, anything that would be fetched fails instead.
   source.cleanup();
   assert.deepEqual([...(await treeFiles(clone, tip)).keys()], ["f", "g"]);
+});
+
+test("lines in no commit go into the commit the reader picked", async (t) => {
+  const from = await planned(
+    t,
+    { f: "a\n", g: "b\n" },
+    { f: "a\none\n", g: "b\ntwo\n" },
+    { one: ["f"], two: ["g"] },
+  );
+  const done = await finish(from, { added: "new\n" }, 0);
+  assert.deepEqual(
+    done.file.commits.map((c) => c.message),
+    ["one", "two"],
+  );
+  assert.deepEqual(done.content("added"), [
+    ["one", "new\n"],
+    ["two", "new\n"],
+  ]);
+  assert.deepEqual(done.differs(), []);
+});
+
+test("lines in no commit make one of their own after the plan's", async (t) => {
+  const from = await planned(t, { f: "a\n" }, { f: "a\none\n" }, { one: ["f"] });
+  const done = await finish(from, { added: "new\n" });
+  assert.deepEqual(done.content("added"), [
+    ["one", null],
+    ["Unplaced", "new\n"],
+  ]);
+  assert.deepEqual(done.pages, [0, 1]);
+  assert.deepEqual(done.differs(), []);
+});
+
+test("a commit that would not be written as the page shows it is named", async (t) => {
+  const from = await planned(
+    t,
+    { f: "a\n", g: "b\n" },
+    { f: "a\none\n", g: "b\ntwo\n" },
+    { one: ["f"], two: ["g"] },
+  );
+  const done = await finish(from, { g: "b\ntwo\nthree\n" });
+  assert.deepEqual(done.differs(), []);
+  // The page shows the new line in the first commit; the plan puts it in the second.
+  const [path, file] = [...done.rows][0] ?? [];
+  assert.ok(path !== undefined && file !== undefined);
+  const moved = file.rows.map((row) =>
+    row.op === "+" && row.text === "three\n" ? { ...row, commit: 0 } : row,
+  );
+  assert.deepEqual(done.differs(new Map([[path, { ...file, rows: moved }]])), ["g in commit 1"]);
 });

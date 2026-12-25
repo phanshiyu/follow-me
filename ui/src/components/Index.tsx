@@ -376,7 +376,7 @@ export function Index() {
       aria-label="Index"
       className={cn(
         // On a phone the stack menu in the header is the navigator, and the code needs the width.
-        "sticky top-[var(--chrome-h,3.25rem)] flex max-sm:hidden h-[calc(100vh-var(--chrome-h,3.25rem))] shrink-0 flex-col border-border border-r bg-background",
+        "sticky top-[calc(var(--chrome-h,3.25rem)+var(--over-h,0px))] flex max-sm:hidden h-[calc(100vh-var(--chrome-h,3.25rem)-var(--over-h,0px))] shrink-0 flex-col border-border border-r bg-background",
         indexOpen ? "w-[264px]" : "w-11",
       )}
     >

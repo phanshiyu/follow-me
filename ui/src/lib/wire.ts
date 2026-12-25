@@ -10,6 +10,7 @@ import type {
   ConcernDecision,
   ConcernId,
   DraftState,
+  FinishStatus,
   OfferId,
   ProjectedCommit as PlanCommit,
   PlanVersion,
@@ -39,6 +40,8 @@ export type {
   DraftFrame,
   DraftName,
   DraftState,
+  FinishRequest,
+  FinishStatus,
   HunkLine,
   OfferId,
   PlacedConcern,
@@ -78,6 +81,8 @@ export type State = {
   /** The server's follow-me version, and the working draft; absent from an older server. */
   readonly app?: string;
   readonly draft?: DraftState | null;
+  /** How the last commit of the draft stands; absent from an older server. */
+  readonly finish?: FinishStatus | null;
   readonly comments: readonly WireComment[];
   readonly concerns: readonly ConcernDecision[];
   readonly resolved: readonly CommentId[];

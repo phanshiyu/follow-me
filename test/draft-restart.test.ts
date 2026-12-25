@@ -138,6 +138,20 @@ test("a server stopped on purpose forgets what was open", async (t) => {
   assert.equal(status, 404);
 });
 
+/** Waits for a server to answer on the port, which a new one takes a while to on a busy machine. */
+async function listening(port: number): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  const answers = () =>
+    fetch(`http://127.0.0.1:${port}/api/health`).then(
+      (response) => response.ok,
+      () => false,
+    );
+  while (!(await answers())) {
+    assert.ok(Date.now() < deadline, "no server came up");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 test("the list of open reviews waits for the ones being brought back", async (t) => {
   // Registered first so it runs first: a server cannot stop while its git waits on the pipe.
   let release = () => {};
@@ -161,7 +175,7 @@ test("the list of open reviews waits for the ones being brought back", async (t)
     rmSync(pipe, { force: true });
   };
   await r.crash();
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  await listening(port);
   let answer: unknown = null;
   const asked = fetch(`http://127.0.0.1:${port}/api/sessions`).then(async (response) => {
     answer = await response.json();

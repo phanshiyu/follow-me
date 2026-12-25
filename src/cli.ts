@@ -49,6 +49,7 @@ import {
 } from "./git.ts";
 import {
   currentServer,
+  draftShown,
   fetchCarried,
   fetchComments,
   fetchReport,
@@ -1307,6 +1308,9 @@ function evolveHandoff(
 }
 
 const STILL_WORKING = "the reviewer is still working";
+const UNCOMMITTED = "leave fixes uncommitted, for the user to commit from the page";
+const UNCOMMITTED_RULE =
+  "fixes show on the page as you save them: do not commit, and git add any new file";
 
 /**
  * The work left once the page of a frozen plan is up: parse its files, then write the split.
@@ -1840,13 +1844,19 @@ async function showNews(
       await sayUnwritten(session, version);
       // A submitted review is still open, and the reviewer may come back to it.
       const stay = !ended && wakingAgent() !== null ? `; page still open: ${again(session)}` : "";
-      next(`done; the user can port it with ${command(session, "report --json")}${stay}`);
+      const porting = command(session, "report --json");
+      // An ended review's page is gone, and its draft with it.
+      const drafted =
+        !ended && summary.mode === "split" && (await draftShown(port, summary).catch(() => false));
+      const fixes = drafted ? `; ${UNCOMMITTED}` : "";
+      next(`done; the user can port it with ${porting}${fixes}${stay}`);
       return 0;
     };
   }
   await sayUnanswered(session, open, news);
   if (more) return 0;
   sayChecks(session, version);
+  if (summary.mode === "split") say(UNCOMMITTED_RULE);
   const answer = 'reply <id> --body "<markdown>" [--diagram file]';
   next(
     blockedStep(session, version, cwd) ??
@@ -2026,6 +2036,12 @@ async function hook(): Promise<number> {
 async function entry(cwd: string, args: Args): Promise<number> {
   syncSkills(homedir(), say);
   const session = await openFresh(cwd, args);
+  if (session.ahead) {
+    say(
+      `${session.anchor.branch} has new commits, and the page still shows the working tree. ` +
+        "Do not commit: the user commits the draft from the page.",
+    );
+  }
   const hosted = (await openOnServer(session, null)) ?? (await revive(session));
   // Where the agent listens in the background, the listening lines below say what to fix.
   if ((await resume(session, hosted, args)) === "fix" && wakingAgent() === null) {
