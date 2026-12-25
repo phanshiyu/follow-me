@@ -207,12 +207,7 @@ function RunningHead({
         SHORT,
       )}
     >
-      <div
-        className={cn(
-          "pointer-events-auto flex h-full items-center gap-1",
-          stuck && "bg-background pl-2",
-        )}
-      >
+      <div className="pointer-events-auto flex h-full items-center gap-1 bg-background pl-2">
         {children}
       </div>
     </div>
