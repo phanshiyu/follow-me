@@ -18,6 +18,12 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { followable } from "../lib/anchorRows.ts";
@@ -32,6 +38,7 @@ import { sameList } from "../lib/external.ts";
 import { intraline, markChanged, pairChanges, type Range, type Span } from "../lib/highlight.ts";
 import { useNear } from "../lib/near.ts";
 import {
+  arrival,
   describeRows,
   FIRST_ROWS,
   foldContext,
@@ -59,6 +66,7 @@ import {
   snapshotRows,
   stepRow,
 } from "../lib/selection.ts";
+import { bareTitle } from "../lib/title.ts";
 import { around, onUnfold } from "../lib/unfold.ts";
 import { useSpans } from "../lib/useSpans.ts";
 import type { HunkLine, ProjectedCommit, TextHunk } from "../lib/wire.ts";
@@ -123,8 +131,83 @@ function intralineMarks(body: readonly HunkLine[], rows: readonly Row[]): Map<nu
   return marks;
 }
 
-function folded(count: number): string {
-  return `${count} line${count === 1 ? "" : "s"} arrive${count === 1 ? "s" : ""} in commit`;
+/**
+ * Lines that later commits bring, as one row. With one commit the row is the way to it, out of the
+ * Tab order since j and k reach it too. With several it opens the list of them, and takes a Tab
+ * stop, since no key reaches them one by one.
+ */
+function Fold({ row }: { row: Extract<Row, { kind: "fold" }> }) {
+  const { says, which } = arrival(row);
+  // A pick is followed once the menu has closed: a jump made before that loses its focus.
+  const picked = useRef<number | null>(null);
+  const label = (
+    <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
+      <ArrowDownIcon aria-hidden className="size-3" />
+      <span>
+        {says} <span className="text-ochre-ink tabular-nums">{which}</span>
+      </span>
+    </span>
+  );
+  // On a phone it stays in view beside long code, as the cards do.
+  const rule =
+    "fold-rule meta flex h-7 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)] max-sm:sticky max-sm:left-0 max-sm:w-[100cqw]";
+  if (row.commits.length === 1) {
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        title={`Go to commit ${row.commit + 1}`}
+        className={rule}
+        onClick={() => scrollToCommit(row.commit)}
+      >
+        {label}
+      </button>
+    );
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className={rule}>{label}</DropdownMenuTrigger>
+      <DropdownMenuContent
+        className="w-72"
+        onCloseAutoFocus={(event) => {
+          if (picked.current === null) return;
+          event.preventDefault();
+          scrollToCommit(picked.current);
+          picked.current = null;
+        }}
+      >
+        <FoldCommits
+          commits={row.commits}
+          onPick={(commit) => {
+            picked.current = commit;
+          }}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** The commits a fold names, each a way to it. Read only while the menu is open. */
+function FoldCommits({
+  commits,
+  onPick,
+}: {
+  commits: readonly number[];
+  onPick: (commit: number) => void;
+}) {
+  const all = useReviewSelect((view) => view.state.commits);
+  return commits.map((commit) => (
+    <DropdownMenuItem
+      key={commit}
+      className="items-baseline gap-2.5"
+      onSelect={() => onPick(commit)}
+    >
+      <span className="w-5 shrink-0 text-right text-ochre-ink tabular-nums">{commit + 1}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {bareTitle(all[commit]?.message ?? "")}
+      </span>
+    </DropdownMenuItem>
+  ));
 }
 
 /** A drawn thread takes the text column's width, inset from the code's edge. */
@@ -634,7 +717,7 @@ export const Hunk = memo(function Hunk({
                   type="button"
                   data-gap={row.edge ?? "middle"}
                   aria-label={opens < count ? `Show ${opens} of ${label}` : `Show ${label}`}
-                  className="fold-rule group/fold meta flex h-7 w-full items-center justify-center gap-2 font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+                  className="fold-rule group/fold meta flex h-7 w-full items-center justify-center gap-2 max-sm:sticky max-sm:left-0 max-sm:w-[100cqw] font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
                   onClick={() => openRows(opening(row))}
                 >
                   <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
@@ -646,25 +729,7 @@ export const Hunk = memo(function Hunk({
               );
             }
             if (row.kind === "fold") {
-              return (
-                // Out of the Tab order: j and k reach that commit, and the rows are the stops here.
-                <button
-                  key={`fold-${keys[row.lines[0] ?? 0]}`}
-                  type="button"
-                  tabIndex={-1}
-                  title={`Go to commit ${row.commit + 1}`}
-                  className="fold-rule meta flex h-7 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground"
-                  onClick={() => scrollToCommit(row.commit)}
-                >
-                  <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
-                    <ArrowDownIcon aria-hidden className="size-3" />
-                    {folded(row.lines.length)}{" "}
-                    <span className="font-serif text-[15px] text-ochre-ink italic oldstyle-nums">
-                      {row.commit + 1}
-                    </span>
-                  </span>
-                </button>
-              );
+              return <Fold key={`fold-${keys[row.lines[0] ?? 0]}`} row={row} />;
             }
             const line = hunk.body[row.line];
             if (line === undefined) return null;
@@ -833,7 +898,7 @@ export const Hunk = memo(function Hunk({
           {unshown > 0 ? (
             <button
               type="button"
-              className="fold-rule meta flex h-8 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+              className="fold-rule meta flex h-8 w-full items-center justify-center max-sm:sticky max-sm:left-0 max-sm:w-[100cqw] font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
               onClick={() => setLimit(cap + MORE_ROWS)}
             >
               <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">

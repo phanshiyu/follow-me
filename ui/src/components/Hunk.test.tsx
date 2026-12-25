@@ -202,6 +202,27 @@ test("rows an earlier commit wrote say so, and later lines fold into a row out o
   await expect.element(arrives).toHaveAttribute("tabindex", "-1");
 });
 
+test("the list of later commits opens, closes and takes focus to the one picked", async () => {
+  const changes = (index: number, taken: number[]) =>
+    aCommit(index, {
+      refs: [{ unit: aHunk().id, select: { kind: "lines", changes: taken } }],
+    });
+  await renderReview(aState({ commits: [changes(0, [0, 1]), changes(1, [2]), changes(2, [3])] }));
+  const folded = page.getByRole("button", { name: "2 lines arrive in commits 2–3" });
+  const element = folded.element();
+  if (!(element instanceof HTMLElement)) throw new Error("the row is an element");
+  element.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => page.getByRole("menuitem").all().length).toBe(2);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+  await expect.element(folded).toHaveFocus();
+
+  await userEvent.keyboard("{Enter}");
+  await page.getByRole("menuitem", { name: /Commit 3/ }).click();
+  await expect.element(page.getByRole("heading", { name: "Commit 3" })).toHaveFocus();
+});
+
 test("the hunk header names its lines in words and keeps the @@ form in the tooltip", async () => {
   await renderReview(aState());
   const header = guards().element().parentElement?.previousElementSibling;

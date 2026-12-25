@@ -6,7 +6,13 @@ import type { HunkLine, ProjectedCommit, TextHunk, Unit, UnitId } from "./wire.t
 
 export type Row =
   | { readonly kind: "line"; readonly line: number; readonly mine: boolean }
-  | { readonly kind: "fold"; readonly lines: readonly number[]; readonly commit: number };
+  | {
+      readonly kind: "fold";
+      readonly lines: readonly number[];
+      /** The first of the commits that bring these lines, and all of them in order. */
+      readonly commit: number;
+      readonly commits: readonly number[];
+    };
 
 export type LineNumber = { readonly old: number | null; readonly new: number | null };
 
@@ -37,7 +43,7 @@ export function ownersOf(
  * How a hunk reads in one commit. The commit's own lines are the change. Lines earlier commits
  * added are now part of the file and read as context; lines they removed are gone. Lines later
  * commits remove are still there as context, and lines later commits add fold into one row per
- * run and owner.
+ * run, however many commits bring it.
  */
 export function rowsOf(
   body: readonly HunkLine[],
@@ -58,11 +64,29 @@ export function rowsOf(
     }
     if (line.op === "-") return;
     const last = rows.at(-1);
-    if (last?.kind === "fold" && last.commit === owner) {
-      rows[rows.length - 1] = { ...last, lines: [...last.lines, i] };
-    } else rows.push({ kind: "fold", lines: [i], commit: owner });
+    if (last?.kind !== "fold") {
+      rows.push({ kind: "fold", lines: [i], commit: owner, commits: [owner] });
+      return;
+    }
+    const commits = last.commits.includes(owner)
+      ? last.commits
+      : [...last.commits, owner].sort((a, b) => a - b);
+    rows[rows.length - 1] = {
+      kind: "fold",
+      lines: [...last.lines, i],
+      commit: Math.min(last.commit, owner),
+      commits,
+    };
   });
   return rows;
+}
+
+/** "3 lines arrive in commit" and which: "4", "4–9", or "4–6, 9" with every gap told. */
+export function arrival(row: Extract<Row, { kind: "fold" }>): { says: string; which: string } {
+  const { lines, commits } = row;
+  const count = `${lines.length} line${lines.length === 1 ? " arrives" : "s arrive"}`;
+  const which = ranges(commits.map((c) => c + 1)).replaceAll("-", "–");
+  return { says: `${count} in commit${commits.length === 1 ? "" : "s"}`, which };
 }
 
 /** Unchanged rows folded away in one commit's reading, shown as one row that opens them. */

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { aCommit, aHunk, aState } from "../test/factories.ts";
 import {
+  arrival,
   commitStats,
   describeRows,
   foldContext,
@@ -15,7 +16,7 @@ import {
   scopeOf,
   wholeFile,
 } from "./rows.ts";
-import type { Unit, UnitId } from "./wire.ts";
+import type { HunkLine, Unit, UnitId } from "./wire.ts";
 
 test("a commit's own rows are the change, earlier ones context, later additions fold", () => {
   const hunk = aHunk();
@@ -24,7 +25,7 @@ test("a commit's own rows are the change, earlier ones context, later additions 
     { kind: "line", line: 0, mine: true },
     { kind: "line", line: 1, mine: true },
     { kind: "line", line: 2, mine: false },
-    { kind: "fold", lines: [3, 4], commit: 1 },
+    { kind: "fold", lines: [3, 4], commit: 1, commits: [1] },
     { kind: "line", line: 5, mine: false },
     { kind: "line", line: 6, mine: false },
   ]);
@@ -162,7 +163,21 @@ test("hunkTitle names the tip lines a commit shows, in words", () => {
 test("wholeFile is a new or deleted file whose rows are all the commit's own", () => {
   const added = aHunk({ body: [{ op: "+", text: "x\n", change: 0 }], changeCount: 1 });
   expect(wholeFile(added.body, [{ kind: "line", line: 0, mine: true }])).toBe("added");
-  expect(wholeFile(added.body, [{ kind: "fold", lines: [0], commit: 2 }])).toBeNull();
+  expect(wholeFile(added.body, [{ kind: "fold", lines: [0], commit: 2, commits: [2] }])).toBeNull();
   const hunk = aHunk();
   expect(wholeFile(hunk.body, [{ kind: "line", line: 0, mine: true }])).toBeNull();
+});
+
+test("lines that later commits bring, one after another, fold into one row naming them", () => {
+  const body = [0, 1, 2, 3].flatMap((change): HunkLine[] => [{ op: "+", text: "x\n", change }]);
+  const rows = rowsOf(body, [1, 2, 3, 4], 0);
+  expect(rows).toEqual([{ kind: "fold", lines: [0, 1, 2, 3], commit: 1, commits: [1, 2, 3, 4] }]);
+  const [fold] = rows;
+  expect(fold?.kind === "fold" && arrival(fold)).toEqual({
+    says: "4 lines arrive in commits",
+    which: "2–5",
+  });
+  // Commits with gaps between them are each still named.
+  const apart = rowsOf(body, [1, 2, 4, 6], 0)[0];
+  expect(apart?.kind === "fold" && arrival(apart).which).toBe("2–3, 5, 7");
 });
