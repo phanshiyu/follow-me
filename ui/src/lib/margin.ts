@@ -40,8 +40,8 @@ export type MarginLayout = {
   readonly tail: number;
 };
 
-/** Space between two stacked notes. */
-export const NOTE_GAP = 8;
+/** Space between two stacked notes, which have no box to keep them apart. */
+export const NOTE_GAP = 16;
 
 /**
  * Sets each note level with its row, or just under the note above when they would overlap, in

@@ -1,6 +1,7 @@
 %% follow-me browser contract (the review page). The CLI and server have their own: architecture.mmd.
-%% Solid arrow = allowed dependency. -->|test| = test code only. 7 components and one placeholder.
-%% The page reaches src/types.ts type-only, through ui/src/lib/wire.ts; driftwall follows that re-export.
+%% Solid arrow = allowed dependency. -->|test| = test code only. 8 components and one placeholder.
+%% The page reaches src/types.ts type-only, through ui/src/lib/wire.ts, and src/text.ts through
+%% ui/src/lib/bytes.ts; driftwall follows both re-exports.
 flowchart LR
   subgraph dev["Tooling and tests"]
     ui-tooling["ui-tooling: vite config and dev stub"]
@@ -19,6 +20,7 @@ flowchart LR
   subgraph foundation["Foundation"]
     ui-lib["ui-lib: page logic, hooks, API client, wire types"]
     types["types: domain types shared with the server"]
+    text["text: read git's bytes as text, shared with the server"]
   end
 
   %% map ui-tooling: ui/dev/, ui/vite.config.ts, ui/index.html
@@ -28,12 +30,14 @@ flowchart LR
   %% map ui-state: ui/src/store.tsx, ui/src/page.tsx
   %% map ui-lib: ui/src/lib/
   %% map types: src/types.ts
+  %% map text: src/text.ts
   %% map node-side: src/, bin/, scripts/, test/, .claude/
 
   %% packages ui-state: react
   %% packages ui-components: react, react-dom, radix-ui, lucide-react, class-variance-authority
   %% packages ui-lib: react, marked, mermaid, prismjs, dompurify, cn
   %% packages types:
+  %% packages text:
 
   ui-app --> ui-components
   ui-app --> ui-state
@@ -44,6 +48,9 @@ flowchart LR
   ui-state --> ui-lib
   ui-state --> types
   ui-lib --> types
+  ui-lib --> text
+  ui-components --> text
+  node-side --> text
   node-side --> types
   ui-tooling --> ui-app
   ui-tooling --> ui-lib

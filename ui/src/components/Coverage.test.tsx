@@ -211,9 +211,7 @@ test("an uncovered line says which run missed it and flags it as a missing test"
   await expect
     .element(details("src/lib.js", 5).getByText("The tests didn't run this line"))
     .toBeVisible();
-  await expect
-    .element(details("src/lib.js", 5).getByText(/^Run at b164dd3, 2026-10-2\d \d\d:\d5$/))
-    .toBeVisible();
+  await expect.element(details("src/lib.js", 5).getByText(/^Run at b164dd3, \S/)).toBeVisible();
   await details("src/lib.js", 5).getByRole("button", { name: "Flag as missing test" }).click();
 
   const box = page.getByRole("textbox", { name: "Flag line 5" });
@@ -313,7 +311,11 @@ test("a test outside the branch that the server previews peeks without a lookup"
           JSON.stringify({
             "test/guard_test.go::TestAssertNumber": {
               at: { path: "test/guard_test.go", start: 10, end: 14 },
-              preview: ["func TestAssertNumber(t *testing.T) {", "\tassertNumber(1) // ✓"],
+              preview: [
+                "func TestAssertNumber(t *testing.T) {",
+                "\tassertNumber(1) // ✓",
+                "\t// costs Â£",
+              ],
               lines: { "src/lib.js": [4] },
             },
           }),
@@ -331,6 +333,8 @@ test("a test outside the branch that the server previews peeks without a lookup"
     name: "Test of test/guard_test.go::TestAssertNumber at test/guard_test.go:10",
   });
   await expect.element(peek.getByText("// ✓")).toBeVisible();
+  // The server read it already, so words that look like bytes stay as they are.
+  await expect.element(peek.getByText("// costs Â£")).toBeVisible();
   expect(server.calls.some((c) => c.path.startsWith("/api/definition"))).toBe(false);
 });
 

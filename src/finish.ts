@@ -34,6 +34,7 @@ import {
   type Session,
 } from "./session.ts";
 import { checkSyntax, type SyntaxIssue } from "./syntax.ts";
+import { asText } from "./text.ts";
 import type {
   DraftName,
   DraftSnapshot,
@@ -86,7 +87,7 @@ const PAUSED = {
   rewritten: "the branch was rewritten under this review",
 } as const;
 
-const listed = (paths: readonly RepoPath[]): string => paths.join(", ");
+const listed = (paths: readonly RepoPath[]): string => paths.map(asText).join(", ");
 
 async function ableGit(root: string): Promise<void> {
   const version = await gitVersion(root);
@@ -136,7 +137,7 @@ function answered(snapshot: DraftSnapshot, request: FinishRequest): void {
     (n) => asks(n, snapshot) && !include.has(n.path) && !leaveOut.has(n.path),
   );
   if (open.length > 0) {
-    const each = open.map((n) => `${n.path} (${WHY[n.why] ?? n.why})`);
+    const each = open.map((n) => `${asText(n.path)} (${WHY[n.why] ?? n.why})`);
     throw new FinishRefusedError(
       `say whether these go in, since the page does not show their lines: ${each.join(", ")}`,
     );
@@ -300,7 +301,7 @@ async function nextPlan(
   const [wrong] = differsFromPage(drafted, made, verdict.plan, into, choice.include);
   if (wrong !== undefined) {
     throw new FinishRefusedError(
-      `commit ${wrong.commit + 1} would not hold ${wrong.path} as the page shows it`,
+      `commit ${wrong.commit + 1} would not hold ${asText(wrong.path)} as the page shows it`,
     );
   }
   return { made, plan: verdict.plan };
@@ -316,7 +317,7 @@ async function parsed(
   const fresh = issues.find((i) => !had.has(i.path));
   if (fresh !== undefined) {
     throw new FinishRefusedError(
-      `commit ${fresh.commit + 1} would not parse: ${fresh.path}: ${fresh.message}`,
+      `commit ${fresh.commit + 1} would not parse: ${asText(fresh.path)}: ${fresh.message}`,
     );
   }
   return issues;

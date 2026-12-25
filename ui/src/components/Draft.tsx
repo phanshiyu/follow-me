@@ -4,7 +4,9 @@
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { api } from "../lib/api.ts";
+import { asText } from "../lib/bytes.ts";
 import { composeComment, type Draft } from "../lib/compose.ts";
 import { sameList } from "../lib/external.ts";
 import { homeless, type Lost, pickedIn } from "../lib/homeless.ts";
@@ -44,7 +46,12 @@ export function DraftPill() {
           : `The page shows what it last read: ${paused}.`
       }
     >
-      <span role="status" aria-label="Working draft" className="draft-chip">
+      <span
+        role="status"
+        aria-label="Working draft"
+        // A phone's header has no room for the count beside Commit; the rows and the file say it.
+        className={cn("draft-chip", paused === null && "max-sm:sr-only")}
+      >
         {paused === null ? (
           <>
             {total} draft<span className="max-lg:sr-only">{total === 1 ? " line" : " lines"}</span>
@@ -85,8 +92,8 @@ export function DraftNames() {
       <ul className="space-y-0.5 text-ui">
         {names.map((name) => (
           <li key={`${name.path}|${name.why}`} className="flex min-w-0 items-baseline gap-2">
-            <span className="min-w-0 truncate font-mono text-[13px]" title={name.path}>
-              {name.path}
+            <span className="min-w-0 truncate font-mono text-[13px]" title={asText(name.path)}>
+              {asText(name.path)}
             </span>
             <span className="shrink-0 text-muted-foreground">{WHY[name.why]}</span>
           </li>
@@ -174,7 +181,7 @@ function ChangedElsewhere() {
     <Button
       size="sm"
       variant="outline"
-      className="banner-in pointer-events-auto self-center rounded-full bg-card shadow-sheet"
+      className="banner-in pointer-events-auto self-center rounded-[4px] bg-card shadow-sheet"
       // Keeps the caret where it is until the reader chooses to go.
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {
@@ -230,7 +237,7 @@ function LostWords() {
           { commitMessage: "", path: null },
           {
             ...draft,
-            body: path === null ? draft.body : `About \`${path}\`: ${draft.body}`,
+            body: path === null ? draft.body : `About \`${asText(path)}\`: ${draft.body}`,
           },
         ),
       ),

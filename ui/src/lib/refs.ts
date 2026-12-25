@@ -1,6 +1,7 @@
 // Where the code an agent's words point at sits on this page: which rows of which commit show it,
 // or why none do. Pure.
 
+import { asLossyText, asText } from "./bytes.ts";
 import { type LineNumber, ownersOf, rowsOf } from "./rows.ts";
 import type { CodeRef, ProjectedCommit, Unit, UnitId } from "./wire.ts";
 
@@ -37,7 +38,8 @@ export function refNumberOf(text: string, refs: readonly CodeRef[]): number | nu
   const end = endRaw === undefined ? start : Number(endRaw);
   const at = atRaw === undefined ? null : atRaw === "base" ? "base" : Number(atRaw);
   const key = keyOf(path, start, end, at);
-  return refs.find((r) => keyOf(r.path, r.start, r.end, r.at) === key)?.n ?? null;
+  // The agent typed text; a stored path is the bytes git prints.
+  return refs.find((r) => keyOf(asText(r.path), r.start, r.end, r.at) === key)?.n ?? null;
 }
 
 const within = (n: number | null | undefined, span: CodeRef["lines"]) =>
@@ -48,9 +50,8 @@ type Line = { readonly text: string; readonly tip: number | null };
 /** Row text as a quote has it: without its line ending, and read as UTF-8 where it is bytes. */
 function reads(text: string, quote: string): boolean {
   const line = text.replace(/\r?\n$/, "");
-  if (line === quote) return true;
-  const bytes = Uint8Array.from(line, (c) => c.charCodeAt(0) & 0xff);
-  return new TextDecoder().decode(bytes) === quote;
+  // The quote was stored as text, by this server or by one before it.
+  return asText(line) === quote || asLossyText(line) === quote;
 }
 
 /** Each hunk of a path as the commit a ref was written against reads it. */
@@ -199,12 +200,12 @@ function lines(ref: CodeRef): string {
 
 /** "checkout.ts:42-48", the chip's words; the full path is its title. */
 export function refLabel(ref: CodeRef): string {
-  return `${ref.path.split("/").at(-1) ?? ref.path}:${lines(ref)}`;
+  return `${asText(ref.path.split("/").at(-1) ?? ref.path)}:${lines(ref)}`;
 }
 
 /** "src/checkout.ts:42-48@5", as the agent wrote it. */
 export function refPlace(ref: CodeRef): string {
-  return `${ref.path}:${lines(ref)}${ref.at === null ? "" : `@${ref.at}`}`;
+  return `${asText(ref.path)}:${lines(ref)}${ref.at === null ? "" : `@${ref.at}`}`;
 }
 
 /**

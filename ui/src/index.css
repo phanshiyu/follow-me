@@ -855,19 +855,20 @@
 
 /*
  * === stream A: E30 === where the code starts inside a hunk, so the bar under a pick, the comment
- * box and the fold rows line up with it: the + cell 24px, numbers 40px each, op 20px. The coverage
+ * box and the fold rows line up with it: the + cell 24px, numbers 40px each (one of 32px in a
+ * whole file), op 20px. The coverage
  * bar lies over the gutter's first 8px and takes no room, so showing coverage moves nothing.
  */
 [data-code-x] {
-  --code-x: 124px;
+  --code-x: calc(44px + 2 * var(--number-w, 40px));
 }
 [data-code-x="1"] {
-  --code-x: 84px;
+  --code-x: calc(44px + var(--number-w, 32px));
 }
-/* A phone shows one number column, 36px, and no + cell. */
+/* A phone shows one number column, 44px unless a file's numbers need more, and no + cell. */
 @media (width < 40rem) {
   [data-code-x] {
-    --code-x: 56px;
+    --code-x: calc(20px + var(--number-w, 44px));
   }
 }
 
@@ -1018,19 +1019,26 @@
   --pick-wash: color-mix(in oklch, var(--ochre) 13%, transparent);
 }
 [role="option"][aria-selected="true"] {
+  background-image: linear-gradient(var(--pick-wash), var(--pick-wash));
   box-shadow: inset 2px 0 0 var(--ochre);
+}
+/* Weight says picked where colour can't. */
+[aria-selected="true"] > [data-gutter] {
+  color: var(--foreground);
+  font-weight: 700;
 }
 
 /*
- * A proofreader's bracket in the gutter over the rows a concern names (violet, the agent's;
- * vermilion while it is an undecided blocker) or a thread is about (ochre): a 2px stroke with a short serif where the run opens and where it closes.
- * It stands clear of the coverage bar, which holds the gutter's first pixels.
+ * A proofreader's mark in the gutter over the rows a concern names or a thread is about. Its shape
+ * says which, so colour is never the only sign: a triangle for a blocker nobody has decided, a
+ * hollow diamond for the agent's concern, a dot for your own thread. A run of rows has the shape at
+ * its head and a stroke down to a serif. It stands clear of the coverage bar in the first pixels.
  */
 [data-bracket] {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 8px;
+  left: 9px;
   width: 6px;
   border-left: 2px solid var(--bracket);
   pointer-events: none;
@@ -1042,23 +1050,141 @@
   --bracket: var(--vermilion);
 }
 [data-bracket="thread"] {
-  --bracket: var(--ochre);
-}
-[data-bracket][data-open] {
-  top: 2px;
-  border-top: 2px solid var(--bracket);
+  --bracket: var(--ochre-ink);
 }
 [data-bracket][data-close] {
   bottom: 2px;
   border-bottom: 2px solid var(--bracket);
 }
-/* One row is a tick, not a bracket: serifs that close on themselves read as a stray "[". */
+/* The head row: the shape in the row's middle, the stroke starting under it. */
+[data-bracket][data-open] {
+  top: 16px;
+}
+[data-bracket][data-open]::before {
+  content: "";
+  position: absolute;
+  top: -11px;
+  left: -5px;
+  width: 9px;
+  height: 9px;
+  background: var(--bracket);
+}
+[data-bracket="thread"][data-open]::before {
+  top: -10px;
+  left: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+[data-bracket="concern"][data-open]::before {
+  top: -10px;
+  left: -4.5px;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  border: 1.5px solid var(--bracket);
+  background: none;
+}
+[data-bracket="blocker"][data-open]::before {
+  left: -5px;
+  width: 11px;
+  height: 10px;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+/* One row is the shape alone. */
 [data-bracket][data-open][data-close] {
-  top: 4px;
   bottom: 4px;
+  border: 0;
+}
+
+/*
+ * A hunk's rows fill their paper to its corners, with the room the paper had inside the first and
+ * last row, so the changed rule at the gutter runs the whole way. Not clipped: the margin's notes
+ * hang outside it.
+ */
+.hunk-paper > [role="listbox"] > :first-child > [role="option"] {
+  padding-top: 4px;
+  border-radius: 6px 6px 0 0;
+}
+.hunk-paper > [role="listbox"] > :last-child > [role="option"] {
+  padding-bottom: 4px;
+  border-radius: 0 0 6px 6px;
+}
+/* A gap or a fold at an edge keeps the same room, on the paper itself. */
+.hunk-paper > [role="listbox"] > button:first-child {
+  margin-top: 4px;
+}
+.hunk-paper > [role="listbox"] > button:last-child {
+  margin-bottom: 4px;
+}
+/*
+ * A phone scrolls code sideways, so a line cut at the edge fades out. Each row draws its own fade,
+ * in its own tint, which leaves the cards between the rows whole.
+ */
+@media (width < 40rem) {
+  .hunk-paper [data-row]::after {
+    --tint: var(--code-paper);
+    content: "";
+    position: sticky;
+    right: 0;
+    flex: none;
+    width: 1.5rem;
+    margin-left: -1.5rem;
+    background: linear-gradient(to right, transparent, var(--tint));
+    pointer-events: none;
+  }
+  .hunk-paper [data-row][aria-selected="true"]::after {
+    --tint: color-mix(in srgb, var(--ochre) 11%, var(--code-paper));
+  }
+  /* A file added or deleted whole leaves its rows untinted, so its fade stays paper. */
+  [data-unit]:not([data-whole])
+    .hunk-paper
+    [data-row][data-op="+"]:not([aria-selected="true"])::after {
+    --tint: color-mix(in srgb, var(--add) 8%, var(--code-paper));
+  }
+  [data-unit]:not([data-whole])
+    .hunk-paper
+    [data-row][data-op="-"]:not([aria-selected="true"])::after {
+    --tint: color-mix(in srgb, var(--del) 8%, var(--code-paper));
+  }
+}
+/* The first hunk's caption belongs to the file's bar above it, so it needs no rule or room. */
+[data-file-head] + [data-margin-block] [data-caption] {
+  min-height: 1.5rem;
   border-top: 0;
-  border-bottom: 0;
-  border-radius: 1px;
+}
+
+/* Every disclosure takes the page's chevron, turned down when open. */
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  vertical-align: -1px;
+  background: currentColor;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+}
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+/* On a phone a thread's actions are tall enough, and far enough apart, to press. */
+@media (width < 40rem) {
+  [data-actions] {
+    gap: 1.5rem;
+  }
+  [data-actions] > button {
+    min-height: 2.75rem;
+  }
 }
 
 /* A fold: its label centred on a dotted hairline. */
@@ -1147,6 +1273,11 @@
 }
 .prose-fm ul > li::marker {
   color: var(--ochre);
+}
+/* A task's box stands where the bullet would. */
+.prose-fm li:has(> [data-task], > p > [data-task]) {
+  margin-left: -1.25rem;
+  list-style: none;
 }
 /* No rule of its own: the agent's turn already has one beside it. */
 .prose-fm blockquote {
@@ -1389,10 +1520,10 @@
   background: color-mix(in oklch, var(--cov-covered) 30%, transparent);
 }
 [data-coverage="partly"] .cov-bar {
-  background: linear-gradient(
-    var(--cov-partly) 50%,
-    color-mix(in oklch, var(--cov-partly) 35%, transparent) 50%
-  );
+  width: 3px;
+  background:
+    linear-gradient(var(--cov-uncovered) 0 0) top / 100% 50% no-repeat,
+    repeating-linear-gradient(to bottom, var(--cov-uncovered) 0 1px, transparent 1px 3px);
 }
 /* A file changed since the run: the same shape, hatched, because the line may have moved. */
 [data-stale] .cov-bar {
@@ -1668,7 +1799,7 @@ section:has([data-file-head][data-stuck]) > [data-running-head] {
   max-width: none;
 }
 [data-note="margin"]:not([data-set-inline]) > * + * {
-  margin-top: 8px;
+  margin-top: 16px;
 }
 [data-leaders] path {
   fill: none;
@@ -1710,6 +1841,28 @@ body:has(.ref-bar) [data-manuscript="margin"] [data-row][data-lit] [data-gutter]
 .voice-agent .prose-fm,
 .voice-reviewer .prose-fm {
   line-height: inherit;
+}
+/*
+ * Out in the margin a note needs no box: a rule down its side says who began it, grey for the
+ * reviewer and violet for the agent, as each turn under it does. A concern has its own rule inside.
+ */
+:where([data-note="margin"]:not([data-set-inline]), [data-margin-list])
+  > [data-card]:not(.border-transparent) {
+  border-width: 0 0 0 2px;
+  border-radius: 0;
+  background: transparent;
+  padding-block: 2px;
+}
+:where([data-note="margin"]) > [data-card][aria-label="Agent concern"] {
+  border-left-color: transparent;
+}
+/* What scrolls inside an unboxed note fades to the page. */
+:where([data-note="margin"]:not([data-set-inline]), [data-margin-list]) [data-fade] {
+  --tw-gradient-from: var(--background);
+}
+:where([data-note="margin"]:not([data-set-inline]), [data-margin-list])
+  > [data-card]:has(> [data-turn="agent"]) {
+  border-left-color: var(--ref-violet);
 }
 /* A note and its rows light together; the note's edge takes the ochre. */
 [data-note][data-lit] > article:not(.border-transparent) {
@@ -1763,13 +1916,17 @@ body:has(.ref-bar) [data-manuscript="margin"] [data-row][data-lit] [data-gutter]
 [data-row]:hover [data-plus]::after,
 [data-row]:focus-visible [data-plus]::after {
   content: "";
-  width: 1rem;
+  width: 0.75rem;
   height: 1rem;
+  /* At the cell's end, clear of the mark that says what the row is about. */
+  margin-right: -4px;
   border-radius: var(--radius-sm);
   background:
-    linear-gradient(var(--background) 0 0) center / 0.5rem 1.5px no-repeat,
-    linear-gradient(var(--background) 0 0) center / 1.5px 0.5rem no-repeat,
-    var(--foreground);
+    linear-gradient(var(--ochre-ink) 0 0) center / 0.625rem 1.5px no-repeat,
+    linear-gradient(var(--ochre-ink) 0 0) center / 1.5px 0.625rem no-repeat;
+}
+[data-row]:active [data-plus]::after {
+  background-color: color-mix(in oklch, var(--ochre) 30%, transparent);
 }
 
 /*
@@ -1791,7 +1948,7 @@ body:has(.ref-bar) [data-manuscript="margin"] [data-row][data-lit] [data-gutter]
   padding: 0 6px;
   color: var(--ochre-ink);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 18px;
   white-space: nowrap;
 }

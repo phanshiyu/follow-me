@@ -7,7 +7,6 @@ import {
   pageCoverage,
   percentOf,
   stepUncovered,
-  takenLabel,
   testNameOf,
   testsOf,
 } from "./coverage.ts";
@@ -164,9 +163,4 @@ test("a test's first line is found on the page, in the commit that adds it or fi
   expect(find(4)).toEqual({ unit: aHunk().id, row: 3, commit: 1 });
   expect(find(3)).toEqual({ unit: aHunk().id, row: 2, commit: 0 });
   expect(find(40, 50)).toBeNull();
-});
-
-test("the time a run was taken reads in the reader's zone, to the minute", () => {
-  expect(takenLabel(new Date(2026, 9, 22, 14, 5).toISOString())).toBe("2026-10-22 14:05");
-  expect(takenLabel("not a date")).toBe("not a date");
 });

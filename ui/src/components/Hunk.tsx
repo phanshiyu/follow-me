@@ -1,10 +1,6 @@
+import { ArrowDownIcon, ChevronsUpDownIcon, MessageSquarePlusIcon } from "lucide-react";
 import {
-  ArrowDownIcon,
-  ChevronsUpDownIcon,
-  MessageSquarePlusIcon,
-  WorkflowIcon,
-} from "lucide-react";
-import {
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   memo,
@@ -18,11 +14,18 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { followable } from "../lib/anchorRows.ts";
 import { api } from "../lib/api.ts";
 import { commentsByHunk, hunkAt, placementsByHunk, refRowsByHunk } from "../lib/byHunk.ts";
+import { asText } from "../lib/bytes.ts";
 import { hunkHeader } from "../lib/commit.ts";
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { describeMark, missingTestDraft } from "../lib/coverage.ts";
@@ -31,6 +34,7 @@ import { sameList } from "../lib/external.ts";
 import { intraline, markChanged, pairChanges, type Range, type Span } from "../lib/highlight.ts";
 import { useNear } from "../lib/near.ts";
 import {
+  arrival,
   describeRows,
   FIRST_ROWS,
   foldContext,
@@ -58,6 +62,7 @@ import {
   snapshotRows,
   stepRow,
 } from "../lib/selection.ts";
+import { bareTitle } from "../lib/title.ts";
 import { around, onUnfold } from "../lib/unfold.ts";
 import { useSpans } from "../lib/useSpans.ts";
 import type { HunkLine, ProjectedCommit, TextHunk } from "../lib/wire.ts";
@@ -101,7 +106,7 @@ function Code({
   );
 }
 
-const textOf = (line: HunkLine) => line.text.replace(/\n$/, "");
+const textOf = (line: HunkLine) => asText(line.text.replace(/\n$/, ""));
 
 /** Word marks for every removed row and the added row that replaces it, by body index. */
 function intralineMarks(body: readonly HunkLine[], rows: readonly Row[]): Map<number, Range[]> {
@@ -122,12 +127,87 @@ function intralineMarks(body: readonly HunkLine[], rows: readonly Row[]): Map<nu
   return marks;
 }
 
-function folded(count: number): string {
-  return `${count} line${count === 1 ? "" : "s"} arrive${count === 1 ? "s" : ""} in commit`;
+/**
+ * Lines that later commits bring, as one row. With one commit the row is the way to it, out of the
+ * Tab order since j and k reach it too. With several it opens the list of them, and takes a Tab
+ * stop, since no key reaches them one by one.
+ */
+function Fold({ row }: { row: Extract<Row, { kind: "fold" }> }) {
+  const { says, which } = arrival(row);
+  // A pick is followed once the menu has closed: a jump made before that loses its focus.
+  const picked = useRef<number | null>(null);
+  const label = (
+    <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
+      <ArrowDownIcon aria-hidden className="size-3" />
+      <span>
+        {says} <span className="text-ochre-ink tabular-nums">{which}</span>
+      </span>
+    </span>
+  );
+  // On a phone it stays in view beside long code, as the cards do.
+  const rule =
+    "fold-rule meta flex h-7 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)] max-sm:sticky max-sm:left-0 max-sm:w-[100cqw]";
+  if (row.commits.length === 1) {
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        title={`Go to commit ${row.commit + 1}`}
+        className={rule}
+        onClick={() => scrollToCommit(row.commit)}
+      >
+        {label}
+      </button>
+    );
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className={rule}>{label}</DropdownMenuTrigger>
+      <DropdownMenuContent
+        className="w-72"
+        onCloseAutoFocus={(event) => {
+          if (picked.current === null) return;
+          event.preventDefault();
+          scrollToCommit(picked.current);
+          picked.current = null;
+        }}
+      >
+        <FoldCommits
+          commits={row.commits}
+          onPick={(commit) => {
+            picked.current = commit;
+          }}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
-/** A drawn thread takes the text column's width, inset from the code's edge. */
-const WIDE = "mx-2 max-w-none";
+/** The commits a fold names, each a way to it. Read only while the menu is open. */
+function FoldCommits({
+  commits,
+  onPick,
+}: {
+  commits: readonly number[];
+  onPick: (commit: number) => void;
+}) {
+  const all = useReviewSelect((view) => view.state.commits);
+  return commits.map((commit) => (
+    <DropdownMenuItem
+      key={commit}
+      className="items-baseline gap-2.5"
+      onSelect={() => onPick(commit)}
+    >
+      <span className="w-5 shrink-0 text-right text-ochre-ink tabular-nums">{commit + 1}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {bareTitle(all[commit]?.message ?? "")}
+      </span>
+    </DropdownMenuItem>
+  ));
+}
+
+/** A drawn thread takes the text column's width, edge to edge with the code. */
+const WIDE = "mx-0 max-w-none";
 
 /** How many more rows of a long hunk a press shows. */
 const MORE_ROWS = 240;
@@ -245,13 +325,8 @@ function PickBar({ onBox }: { onBox: (kind: BoxKind) => void }) {
         onMouseDown={hold}
         onClick={onDraw}
       >
-        <WorkflowIcon aria-hidden />
         Draw
       </Button>
-      <span aria-hidden className="meta ml-1 hidden pr-1 text-muted-foreground sm:inline">
-        or press <kbd className="font-mono">a</kbd> · <kbd className="font-mono">f</kbd> ·{" "}
-        <kbd className="font-mono">d</kbd>
-      </span>
     </div>
   );
 }
@@ -292,6 +367,8 @@ export const Hunk = memo(function Hunk({
     (view) => derivedOf(view.state).numbers.get(hunk.id) ?? NONE,
     sameNumbers,
   );
+  // The file's, so that its hunks' code all starts in one place.
+  const widest = useReviewSelect((view) => derivedOf(view.state).widest.get(hunk.path) ?? 0);
   const named = useReviewSelect((view) => view.shown.rows.get(hunk.id), Object.is);
   const drafted = useReviewSelect((view) => view.shown.drafted.get(hunk.id) ?? NO_ROWS);
   const fresh = useReviewSelect((view) => view.shown.fresh.get(hunk.id) ?? NO_ROWS);
@@ -460,23 +537,19 @@ export const Hunk = memo(function Hunk({
   // A proofreader's bracket in the gutter: violet over the rows of a concern still on the table,
   // vermilion while that concern is a blocker nobody has decided, ochre over the rows your threads
   // are about.
-  const blocked = new Set(
-    (commit.concerns ?? []).flatMap((k) =>
-      k.unit === hunk.id && k.severity === "blocker" && !decisions.some((d) => d.concern === k.id)
-        ? bodyIndexes(hunk.body, k.lines ?? [])
-        : [],
-    ),
-  );
-  const concerned = new Set(
-    (commit.concerns ?? []).flatMap((k) =>
-      k.unit === hunk.id && decisions.find((d) => d.concern === k.id)?.decision !== "dismissed"
-        ? bodyIndexes(hunk.body, k.lines ?? [])
-        : [],
-    ),
-  );
-  const discussed = new Set(
-    on.comments.flatMap((c) => (c.anchor.kind === "hunk" ? rowsOfAnchor(c.anchor, hunk.body) : [])),
-  );
+  const blocked: Named = new Map();
+  const concerned: Named = new Map();
+  for (const concern of commit.concerns ?? []) {
+    if (concern.unit !== hunk.id) continue;
+    const decision = decisions.find((d) => d.concern === concern.id)?.decision;
+    const rows = bodyIndexes(hunk.body, concern.lines ?? []);
+    if (concern.severity === "blocker" && decision === undefined) name(blocked, rows, concern.id);
+    if (decision !== "dismissed") name(concerned, rows, concern.id);
+  }
+  const discussed: Named = new Map();
+  for (const { id, anchor } of on.comments) {
+    if (anchor.kind === "hunk") name(discussed, rowsOfAnchor(anchor, hunk.body), id);
+  }
 
   const picking = (lines: readonly number[], from: number) => ({
     commit: commit.index,
@@ -543,8 +616,8 @@ export const Hunk = memo(function Hunk({
     const box = frame.getBoundingClientRect();
     setOffer({
       ...picked,
-      top: end.bottom - box.top + 6,
-      left: Math.max(8, Math.min(end.right - box.left - 40, box.width - 220)),
+      top: end.top - box.top - 3,
+      left: Math.max(8, Math.min(end.right - box.left + 8, box.width - 220)),
     });
   };
 
@@ -569,6 +642,10 @@ export const Hunk = memo(function Hunk({
   };
 
   const bracketAt = brackets(shownRows, blocked, concerned, discussed);
+  const numberWidth = whole ? "w-[var(--number-w,2rem)]" : "w-[var(--number-w,2.5rem)]";
+  // Read by the number columns and by --code-x, so both move together.
+  const room: CSSProperties & Record<`--${string}`, string> =
+    widest < 1000 ? {} : { "--number-w": `${String(widest).length * 8 + 12}px` };
   const last = pick === null ? null : Math.max(...pick.lines);
   const range = drag === null ? null : new Set(selectionRange(visible, drag.from, drag.to));
   const focused = focus === null ? -1 : keys.indexOf(focus);
@@ -597,6 +674,7 @@ export const Hunk = memo(function Hunk({
       {/* A caption over a hairline, set like a figure's: "LINES 36–46 · IN refill". */}
       <div
         data-margin-anchor
+        data-caption
         className="meta flex min-h-9 items-center gap-1.5 border-border border-t pt-px text-muted-foreground"
         title={`${hunkHeader(at)} · ${hunk.id}`}
       >
@@ -611,15 +689,16 @@ export const Hunk = memo(function Hunk({
         )}
       </div>
       {/* On a phone the code scrolls sideways inside the hunk instead of wrapping to a sliver. */}
-      <div className="rounded-md bg-code-paper py-1 max-sm:overflow-x-auto max-sm:[container-type:inline-size]">
+      <div className="hunk-paper rounded-md bg-code-paper max-sm:overflow-x-auto max-sm:[container-type:inline-size]">
         <div
           ref={container}
           className="font-mono text-[13px] leading-5 max-sm:w-max max-sm:min-w-full"
           role="listbox"
           aria-multiselectable
-          aria-label={`Rows of ${hunk.path}`}
+          aria-label={`Rows of ${asText(hunk.path)}`}
           data-path={hunk.path}
           data-code-x={whole === null ? "2" : "1"}
+          style={room}
           onMouseUp={onCodeUp}
         >
           {shownRows.map((row) => {
@@ -633,7 +712,7 @@ export const Hunk = memo(function Hunk({
                   type="button"
                   data-gap={row.edge ?? "middle"}
                   aria-label={opens < count ? `Show ${opens} of ${label}` : `Show ${label}`}
-                  className="fold-rule group/fold meta flex h-7 w-full items-center justify-center gap-2 font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+                  className="fold-rule group/fold meta flex h-7 w-full items-center justify-center gap-2 max-sm:sticky max-sm:left-0 max-sm:w-[100cqw] font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
                   onClick={() => openRows(opening(row))}
                 >
                   <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
@@ -645,25 +724,7 @@ export const Hunk = memo(function Hunk({
               );
             }
             if (row.kind === "fold") {
-              return (
-                // Out of the Tab order: j and k reach that commit, and the rows are the stops here.
-                <button
-                  key={`fold-${keys[row.lines[0] ?? 0]}`}
-                  type="button"
-                  tabIndex={-1}
-                  title={`Go to commit ${row.commit + 1}`}
-                  className="fold-rule meta flex h-7 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground"
-                  onClick={() => scrollToCommit(row.commit)}
-                >
-                  <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
-                    <ArrowDownIcon aria-hidden className="size-3" />
-                    {folded(row.lines.length)}{" "}
-                    <span className="font-serif text-[15px] text-ochre-ink italic oldstyle-nums">
-                      {row.commit + 1}
-                    </span>
-                  </span>
-                </button>
-              );
+              return <Fold key={`fold-${keys[row.lines[0] ?? 0]}`} row={row} />;
             }
             const line = hunk.body[row.line];
             if (line === undefined) return null;
@@ -684,7 +745,8 @@ export const Hunk = memo(function Hunk({
             const owner = line.op === " " ? undefined : own[line.change];
             // A line an earlier commit wrote is context here; one a later commit removes still stands.
             const earlier = !row.mine && line.op === "+" && owner !== undefined ? owner : null;
-            const later = !row.mine && line.op === "-" && owner !== undefined ? owner : null;
+            // Said on a changed row only, where it is why two rows can read the same.
+            const unended = op !== " " && !line.text.endsWith("\n");
             const indent = indentOf(textOf(line)) + 4;
             const barHere = row.line === last && box === null && drag === null && pick !== null;
             const boxHere = row.line === last && box !== null && pick !== null;
@@ -695,14 +757,17 @@ export const Hunk = memo(function Hunk({
                   aria-selected={picked}
                   data-rid={keys[row.line]}
                   data-draft={drafted.has(row.line) ? "" : undefined}
-                  aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${line.text.trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}${blocked.has(row.line) ? " · blocker" : ""}`}
+                  aria-label={`${what} ${n?.new ?? n?.old ?? ""}${earlier === null ? "" : ` (added in commit ${earlier + 1})`}: ${textOf(line).trim() || "blank line"}${mark === undefined ? "" : ` · ${describeMark(mark)}`}${bracket === undefined ? "" : ` · ${bracket.kind}`}${unended ? " · no newline at end" : ""}`}
                   tabIndex={row.line === tabStop ? 0 : -1}
                   data-row={row.line}
                   onKeyDown={(event) => onRowKey(event, row.line)}
                   onFocus={() => setFocus(keys[row.line] ?? null)}
                   onMouseDown={(event) => {
                     if (event.target instanceof Element && event.target.closest("[data-gutter]")) {
-                      onGutterDown(event, row.line);
+                      if (event.altKey && covered?.has(row.line)) {
+                        event.preventDefault();
+                        openDetails(row.line);
+                      } else onGutterDown(event, row.line);
                     }
                   }}
                   onMouseEnter={() => setDrag((d) => (d === null ? d : { ...d, to: row.line }))}
@@ -711,7 +776,6 @@ export const Hunk = memo(function Hunk({
                     "group relative flex outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]",
                     op === "+" && whole === null && "bg-[var(--diff-add-code)]",
                     op === "-" && whole === null && "bg-[var(--diff-del-code)]",
-                    picked && "bg-[var(--pick-wash)]",
                   )}
                 >
                   {fresh.has(row.line) ? (
@@ -722,7 +786,7 @@ export const Hunk = memo(function Hunk({
                     <span
                       data-coverage={mark?.kind}
                       data-stale={mark?.stale || undefined}
-                      className="absolute inset-y-0 left-0 z-10 w-2 select-none"
+                      className="absolute inset-y-0 left-0 z-10 w-4 select-none"
                     >
                       {mark === undefined ? null : (
                         <button
@@ -747,18 +811,18 @@ export const Hunk = memo(function Hunk({
                     {/* To the cell's right, clear of the coverage bar that holds the first 8px. */}
                     <span data-plus className="flex w-6 items-center justify-end max-sm:hidden" />
                     {whole === "added" ? null : (
-                      <span className="w-10 pr-2 text-right max-sm:hidden">
-                        {n?.old ?? (earlier === null ? "" : "·")}
+                      <span className={cn("pr-2 text-right max-sm:hidden", numberWidth)}>
+                        {n?.old}
                       </span>
                     )}
                     {whole === "deleted" ? null : (
-                      <span className="w-10 pr-2 text-right max-sm:hidden">
-                        {n?.new ?? (later === null ? "" : "·")}
+                      <span className={cn("pr-2 text-right max-sm:hidden", numberWidth)}>
+                        {n?.new}
                       </span>
                     )}
-                    {/* One column on a phone: the tip number, or the base one for a removal. */}
-                    <span className="hidden w-9 pr-2 text-right max-sm:block">
-                      {n?.new ?? n?.old ?? ""}
+                    {/* One column on a phone, of tip numbers: a removal's − says enough. */}
+                    <span className="hidden w-[var(--number-w,2.75rem)] pr-2 text-right max-sm:block">
+                      {n?.new}
                     </span>
                     {bracket === undefined ? null : (
                       <span
@@ -777,11 +841,7 @@ export const Hunk = memo(function Hunk({
                       op === "-" && "text-del",
                     )}
                   >
-                    {earlier === null ? (
-                      op
-                    ) : (
-                      <span aria-hidden className="mt-2 size-1 rounded-full bg-ochre" />
-                    )}
+                    {op}
                   </span>
                   <span
                     data-code
@@ -790,6 +850,11 @@ export const Hunk = memo(function Hunk({
                     style={{ paddingLeft: `${indent}ch`, textIndent: `-${indent}ch` }}
                   >
                     <Code line={line} spans={spans?.[row.line]} changed={changed?.get(row.line)} />
+                    {unended ? (
+                      <span className="ml-3 select-none font-sans text-caption text-muted-foreground">
+                        no newline at end
+                      </span>
+                    ) : null}
                   </span>
                 </div>
                 {barHere || boxHere || under?.has(row.line) || threads.has(row.line) ? (
@@ -832,7 +897,7 @@ export const Hunk = memo(function Hunk({
           {unshown > 0 ? (
             <button
               type="button"
-              className="fold-rule meta flex h-8 w-full items-center justify-center font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
+              className="fold-rule meta flex h-8 w-full items-center justify-center max-sm:sticky max-sm:left-0 max-sm:w-[100cqw] font-sans text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--focus)]"
               onClick={() => setLimit(cap + MORE_ROWS)}
             >
               <span className="relative flex items-center gap-1.5 bg-code-paper px-2.5">
@@ -877,7 +942,7 @@ export const Hunk = memo(function Hunk({
           onFlag={(row, line) => {
             setDetails(null);
             setPick(picking([row], row));
-            setBox("flag", missingTestDraft(hunk.path, line));
+            setBox("flag", missingTestDraft(asText(hunk.path), line));
           }}
         />
       )}
@@ -913,10 +978,10 @@ function CoverageDetails({
       <PopoverAnchor virtualRef={markAt} />
       {shown ? (
         <PopoverContent
-          align="start"
-          side="bottom"
+          side="left"
+          collisionPadding={16}
           className="w-80"
-          aria-label={`Coverage of ${hunk.path}:${line}`}
+          aria-label={`Coverage of ${asText(hunk.path)}:${line}`}
           // The mark itself toggles the popover, so pressing it is not a press outside.
           onInteractOutside={(event) => {
             if (event.target instanceof Node && markAt.current?.contains(event.target))
@@ -950,32 +1015,48 @@ type Bracket = {
   readonly close: boolean;
 };
 
+/** Which concerns or threads name each row. */
+type Named = Map<number, Set<string>>;
+
+function name(named: Named, rows: readonly number[], id: string): void {
+  for (const row of rows) named.set(row, (named.get(row) ?? new Set()).add(id));
+}
+
 /**
- * Where a proofreader's bracket runs in the gutter: over each run of shown rows an undecided
- * blocker names (vermilion), else a concern names (violet), else a thread is about (ochre). A run
- * opens with a serif at its top and closes with one at its bottom; a gap or a fold between rows
- * ends it.
+ * Where a proofreader's mark runs in the gutter: over the shown rows an undecided blocker names,
+ * else a concern names, else a thread is about. Each one has its own head: a mark opens where a row
+ * brings one the row above lacks, and closes where the row below keeps none of its own. A gap or a
+ * fold between rows ends it.
  */
 function brackets(
   shown: readonly (Row | Gap)[],
-  blocked: ReadonlySet<number>,
-  concerned: ReadonlySet<number>,
-  discussed: ReadonlySet<number>,
+  blocked: Named,
+  concerned: Named,
+  discussed: Named,
 ): ReadonlyMap<number, Bracket> {
-  const kindOf = (row: Row | Gap | undefined): Bracket["kind"] | null => {
+  const markOf = (row: Row | Gap | undefined) => {
     if (row?.kind !== "line") return null;
-    if (blocked.has(row.line)) return "blocker";
-    if (concerned.has(row.line)) return "concern";
-    return discussed.has(row.line) ? "thread" : null;
+    const kinds = [
+      ["blocker", blocked],
+      ["concern", concerned],
+      ["thread", discussed],
+    ] as const;
+    for (const [kind, named] of kinds) {
+      const ids = named.get(row.line);
+      if (ids !== undefined) return { kind, ids };
+    }
+    return null;
   };
   const out = new Map<number, Bracket>();
   shown.forEach((row, i) => {
-    const kind = kindOf(row);
-    if (kind === null || row.kind !== "line") return;
+    const mark = markOf(row);
+    if (mark === null || row.kind !== "line") return;
+    const above = markOf(shown[i - 1]);
+    const below = markOf(shown[i + 1]);
     out.set(row.line, {
-      kind,
-      open: kindOf(shown[i - 1]) !== kind,
-      close: kindOf(shown[i + 1]) !== kind,
+      kind: mark.kind,
+      open: above?.kind !== mark.kind || [...mark.ids].some((id) => !above.ids.has(id)),
+      close: below?.kind !== mark.kind || ![...mark.ids].some((id) => below.ids.has(id)),
     });
   });
   return out;

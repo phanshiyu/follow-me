@@ -583,7 +583,7 @@ export function StateMachine({
                       <button
                         type="button"
                         className={cn(
-                          "rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
+                          "inline-flex min-h-6 items-center rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
                           row.kind === "state" && "font-medium",
                         )}
                         onClick={(event) =>

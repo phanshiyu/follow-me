@@ -269,10 +269,11 @@ The page is a React app in `ui/src`, built with Vite. Its logic lives in `ui/src
 
 A hunk reads as it stands in its commit (`rowsOf`). The commit's own lines are the change, removals
 struck through. Lines earlier commits added are context, lines they removed are gone. Lines later
-commits remove are context, and lines later commits add fold into one row per run that links to
-their commit. The gutter shows base and tip line numbers (`lineNumbers`), computed from each hunk's
-base start shifted by earlier hunks of the file. Comments still anchor to change indices on the
-wire and are displayed by tip line number (`describeLines`).
+commits remove are context, and lines later commits add fold into one row per run, naming every
+commit that brings them. With one commit the row links to it; with several it opens the list. The
+gutter shows base and tip line numbers (`lineNumbers`), computed from each hunk's base start shifted
+by earlier hunks of the file. Comments still anchor to change indices on the wire and are displayed
+by tip line number (`describeLines`).
 
 A commit and any unit may carry `diagram`, Mermaid source, beside `narration`. It parses like
 narration, and `parsePlanFile` rejects one whose first line does not name a Mermaid diagram type.
@@ -320,17 +321,27 @@ once, on the page, since the header and the index already name the commit being 
 chapter shows a conventional title's prefix, as its kicker; everywhere else writes the bare title. A window under
 500px tall lets both scroll away. A chapter ends in one row, Mark read & continue. A hunk is
 captioned code on a tinted paper with a lit rule at the gutter's edge, word marks set as a
-proofreader's (highlighter under added words, a pen stroke through removed ones), and a bracket in
-the gutter over the rows a concern (violet) or thread (ochre) names. A blocker nobody has decided is
-marked in vermilion, on its bracket, its index dot and its tick on the title page's spine, and the
-marks' names say blocker. A file deleted whole is set in muted ink with no token colours. The coverage bar lies over
-the gutter's first pixels, so showing or hiding coverage moves no code. The agent's tables are set like the notes: hairline rules,
-small-caps heads, tabular figures. A body cell of prose longer than 16 characters keeps 16ch
-(`markdown.ts` marks it), so a column never crushes below a reading width, and code in a cell never
-breaks. A table or code block wider than its column scrolls sideways in its own frame and fades the
-edge with more beyond it: the `scroll-fade-x` mask on the frame's own scroll timeline, so no
-listener and no paper colour, and a frame that fits does not fade. Focused, its ring sits inside the
-frame and the mask keeps a 2px band for it, since a mask clips whatever is drawn outside.
+proofreader's (highlighter under added words, a pen stroke through removed ones), and a mark in the
+gutter over the rows a concern or a thread names. Shape says which, so colour is never the only
+sign: a violet hollow diamond for a concern, an ochre dot for a thread, a vermilion triangle for a
+blocker nobody has decided, with a stroke down a run of rows. Coverage is a bar in the first pixels:
+faint where covered, dashed where missed, half and half where partly. A saved draft row has a dotted
+rule where the others have a solid one, and picked rows set their numbers bold. A blocker also shows
+on its index dot and its tick on the title page's spine, and the marks' names say blocker. A file
+deleted whole is set in muted ink with no token colours. The coverage bar lies over the gutter's
+first pixels, so showing or hiding coverage moves no code. The agent's tables are set like the
+notes: hairline rules, small-caps heads, tabular figures. A body cell of prose longer than 16
+characters keeps 16ch (`markdown.ts` marks it), so a column never crushes below a reading width, and
+code in a cell never breaks. A table or code block wider than its column scrolls sideways in its own
+frame and fades the edge with more beyond it: the `scroll-fade-x` mask on the frame's own scroll
+timeline, so no listener and no paper colour, and a frame that fits does not fade. Focused, its ring
+sits inside the frame and the mask keeps a 2px band for it, since a mask clips whatever is drawn
+outside.
+
+In the margin a note has no box: a rule down its side says who began it, grey for the reviewer and
+violet for the agent. Turns by one author join under one byline, the opening words stay outside the
+capped scroller, and a decided concern folds to one line; a kept one says its severity there and
+opens to the whole concern.
 
 The header holds the spine (one bare segment per commit, between Prev and Next, over "4 / 7 ·
 title"), the agent's state, Submit review and ⋯. The branch joins it once the title page has
@@ -338,7 +349,8 @@ scrolled away, and Back takes its place while a jump is open, so the spine never
 figure, its stale files and the way to the next line not run are in ⋯. A step through the threads
 says where it landed in the title's place. While the server is away a strip lies over the top of
 the page, pushing nothing down. On a phone the arrows take both rows and the spine only shows the
-place; past 20 commits it gives way to the count.
+place; past 20 commits it gives way to the count. On a phone what a finger presses in a thread is
+44px: its actions, its ⋯, a concern's severity and a kept concern's line.
 
 The title page sets on the chapters' text column, under follow-me's mark where a chapter hangs its
 number: the branch, its size and what is open, the spine with marks, and Begin reading. The branch
@@ -872,6 +884,15 @@ is the one that now takes its hunk), a changed one points at the row of its carr
 its hunk when it has none, and is labelled "the code changed after v<since>"; a gone one is listed
 under its path as "the code is gone after v<since>" with the rows it quoted; message and plan
 comments stay as they are. Each id appears once.
+
+## Text and bytes
+
+Git's output is read as latin1, one character a byte, so paths and file contents keep every byte
+through plans, comments, the draft and the commits written back. They are read as UTF-8 only where
+text is shown, by `src/text.ts`, which the CLI, the server and the page all use. What the page sends
+back is what it was given, never the text it shows. A file that is not UTF-8 reads as latin1. Each
+string is read once: a definition preview as it arrives, since a ref's quote and a test's preview
+already come as text. The syntax checker is the exception, and decodes as node loads a source file.
 
 ## Hand-off
 

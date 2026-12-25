@@ -2,6 +2,7 @@
 // run over its mapped tip lines, the rows of the table under the diagram, and the Mermaid node
 // that draws each state. Pure.
 
+import { asText } from "./bytes.ts";
 import { type Coverage, candidateAt, type Loc, locate, markOf, testsOf } from "./coverage.ts";
 import type { LineNumber } from "./rows.ts";
 import type { Candidate, ProjectedCommit, StateMap, Unit, UnitId } from "./wire.ts";
@@ -102,7 +103,7 @@ export function rowsOfMap(map: StateMap, edges?: readonly EdgeMark[]): MachineRo
 
 /** "src/upload.tsx:30-41", or ":30" for one line. */
 export function placeLabel(loc: Loc): string {
-  return `${loc.path}:${loc.start}${loc.end > loc.start ? `-${loc.end}` : ""}`;
+  return `${asText(loc.path)}:${loc.start}${loc.end > loc.start ? `-${loc.end}` : ""}`;
 }
 
 /**

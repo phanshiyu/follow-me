@@ -2,6 +2,7 @@ import { useCallback, useRef } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { api } from "../lib/api.ts";
+import { asText } from "../lib/bytes.ts";
 import {
   candidateAt,
   type Loc,
@@ -12,7 +13,6 @@ import {
   stepUncovered,
   type Tally,
   type Target,
-  takenLabel,
   testNameOf,
   testsOf,
 } from "../lib/coverage.ts";
@@ -21,6 +21,7 @@ import { scrollSettled } from "../lib/scroll.ts";
 import { useCoverage, usePageActions } from "../page.tsx";
 import { useDerived, useReview } from "../store.tsx";
 import { type Measurable, useGoTo } from "./Definition.tsx";
+import { When } from "./Thread.tsx";
 
 /** "2 of 3 new lines covered" after a commit's title, in muted ink: red is not for coverage. */
 export function CommitCoverage({ commit }: { commit: number }) {
@@ -51,9 +52,8 @@ export function CommitCoverage({ commit }: { commit: number }) {
 export function FileCoverage({ tally }: { tally: Tally | undefined }) {
   if (tally === undefined || tally.total === 0) return null;
   return (
-    <span className="whitespace-nowrap font-sans text-muted-foreground text-ui tabular-nums">
-      {tally.run}/{tally.total}
-      <span className="max-sm:sr-only"> covered</span>
+    <span className="whitespace-nowrap font-sans text-muted-foreground text-ui tabular-nums max-sm:sr-only">
+      {tally.run}/{tally.total} covered
     </span>
   );
 }
@@ -157,7 +157,7 @@ export function MarkDetails({
   const goTo = useGoTo();
   if (coverage === null) return null;
   const stale = mark.stale ? (
-    <p className="text-amber-800 text-xs dark:text-amber-200">
+    <p className="text-amber-ink text-xs">
       This file changed since {coverage.tip.slice(0, 7)}, so the line may have moved.
     </p>
   ) : null;
@@ -169,7 +169,7 @@ export function MarkDetails({
           <p>The tests didn't run this line</p>
           <p className="text-muted-foreground text-xs">
             Run at <code className="font-mono">{coverage.tip.slice(0, 7)}</code>,{" "}
-            {takenLabel(coverage.takenAt)}
+            <When at={coverage.takenAt} />
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={onFlag}>
@@ -192,7 +192,9 @@ export function MarkDetails({
     const file = at?.path ?? named.path;
     if (named.name !== null && file !== null) {
       const answer = await api.definition(named.name, file).catch(() => ({ candidates: [] }));
-      const found = answer.candidates.find((c) => c.path === file);
+      // A path from the test's id is text already; the run's and the server's are git's bytes.
+      const wanted = at === null ? named.path : asText(at.path);
+      const found = answer.candidates.find((c) => asText(c.path) === wanted);
       if (found !== undefined) return goTo(found, named.name, commit, near, TEST);
     }
     if (at !== null) goTo(candidateAt(at, null), id, commit, near, TEST);
@@ -224,7 +226,7 @@ export function MarkDetails({
               const where =
                 test.at === null
                   ? null
-                  : `${test.at.path}:${test.at.start} · ${shown === null ? "outside this branch" : `in commit ${shown.commit + 1}`}`;
+                  : `${asText(test.at.path)}:${test.at.start} · ${shown === null ? "outside this branch" : `in commit ${shown.commit + 1}`}`;
               return (
                 <li key={test.id}>
                   {linked ? (

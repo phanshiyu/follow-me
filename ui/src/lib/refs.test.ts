@@ -182,3 +182,29 @@ test("a ref with its rows named follows them among lines that read the same", ()
   const save = shifted(["// one", "// two", "// three", "  assertNumber(a);"], true);
   expect(save({ ...guard, rows })).toMatchObject({ kind: "on", targets: [{ row: 7 }] });
 });
+
+test("a quoted line of a Latin-1 or UTF-8 file is found, as it is stored now or by 0.17.0", () => {
+  // Git's bytes, one character each: é is one byte in Latin-1 and two in UTF-8. Beside each, how
+  // 0.17.0 stored it: it read every file as UTF-8, so a Latin-1 byte became U+FFFD.
+  const files: [held: string, stored: string][] = [
+    ["// café", "// caf�"],
+    ["// cafÃ©", "// café"],
+  ];
+  for (const [held, stored] of files) {
+    const hunk = aHunk({
+      body: aHunk().body.map((l, i) => (i === 3 ? { ...l, text: `${held}\r\n` } : l)),
+    });
+    const at = (quote: string) =>
+      placeRef(
+        { ...guard, quote: [quote] },
+        state.anchor.tip,
+        state.commits,
+        new Map([[hunk.id, hunk]]),
+        owners,
+        lineNumbers([hunk]),
+      ).kind;
+    expect(at("// café")).toBe("on");
+    expect(at(stored)).toBe("on");
+    expect(at("// tea")).toBe("stale");
+  }
+});

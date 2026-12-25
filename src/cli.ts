@@ -166,6 +166,7 @@ import {
 } from "./session.ts";
 import { idsOfUnit, rowsAround } from "./shown.ts";
 import { checkSyntax, type SyntaxReport } from "./syntax.ts";
+import { asText } from "./text.ts";
 import type {
   Checks,
   CodeRef,
@@ -424,11 +425,6 @@ function next(step: string): void {
   say(`next: ${step}`);
 }
 
-/** Paths are latin1 so bytes round-trip; show them as the UTF-8 the user typed. */
-function show(path: RepoPath): string {
-  return Buffer.from(path, "latin1").toString("utf8");
-}
-
 function short(sha: string): string {
   return sha.slice(0, 12);
 }
@@ -480,10 +476,10 @@ function summarize(session: Session, cwd: string): void {
   const { diff } = session;
   const byPath = unitsByPath(diff);
   say(headline(session));
-  const width = Math.max(0, ...[...byPath.keys()].map((p) => show(p).length));
+  const width = Math.max(0, ...[...byPath.keys()].map((p) => asText(p).length));
   for (const [path, units] of byPath) {
     const { status, what } = describeFile(diff, units);
-    say(`  ${status} ${show(path).padEnd(width)}  ${what}`);
+    say(`  ${status} ${asText(path).padEnd(width)}  ${what}`);
   }
   say(`session ${relative(cwd, session.dir) || "."}`);
 }
@@ -522,10 +518,10 @@ function formatIssue(issue: PlanIssue): string {
     }
     case "unassigned": {
       const what = issue.changes.length > 0 ? lines(issue.unit, issue.changes) : issue.unit;
-      return `${what} (${show(issue.path)}) is in no commit`;
+      return `${what} (${asText(issue.path)}) is in no commit`;
     }
     case "path-conflict":
-      return `${commitName(issue.commit)}: ${show(issue.file)} is a file while ${show(issue.under)} exists`;
+      return `${commitName(issue.commit)}: ${asText(issue.file)} is a file while ${asText(issue.under)} exists`;
     case "unknown-response":
       return `response to unknown comment ${issue.comment}`;
     case "bad-answer":
@@ -544,7 +540,7 @@ function formatIssue(issue: PlanIssue): string {
         : `${commitName(issue.commit)} has ${issue.count} offers; at most ${OFFERS_PER_COMMIT} per commit`;
     case "final-mismatch": {
       const tip = issue.expected ? `${issue.expected.mode} ${issue.expected.blob}` : "absent";
-      return `${show(issue.path)}: the last commit has ${issue.got}, the tip has ${tip}`;
+      return `${asText(issue.path)}: the last commit has ${issue.got}, the tip has ${tip}`;
     }
     default: {
       const exhaustive: never = issue;
@@ -644,11 +640,11 @@ function syntaxOverride(args: Args): { override?: string } {
 
 function formatSyntax(report: SyntaxReport, mark = ""): string[] {
   const out = report.issues.map(
-    (i) => `${mark}${commitName(i.commit)}: ${show(i.path)}: ${i.message}`,
+    (i) => `${mark}${commitName(i.commit)}: ${asText(i.path)}: ${i.message}`,
   );
   for (const i of report.tip) {
     out.push(
-      `${mark}${show(i.path)}: ${i.message} (the tip itself does not parse here, so earlier commits are not checked for it)`,
+      `${mark}${asText(i.path)}: ${i.message} (the tip itself does not parse here, so earlier commits are not checked for it)`,
     );
   }
   const reasons = [...new Set(report.skipped.map((s) => s.reason))];
@@ -2291,7 +2287,7 @@ async function coverage(cwd: string, args: Args): Promise<number> {
   const differ = [...run.files.keys()].filter((p) => changed.has(p));
   if (differ.length > 0) {
     throw new CoverageError(
-      `coverage must be taken on the tip; these files differ: ${differ.map(show).join(", ")}`,
+      `coverage must be taken on the tip; these files differ: ${differ.map(asText).join(", ")}`,
     );
   }
   let test: NamedTest | undefined;
@@ -2344,7 +2340,7 @@ async function testPreview(session: Session, at: Loc): Promise<readonly string[]
   const bytes = (await blobsAt(session.root, session.anchor.tip, [at.path])).get(at.path) ?? "";
   return splitLines(bytes)
     .slice(at.start - 1, at.start - 1 + PREVIEW_LINES)
-    .map((line) => Buffer.from(line.replace(/\r?\n$/, ""), "latin1").toString("utf8"));
+    .map((line) => asText(line.replace(/\r?\n$/, "")));
 }
 
 /** The old name of report. */
@@ -2517,7 +2513,7 @@ async function readMap(
       splitLines(bytes).length,
     ]),
   );
-  const problems = mapOffTip(map, lines, (p) => Buffer.from(p, "latin1").toString("utf8"));
+  const problems = mapOffTip(map, lines, asText);
   if (problems.length > 0) throw new UsageError(`${file}:\n  ${problems.join("\n  ")}`);
   return map;
 }
@@ -2753,7 +2749,7 @@ function showLines(session: Session, raw: string): string {
     label = `commit ${n}`;
   }
   if (text === null) return `${typed} does not exist in ${label}\n`;
-  const lines = Buffer.from(text, "latin1").toString("utf8").split("\n");
+  const lines = text.split("\n").map(asText);
   if (lines.at(-1) === "") lines.pop();
   if (start < 1 || end > lines.length) {
     return `${typed} has ${plural(lines.length, "line")} in ${label}\n`;

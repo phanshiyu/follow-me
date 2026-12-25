@@ -1,6 +1,7 @@
 import { changedLines, type Tally } from "./coverage.ts";
 import { tipStartOf } from "./diff.ts";
 import { anchorOn, concernOn, type Evolution } from "./evolve.ts";
+import { asText } from "./text.ts";
 import type {
   Anchor,
   Candidate,
@@ -78,7 +79,7 @@ function formatSelection(unit: string, select: Selection): string {
 }
 
 function stripEol(text: string): string {
-  return text.replace(/\r?\n$/, "");
+  return asText(text.replace(/\r?\n$/, ""));
 }
 
 /**
@@ -113,16 +114,16 @@ function renderHunk(
     const number = line.op === "-" ? "" : `${tipLine++}`;
     return `${number.padStart(5)}  ${row}`;
   });
-  const where = opts.withPath === false ? "" : `  ${hunk.path}`;
+  const where = opts.withPath === false ? "" : `  ${asText(hunk.path)}`;
   return [`${hunk.id}${where}  ${hunkSpan(hunk, tipStart)}`, ...lines].join("\n");
 }
 
 function renderOtherUnit(unit: Exclude<Unit, TextHunk>): string {
   if (unit.kind === "mode") {
-    return `${unit.id}  ${unit.path}  mode ${unit.from} -> ${unit.to}  (whole unit, no lines)`;
+    return `${unit.id}  ${asText(unit.path)}  mode ${unit.from} -> ${unit.to}  (whole unit, no lines)`;
   }
   const change = unit.before === null ? "added" : unit.after === null ? "deleted" : "changed";
-  return `${unit.id}  ${unit.path}  ${unit.reason} file ${change}  (whole unit, no lines)`;
+  return `${unit.id}  ${asText(unit.path)}  ${unit.reason} file ${change}  (whole unit, no lines)`;
 }
 
 function renderUnits(diff: Diff): string {
@@ -136,7 +137,7 @@ function renderUnits(diff: Diff): string {
         ? renderHunk(unit, diff.units, { withPath: false })
         : renderOtherUnit(unit),
     );
-    return [`### ${path}`, ...rendered].join("\n\n");
+    return [`### ${asText(path)}`, ...rendered].join("\n\n");
   });
   return files.join("\n\n");
 }
@@ -269,7 +270,7 @@ function pickRows(ctx: Context, anchor: Anchor): Picked | null {
   ].filter((part) => part !== null);
   return {
     offsets,
-    label: `${hunk.path}:${range}${removal ? " (base side)" : ""}`,
+    label: `${asText(hunk.path)}:${range}${removal ? " (base side)" : ""}`,
     range,
     baseSide: removal,
     line: from,
@@ -286,11 +287,11 @@ function renderComment(comment: Comment, ctx: Context): string {
   if (comment.context.commitMessage) {
     lines.push(`  commit message then: ${JSON.stringify(comment.context.commitMessage)}`);
   }
-  if (comment.context.path) lines.push(`  path: ${comment.context.path}`);
+  if (comment.context.path) lines.push(`  path: ${asText(comment.context.path)}`);
   if (rows.length > 0) {
     lines.push("  rows asked about, picked ones marked >:", ...rows.map((r) => `    ${r}`));
   } else if (comment.context.lines && comment.context.lines.length > 0) {
-    lines.push("  lines asked about:", ...comment.context.lines.map((l) => `    ${l}`));
+    lines.push("  lines asked about:", ...comment.context.lines.map((l) => `    ${asText(l)}`));
   }
   if (comment.severity) lines.push(`  severity: ${comment.severity}`);
   lines.push(`  comment: ${JSON.stringify(comment.body)}`);
@@ -356,7 +357,7 @@ function renderOpen(c: Comment, ctx: Context, quote: boolean): string {
   }
   if (quote) {
     const rows = anchorRows(ctx, c.anchor);
-    const quoted = rows.length > 0 ? rows : (c.context.lines ?? []).map((l) => `> ${l}`);
+    const quoted = rows.length > 0 ? rows : (c.context.lines ?? []).map((l) => `> ${asText(l)}`);
     lines.push(...shortQuote(quoted).map((r) => `    ${r}`));
   }
   return lines.join("\n");
@@ -381,7 +382,7 @@ function renderMoved(input: PromptInput, changes: Changes, head: string): string
         `## Units of v${since} that changed, so their ids are gone\n`,
         ...vanished.map(({ unit, commits }) => {
           const was = commits.map((c) => c.index + 1).join(", ");
-          return `- ${unit.id}  ${unit.path}  was in commit ${was}`;
+          return `- ${unit.id}  ${asText(unit.path)}  was in commit ${was}`;
         }),
       ].join("\n"),
     );
@@ -394,7 +395,7 @@ function renderMoved(input: PromptInput, changes: Changes, head: string): string
   const kept = draft.commits.flatMap((commit, k) =>
     commit.units.map((ref) => {
       const path = units.get(ref.unit)?.path ?? "";
-      return `- ${formatSelection(ref.unit, ref.select)}  ${path}  commit ${k + 1}`;
+      return `- ${formatSelection(ref.unit, ref.select)}  ${asText(path)}  commit ${k + 1}`;
     }),
   );
   if (kept.length > 0) {
@@ -578,8 +579,17 @@ function lineLabel(line: number | null, fallback: string): string {
   return line === null ? fallback : `line ${line}`;
 }
 
+/** A place as the report prints it: its path and its quote read as text. */
+function read(where: Where): Where {
+  return {
+    ...where,
+    path: where.path === null ? null : asText(where.path),
+    quote: where.quote.map(asText),
+  };
+}
+
 function whereComment(ctx: Context, c: Comment): Where {
-  return marked(ctx, c.id, whereOnTip(ctx, c), c.context.lines ?? []);
+  return read(marked(ctx, c.id, whereOnTip(ctx, c), c.context.lines ?? []));
 }
 
 function whereOnTip(ctx: Context, c: Comment): Where {
@@ -626,7 +636,7 @@ function whereOnTip(ctx: Context, c: Comment): Where {
 }
 
 function whereConcern(ctx: Context, kept: KeptConcern): Where {
-  return marked(ctx, kept.concern.id, concernOnTip(ctx, kept), []);
+  return read(marked(ctx, kept.concern.id, concernOnTip(ctx, kept), []));
 }
 
 function concernOnTip(ctx: Context, kept: KeptConcern): Where {
@@ -724,7 +734,10 @@ function sortItems<T extends { readonly where: Where }>(
   units: ReadonlyMap<UnitId, Unit>,
 ): T[] {
   const order = new Map<string, number>();
-  for (const u of units.values()) if (!order.has(u.path)) order.set(u.path, order.size);
+  for (const u of units.values()) {
+    const path = asText(u.path);
+    if (!order.has(path)) order.set(path, order.size);
+  }
   const rank = (path: string | null) =>
     path === null ? order.size + 1 : (order.get(path) ?? order.size);
   return items
@@ -912,7 +925,7 @@ function renderPlanFeedback(ctx: Context, comments: readonly Comment[]): string[
     out.push(`## Commit ${i + 1}: ${commit.message.split("\n")[0] ?? ""}`, "");
     for (const c of mine) {
       out.push(...line(c));
-      if (c.context.path) out.push(`  - file: ${c.context.path}`);
+      if (c.context.path) out.push(`  - file: ${asText(c.context.path)}`);
       const rows = anchorRows(ctx, c.anchor);
       if (rows.length > 0)
         out.push("  - picked rows are marked >:", ...rows.map((r) => `    ${r}`));
@@ -1378,10 +1391,10 @@ function said(head: string, body: string): string[] {
 /** "src/a.ts:12-20", the tip lines a hunk keeps, or its path when it is not a text hunk. */
 function hunkPlace(unitId: UnitId, ctx: Context | null): string {
   const unit = ctx?.units.get(unitId);
-  if (unit?.kind !== "hunk" || ctx === null) return unit?.path ?? unitId;
+  if (unit?.kind !== "hunk" || ctx === null) return unit === undefined ? unitId : asText(unit.path);
   const from = tipStartOf(unit, ctx.units);
   const kept = unit.body.filter((row) => row.op !== "-").length;
-  return `${unit.path}:${from}-${from + Math.max(kept, 1) - 1}`;
+  return `${asText(unit.path)}:${from}-${from + Math.max(kept, 1) - 1}`;
 }
 
 /** Where a drawing request points: the picked rows, the whole hunk, or the commit. */
@@ -1490,7 +1503,7 @@ export function renderShownComment(c: Comment, ctx: Context, version: PlanVersio
   const lines = [`${c.id} ${what} on plan v${version}, on ${describeAnchor(c.anchor, ctx)}`];
   if (c.follows) lines.push(`asks again after ${c.follows}`);
   const rows = anchorRows(ctx, c.anchor);
-  const quoted = rows.length > 0 ? rows : (c.context.lines ?? []).map((l) => `> ${l}`);
+  const quoted = rows.length > 0 ? rows : (c.context.lines ?? []).map((l) => `> ${asText(l)}`);
   lines.push(...quoted.map((r) => `    ${r}`));
   lines.push(...said(c.author === "agent" ? "agent" : "reviewer", c.body));
   for (const reply of c.replies ?? []) {
@@ -1511,7 +1524,7 @@ function formatLocs(locs: readonly Loc[]): string {
   return locs
     .map((loc, i) => {
       const lines = loc.start === loc.end ? `${loc.start}` : `${loc.start}-${loc.end}`;
-      return i > 0 && locs[i - 1]?.path === loc.path ? `:${lines}` : `${utf8(loc.path)}:${lines}`;
+      return i > 0 && locs[i - 1]?.path === loc.path ? `:${lines}` : `${asText(loc.path)}:${lines}`;
     })
     .join(", ");
 }
@@ -1540,10 +1553,6 @@ export function renderShownConcern(concern: PlacedConcern, commit: number, ctx: 
   ].join("\n");
 }
 
-function utf8(latin1: string): string {
-  return Buffer.from(latin1, "latin1").toString("utf8");
-}
-
 /** Where a name is defined, each with the commit it lands in and its first lines at the tip. */
 export function renderShownDefinitions(name: string, candidates: readonly Candidate[]): string {
   if (candidates.length === 0) return `no definition of ${name} at the tip\n`;
@@ -1557,8 +1566,8 @@ export function renderShownDefinitions(name: string, candidates: readonly Candid
             : "unchanged by the branch";
       const width = String(c.newLine + c.preview.length - 1).length;
       return [
-        `${utf8(c.path)}:${c.newLine} ${c.kind}, ${where}`,
-        ...c.preview.map((l, i) => `    ${String(c.newLine + i).padStart(width)}  ${utf8(l)}`),
+        `${asText(c.path)}:${c.newLine} ${c.kind}, ${where}`,
+        ...c.preview.map((l, i) => `    ${String(c.newLine + i).padStart(width)}  ${asText(l)}`),
       ];
     })
     .join("\n")}\n`;

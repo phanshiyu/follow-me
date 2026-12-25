@@ -156,9 +156,26 @@ export function highlightBody(
 /** [start, end) character offsets into a row's text. */
 export type Range = readonly [number, number];
 
-/** Words, runs of space, and single punctuation marks: the units an intraline diff compares. */
+/** A letter that runs into a word, accented ones too; scripts written without spaces do not. */
+const IN_WORD = /^(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}])[\p{L}\p{N}_]/u;
+const graphemes = new Intl.Segmenter();
+
+/**
+ * Words, runs of space, and single marks: the units an intraline diff compares. None is ever part of
+ * what a reader sees as one character, such as an emoji or a letter with its accent.
+ */
 function wordsOf(text: string): string[] {
-  return text.match(/\w+|\s+|[^\w\s]/g) ?? [];
+  // Most rows are ASCII, where a pattern is enough and far quicker than segmenting.
+  if (!/[\u0080-\uffff]/.test(text)) return text.match(/\w+|\s+|[^\w\s]/g) ?? [];
+  const words: string[] = [];
+  let run: "word" | "space" | null = null;
+  for (const { segment } of graphemes.segment(text)) {
+    const kind = IN_WORD.test(segment) ? "word" : /^\s+$/.test(segment) ? "space" : null;
+    if (kind !== null && kind === run) words.push(`${words.pop() ?? ""}${segment}`);
+    else words.push(segment);
+    run = kind;
+  }
+  return words;
 }
 
 /** Longer rows than this are compared whole; the table would cost more than the marks are worth. */
@@ -220,6 +237,25 @@ function rangesOf(words: readonly string[], out: readonly boolean[]): Range[] {
   });
 }
 
+const inToken = (c: string | undefined) => c !== undefined && /[\p{L}\p{M}\p{N}_$.]/u.test(c);
+
+/** A mark of a character or two reads as a flaw in the print, so it takes in the whole token. */
+function widened(text: string, ranges: readonly Range[]): Range[] {
+  const out: [number, number][] = [];
+  for (const [start, end] of ranges) {
+    let from = start;
+    let to = end;
+    if (end - start < 3) {
+      while (inToken(text[from - 1])) from -= 1;
+      while (inToken(text[to])) to += 1;
+    }
+    const last = out.at(-1);
+    if (last !== undefined && from <= last[1]) last[1] = Math.max(last[1], to);
+    else out.push([from, to]);
+  }
+  return out;
+}
+
 /**
  * What changed inside a removed row and the added row that replaces it, word by word. null when
  * the rows are equal, too long, or share less than 40% of their code: a rewrite reads better
@@ -240,7 +276,7 @@ export function intraline(
   const shared = size(a, (k) => outA[k] === false);
   const total = size(a, () => true) + size(b, () => true);
   if (total === 0 || (2 * shared) / total < MIN_SHARED) return null;
-  return { before: rangesOf(a, outA), after: rangesOf(b, outB) };
+  return { before: widened(before, rangesOf(a, outA)), after: widened(after, rangesOf(b, outB)) };
 }
 
 /**

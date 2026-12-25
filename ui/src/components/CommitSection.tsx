@@ -26,6 +26,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { cardsAt } from "../lib/answers.ts";
 import { api } from "../lib/api.ts";
+import { asText } from "../lib/bytes.ts";
 import { bodyOf, type FileGroup, filesOf, noteOf, sectionLabel, titleOf } from "../lib/commit.ts";
 import { type BoxKind, composeComment, type Draft } from "../lib/compose.ts";
 import { fileKey } from "../lib/coverage.ts";
@@ -160,7 +161,8 @@ function Counted({ added, removed }: { added: number; removed: number }) {
  * A path in mono: the directory muted, the file's own name in ink. A long one gives up the end of
  * its folder, never the name.
  */
-function FilePath({ path }: { path: string }) {
+function FilePath({ path: bytes }: { path: string }) {
+  const path = asText(bytes);
   const cut = path.lastIndexOf("/") + 1;
   return (
     <span className="flex min-w-0 font-mono text-[13px]" title={path}>
@@ -205,12 +207,7 @@ function RunningHead({
         SHORT,
       )}
     >
-      <div
-        className={cn(
-          "pointer-events-auto flex h-full items-center gap-1",
-          stuck && "bg-background pl-2",
-        )}
-      >
+      <div className="pointer-events-auto flex h-full items-center gap-1 bg-background pl-2">
         {children}
       </div>
     </div>
@@ -260,12 +257,12 @@ function CopyPath({ path }: { path: string }) {
     <Button
       variant="ghost"
       size="icon-xs"
-      aria-label={copied ? `Copied ${path}` : `Copy path ${path}`}
+      aria-label={copied ? `Copied ${asText(path)}` : `Copy path ${asText(path)}`}
       title={copied ? "Copied" : "Copy path"}
       // Shown while the bar is in use; a screen with no pointer to hover always shows it.
       className="text-muted-foreground opacity-0 focus-visible:opacity-100 group-hover/file:opacity-100 [@media(hover:none)]:opacity-100"
       onClick={() => {
-        void navigator.clipboard.writeText(path).then(() => {
+        void navigator.clipboard.writeText(asText(path)).then(() => {
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         });
@@ -670,7 +667,7 @@ const FileBlock = memo(function FileBlock({
         <Check
           checked={fileViewed}
           onChange={(on) => setFileViewed(commit, file.path, on)}
-          name={`Read ${file.path} in commit ${n}`}
+          name={`Read ${asText(file.path)} in commit ${n}`}
         />
         <FilePath path={file.path} />
         {draft === undefined ? null : <DraftChip at={draft.at} />}
@@ -755,7 +752,7 @@ const HunkBlock = memo(function HunkBlock({
       )}
       {unitRef.diagram?.trim() ? (
         <MarginSpan>
-          <Diagram source={unitRef.diagram} title={`Diagram of ${hunk.path}`} />
+          <Diagram source={unitRef.diagram} title={`Diagram of ${asText(hunk.path)}`} />
         </MarginSpan>
       ) : null}
       <Drawings commit={commit} unit={hunk.id} />

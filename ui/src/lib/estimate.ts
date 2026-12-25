@@ -2,6 +2,7 @@
 // closer this is, the less the page moves when a commit is drawn above the reader. The figures are
 // the page's own: rows of 20px that wrap, folded context, and the bars around them.
 
+import { asText } from "./bytes.ts";
 import { bodyOf, type FileGroup, noteOf } from "./commit.ts";
 import { FIRST_ROWS, foldContext, LONG_HUNK, ownersOf, rowsOf } from "./rows.ts";
 import type { HunkLine, ProjectedCommit, TextHunk, UnitId } from "./wire.ts";
@@ -9,8 +10,9 @@ import type { HunkLine, ProjectedCommit, TextHunk, UnitId } from "./wire.ts";
 /** One line of code, and one gap or fold between rows. */
 const LINE = 20;
 const FOLD = 28;
-/** A hunk's caption and the padding round its rows. */
+/** A hunk's caption and the padding round its rows; a file's first caption is shorter. */
 const CAPTION = 44;
+const FIRST_CAPTION = 12;
 /** A file's bar and the space after the file. */
 const FILE = 52;
 /** The space between a file's hunks, and between the blocks of a commit. */
@@ -30,7 +32,7 @@ const PROSE_MEASURE = 66;
 
 /** How many lines a row of code takes in a column of `columns`, hanging under its indent. */
 function linesOf(line: HunkLine, columns: number): number {
-  const text = line.text.replace(/\n$/, "").replaceAll("\t", "    ");
+  const text = asText(line.text.replace(/\n$/, "")).replaceAll("\t", "    ");
   if (text.length <= columns) return 1;
   const indent = (/^ */.exec(text)?.[0].length ?? 0) + 4;
   return 1 + Math.ceil((text.length - columns) / Math.max(8, columns - indent));
@@ -80,7 +82,10 @@ export function estimatedHeight(
     let hunks = 0;
     for (const { unit } of file.parts) {
       if (unit.kind !== "hunk") continue;
-      height += PART + (hunks > 0 ? LATER : 0) + hunkHeight(unit, commit.index, owners, columns);
+      height +=
+        PART +
+        (hunks > 0 ? LATER : -FIRST_CAPTION) +
+        hunkHeight(unit, commit.index, owners, columns);
       hunks += 1;
     }
   });

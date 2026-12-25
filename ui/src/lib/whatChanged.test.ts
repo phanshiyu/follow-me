@@ -52,3 +52,10 @@ test("newRows reads the picked rows the new plan still has", () => {
   const body = aHunk().body;
   expect(newRows(body, [2, 3, 99])).toEqual(["export function add(a, b) {", "  assertNumber(a);"]);
 });
+
+test("blank rows at either end are left off, so the diff opens on words", () => {
+  expect(whatChanged(["", "a();"], ["b();", ""])?.lines).toEqual([
+    { op: "-", text: "a();" },
+    { op: "+", text: "b();" },
+  ]);
+});

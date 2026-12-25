@@ -184,7 +184,10 @@ export function BranchSummary() {
             )}
           </div>
         </div>
-        <div className={cn("space-y-2", !inMargin && "mt-8 max-w-[680px]")}>
+        <div
+          data-margin-list={inMargin ? "" : undefined}
+          className={cn("space-y-4", !inMargin && "mt-8 max-w-[680px]")}
+        >
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="smallcaps font-serif text-entry text-muted-foreground">
               Branch discussion

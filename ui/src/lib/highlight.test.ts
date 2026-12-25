@@ -163,3 +163,11 @@ test("markChanged cuts spans at the ranges and keeps their tones", () => {
     { text: " = 10;", tone: null },
   ]);
 });
+
+test("a changed emoji or accented word is marked whole, never part of a character", () => {
+  const marked = (before: string, after: string) =>
+    intraline(before, after)?.after.map(([from, to]) => after.slice(from, to));
+  expect(marked('const mood = "😀 done";', 'const mood = "😁 done";')).toEqual(["😁"]);
+  expect(marked('const family = "👨‍👩‍👧";', 'const family = "👨‍👩‍👦";')).toEqual(["👨‍👩‍👦"]);
+  expect(marked('const word = "the résumé";', 'const word = "the exposé";')).toEqual(["exposé"]);
+});

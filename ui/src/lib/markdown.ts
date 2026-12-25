@@ -20,6 +20,8 @@ const RENDERER = {
       nested ? token : { ...token, text: curly(token.text) },
     );
   },
+  /** A task's state as a character, since the sanitiser takes no inputs. */
+  checkbox: ({ checked }: Tokens.Checkbox) => `<span data-task>${checked ? "☑" : "☐"}</span> `,
   html: ({ text }: { text: string }) => escapeHtml(text),
   image: ({ text }: { text: string }) => escapeHtml(text),
   /** A table sits in a frame of its own, which scrolls sideways when the table is wider. */
@@ -124,10 +126,19 @@ function render(parser: Marked, tokens: Token[], links: TokensList["links"]): st
   const html = parser.parser(list);
   return purify().sanitize(html, {
     ALLOWED_TAGS,
-    ALLOWED_ATTR: ["href", "title", "align", "start", "data-ref", "data-scroll", "data-cell"],
+    ALLOWED_ATTR: [
+      "href",
+      "title",
+      "align",
+      "start",
+      "data-ref",
+      "data-scroll",
+      "data-cell",
+      "data-task",
+    ],
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#)/i,
     // A number is no URI; the hook above is what checks `start`.
-    ADD_URI_SAFE_ATTR: ["start"],
+    ADD_URI_SAFE_ATTR: ["align", "start"],
   });
 }
 

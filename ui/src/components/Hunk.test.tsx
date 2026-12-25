@@ -202,6 +202,51 @@ test("rows an earlier commit wrote say so, and later lines fold into a row out o
   await expect.element(arrives).toHaveAttribute("tabindex", "-1");
 });
 
+test("the list of later commits opens, closes and takes focus to the one picked", async () => {
+  const changes = (index: number, taken: number[]) =>
+    aCommit(index, {
+      refs: [{ unit: aHunk().id, select: { kind: "lines", changes: taken } }],
+    });
+  await renderReview(aState({ commits: [changes(0, [0, 1]), changes(1, [2]), changes(2, [3])] }));
+  const folded = page.getByRole("button", { name: "2 lines arrive in commits 2–3" });
+  const element = folded.element();
+  if (!(element instanceof HTMLElement)) throw new Error("the row is an element");
+  element.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => page.getByRole("menuitem").all().length).toBe(2);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+  await expect.element(folded).toHaveFocus();
+
+  await userEvent.keyboard("{Enter}");
+  await page.getByRole("menuitem", { name: /Commit 3/ }).click();
+  await expect.element(page.getByRole("heading", { name: "Commit 3" })).toHaveFocus();
+});
+
+test("the code of a file starts in one place, whatever its hunks' line numbers", async () => {
+  const near = aHunk();
+  const far = aHunk({ id: JSON.parse('"h_000000000002"'), oldStart: 1200 });
+  await renderReview(
+    aState({
+      commits: [
+        aCommit(0, {
+          refs: [near, far].map((h) => ({
+            unit: h.id,
+            select: { kind: "lines", changes: [0, 1, 2, 3] },
+          })),
+        }),
+      ],
+      units: [near, far],
+    }),
+  );
+  const boxes = page.getByRole("listbox", { name: "Rows of src/lib.js" });
+  await expect.poll(() => boxes.all().length).toBe(2);
+  const starts = boxes
+    .elements()
+    .map((box) => box.querySelector("[data-code]")?.getBoundingClientRect().left);
+  expect(starts[0]).toBe(starts[1]);
+});
+
 test("the hunk header names its lines in words and keeps the @@ form in the tooltip", async () => {
   await renderReview(aState());
   const header = guards().element().parentElement?.previousElementSibling;
@@ -267,4 +312,29 @@ test("a long hunk renders its first 80 rows and the rest on request", async () =
   expect(rows.element().querySelectorAll("[role=option]")).toHaveLength(320);
   await rows.getByRole("button", { name: "Show 80 more of 80 lines" }).click();
   expect(rows.element().querySelectorAll("[role=option]")).toHaveLength(400);
+});
+
+test("code outside ASCII reads as itself, and a comment on it keeps git's bytes", async () => {
+  // As the server holds git's bytes: one character for each byte of the UTF-8.
+  const held = (text: string) => String.fromCharCode(...new TextEncoder().encode(text));
+  const line = `const done = "✅ 完了 é";`;
+  const state = aState();
+  const units = state.units.map((unit) =>
+    unit.kind === "hunk" && unit.id === aHunk().id
+      ? aHunk({
+          body: aHunk().body.map((l, i) => (i === 3 ? { ...l, text: `${held(line)}\n` } : l)),
+        })
+      : unit,
+  );
+  const { server } = await renderReview({ ...state, units });
+  server.on("POST", "/api/comments", () => ({ id: "c_aaaaaa" }));
+  const said = row(/^Added 4: const done = "✅ 完了 é"/);
+  await expect.element(said.getByText(/完了 é/)).toBeVisible();
+
+  said.element().focus();
+  await userEvent.keyboard(" f");
+  await userEvent.keyboard("Say it plainly.{Meta>}{Enter}{/Meta}");
+  await expect
+    .poll(() => server.calls.find((c) => c.method === "POST")?.body)
+    .toMatchObject({ context: { lines: [held(line)] } });
 });

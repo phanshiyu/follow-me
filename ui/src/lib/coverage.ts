@@ -261,14 +261,6 @@ export function candidateAt(
   };
 }
 
-/** "2026-10-22 14:05" in the reader's time zone. */
-export function takenLabel(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
-}
-
 /** The body a Flag as missing test box starts with. */
 export function missingTestDraft(path: string, line: number): string {
   return `Missing test: no test runs ${path}:${line}.`;

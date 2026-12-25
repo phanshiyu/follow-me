@@ -1,6 +1,7 @@
 // Go to definition: the name under the pointer, how each candidate place reads, and what a
 // Cmd-click does with the list. Pure.
 
+import { asText } from "./bytes.ts";
 import { sectionLabel, sectionOf } from "./commit.ts";
 import type { Candidate, ProjectedCommit } from "./wire.ts";
 
@@ -55,7 +56,7 @@ export type Label = {
 };
 
 export function labelOf(candidate: Candidate, commits: readonly ProjectedCommit[]): Label {
-  const place = `${candidate.path}:${candidate.newLine}`;
+  const place = `${asText(candidate.path)}:${candidate.newLine}`;
   if (candidate.commit === null) return { place, where: "outside this branch" };
   const commit = commits[candidate.commit];
   const section = commit === undefined ? null : sectionOf(commit);

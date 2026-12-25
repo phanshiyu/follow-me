@@ -68,17 +68,20 @@ test("a save just after the press is not committed", async (t) => {
 });
 
 test("a file taken by name and saved after the press is not committed", async (t) => {
+  // The page holds a path as git's bytes; the refusal says it as text.
+  const name = "lógo.bin";
+  const held = Buffer.from(name).toString("latin1");
   const r = await review(t, base, tip, {
-    beforeBase: (repo) => repo.write("logo.bin", "a\u0000b"),
+    beforeBase: (repo) => repo.write(name, "a\u0000b"),
   });
   await r.follow();
-  r.repo.write("logo.bin", "a\u0000c");
-  const draft = await drafted(r, ["logo.bin"]);
+  r.repo.write(name, "a\u0000c");
+  const draft = await drafted(r, [held]);
   const before = standing(r);
-  await press(r, draft, { include: paths("logo.bin"), loose: { into: 0 } });
+  await press(r, draft, { include: paths(held), loose: { into: 0 } });
   await reached(r, /Checking the draft/);
-  r.repo.write("logo.bin", "a\u0000unseen");
-  assert.match(reason(await ended(r)), /logo\.bin was saved while/);
+  r.repo.write(name, "a\u0000unseen");
+  assert.match(reason(await ended(r)), /lógo\.bin was saved while/);
   assert.deepEqual(standing(r), before);
 });
 

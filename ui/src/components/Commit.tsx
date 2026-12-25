@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { api } from "../lib/api.ts";
+import { asText } from "../lib/bytes.ts";
 import {
   type Answers,
   changedSince,
@@ -66,7 +67,7 @@ function Commits({ commits }: { commits: Preview["commits"] }) {
                 ? "dropped, as the draft leaves nothing in it"
                 : commit.changed.length === 0
                   ? "as you read it"
-                  : `fixes in ${commit.changed.join(", ")}`}
+                  : `fixes in ${commit.changed.map(asText).join(", ")}`}
             </span>
           </span>
         </li>
@@ -90,8 +91,8 @@ function Loose({ preview, answers, onAnswer }: Ask) {
     <fieldset className="space-y-2 border-border border-t pt-3">
       <legend className="sr-only">Where the lines in no commit go</legend>
       <p className="text-ui">
-        <span className="font-mono text-[13px]">{loose.files.join(", ")}</span> has changes in no
-        commit yet. Put them in:
+        <span className="font-mono text-[13px]">{loose.files.map(asText).join(", ")}</span> has
+        changes in no commit yet. Put them in:
       </p>
       <label className="flex items-start gap-2">
         <input
@@ -144,7 +145,7 @@ function Named({ preview, answers, onAnswer }: Ask) {
       {preview.removed.length === 0 ? null : (
         <p>
           <span className="font-mono text-[13px] [overflow-wrap:anywhere]">
-            {preview.removed.join(", ")}
+            {preview.removed.map(asText).join(", ")}
           </span>{" "}
           is removed from git and kept on disk. The commit removes it too.
         </p>
@@ -155,9 +156,9 @@ function Named({ preview, answers, onAnswer }: Ask) {
           key={`${named.path}|${named.why}`}
           className="flex flex-wrap items-center gap-x-4 gap-y-1"
         >
-          <legend className="sr-only">{named.path}</legend>
+          <legend className="sr-only">{asText(named.path)}</legend>
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            <span className="font-mono text-[13px]">{named.path}</span>{" "}
+            <span className="font-mono text-[13px]">{asText(named.path)}</span>{" "}
             <span className="text-muted-foreground">{said(named.why)}</span>
           </span>
           {([true, false] as const).map((commit) => (
@@ -179,7 +180,7 @@ function Named({ preview, answers, onAnswer }: Ask) {
           <p>
             Not in git, so in no commit:{" "}
             <span className="font-mono text-[13px] [overflow-wrap:anywhere]">
-              {untracked.map((n) => n.path).join(", ")}
+              {untracked.map((n) => asText(n.path)).join(", ")}
             </span>
             . Run <span className="font-mono text-[13px]">git add</span> on what belongs in one.
           </p>
@@ -258,7 +259,7 @@ export function CommitDialog({
         {stale ? (
           <p role="alert" className="border-border border-t pt-3 text-ui">
             <span className="font-mono text-[13px] [overflow-wrap:anywhere]">
-              {changed.length === 0 ? "The draft" : changed.join(", ")}
+              {changed.length === 0 ? "The draft" : changed.map(asText).join(", ")}
             </span>{" "}
             changed since you opened this. Look at it on the page, then commit.
           </p>

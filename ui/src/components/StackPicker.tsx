@@ -35,7 +35,7 @@ export function StackPicker({
   const { isViewed, resolved } = usePage();
   const current = useCurrent();
   const placements = usePlacements();
-  const picked = useRef(false);
+  const picked = useRef<number | null>(null);
   const total = state.commits.length;
   const here = state.commits[current];
   const blocked =
@@ -107,11 +107,12 @@ export function StackPicker({
         <DropdownMenuContent
           align="center"
           className="max-h-[70vh] w-[min(460px,calc(100vw-24px))] p-1.5"
-          // A picked commit took focus to its heading; closing must not pull it back here.
+          // A pick is followed once the menu has closed: a jump made before that loses its focus.
           onCloseAutoFocus={(event) => {
-            if (!picked.current) return;
-            picked.current = false;
+            if (picked.current === null) return;
             event.preventDefault();
+            scrollToCommit(picked.current);
+            picked.current = null;
           }}
         >
           {state.commits.map((commit) => {
@@ -124,8 +125,7 @@ export function StackPicker({
                   commit.index === current && "rounded-l-none shadow-[inset_2px_0_0_var(--ochre)]",
                 )}
                 onSelect={() => {
-                  picked.current = true;
-                  scrollToCommit(commit.index);
+                  picked.current = commit.index;
                 }}
               >
                 <span className="w-5 shrink-0 text-right font-serif text-[15px] text-ochre-ink italic leading-5 oldstyle-nums">
