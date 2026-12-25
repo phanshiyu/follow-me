@@ -752,7 +752,10 @@ async function scan(state: State, paths: readonly RepoPath[] | null) {
     // The tree shows something else for now: keep the files last seen, and look again in full later.
     state.swept = false;
     state.stamps.clear();
-    const last = state.view ?? { files: [], commits: [], names: [], more: 0 };
+    // Before any read, the commits are the plan's: a view of none would take every one of them off
+    // the page, and the reader's messages off their commits.
+    const commits = state.frozen.plan.commits.map(said);
+    const last = state.view ?? { files: [], commits, names: [], more: 0 };
     const view: DraftView = { ...last, state: "paused", reason: PAUSED[at] };
     state.view = view;
     return { change: changeOf(state, view), retry: null };

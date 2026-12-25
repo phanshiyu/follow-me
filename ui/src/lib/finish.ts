@@ -4,8 +4,9 @@
 import { asText } from "./bytes.ts";
 import { titleOf } from "./commit.ts";
 import type { PageDraft, Shown } from "./draft.ts";
+import { noMessages } from "./messages.ts";
 import { ownership } from "./rows.ts";
-import type { DraftName, FinishRequest, RepoPath, UnitId } from "./wire.ts";
+import type { DraftName, FinishRequest, Messages, RepoPath, UnitId } from "./wire.ts";
 
 export type PreviewCommit = {
   readonly index: number;
@@ -14,11 +15,19 @@ export type PreviewCommit = {
   readonly changed: readonly string[];
   /** The draft left it with nothing, so it is dropped. */
   readonly emptied: boolean;
+  /** The reader changed its message. */
+  readonly reworded: boolean;
+  /** An editor holds words for it that are not saved, so they are not in it. */
+  readonly unsaved: boolean;
 };
 
 export type Preview = {
   /** The draft the reader is looking at, as DraftState.content counts it. */
   readonly content: number;
+  /** Messages.rev as the reader saw it. */
+  readonly messages: number;
+  /** Nothing in the files changed, so only the split gets anything. */
+  readonly wordsOnly: boolean;
   /** The plan's commits, which the split gets. */
   readonly commits: readonly PreviewCommit[];
   /** Lines in no commit yet, and a message for one of their own. */
@@ -88,25 +97,40 @@ function looseOf(shown: Shown, named: Answers["named"]): Preview["loose"] {
   return { files, suggestion: suggested(files, fresh) };
 }
 
-/** Null while there is no draft to read. named is what the reader said of files named only. */
-export function previewOf(shown: Shown, named: Answers["named"] = new Map()): Preview | null {
+/**
+ * Null while there is nothing to read. named is what the reader said of files named only. A clean
+ * tree has no draft, and a changed message alone is still something to commit.
+ */
+export function previewOf(
+  shown: Shown,
+  named: Answers["named"] = new Map(),
+  messages: Messages = noMessages(shown.state.version),
+  unsaved: ReadonlySet<number> = new Set(),
+): Preview | null {
   const { draft } = shown;
-  if (draft === null || draft.state !== "live") return null;
+  const reworded = new Set(messages.edits.flatMap((e) => (e.commit === null ? [] : [e.commit])));
+  if (draft?.state === "paused") return null;
+  if (draft === null && reworded.size === 0) return null;
   const changed = changedBy(shown);
   const commits = shown.base.commits.map((_, index) => ({
     index,
     title: titleOf(shown.state.commits[index]?.message ?? ""),
     changed: [...(changed.get(index) ?? [])].sort(),
     emptied: shown.emptied.has(index),
+    reworded: reworded.has(index),
+    unsaved: unsaved.has(index),
   }));
   const loose = looseOf(shown, named);
-  const drawn = (name: DraftName) => name.why === "removed" && draft.files.has(name.path);
+  const names = draft?.names ?? [];
+  const drawn = (name: DraftName) => name.why === "removed" && draft?.files.has(name.path) === true;
   return {
-    content: draft.content,
+    content: draft?.content ?? 0,
+    messages: messages.rev,
+    wordsOnly: shown.total === 0 && names.length === 0 && reworded.size > 0,
     commits,
     loose,
-    names: draft.names.filter((name) => !drawn(name)),
-    removed: draft.names.filter(drawn).map((name) => String(name.path)),
+    names: names.filter((name) => !drawn(name)),
+    removed: names.filter(drawn).map((name) => String(name.path)),
   };
 }
 
@@ -157,5 +181,6 @@ export function requestOf(preview: Preview, answers: Answers): FinishRequest | n
     if (answers.into === "new" && message === "") return null;
     loose = answers.into === "new" ? { message } : { into: answers.into };
   }
-  return { content: preview.content, include, leaveOut, loose };
+  const { content, messages } = preview;
+  return { content, messages, include, leaveOut, loose };
 }

@@ -79,7 +79,7 @@ export function stableKeys(commits: readonly ProjectedCommit[]): readonly string
   if (known !== undefined) return known;
   const seen = new Map<string, number>();
   const keys = commits.map((commit) => {
-    const title = titleOf(commit.message);
+    const title = titleOf(commit.planned ?? commit.message);
     const n = seen.get(title) ?? 0;
     seen.set(title, n + 1);
     return `${n}:${title}`;

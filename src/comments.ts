@@ -1,5 +1,6 @@
 import { parseLoc } from "./coverage.ts";
 import { isRepoPath, isRowId, isSha, isUnitId } from "./diff.ts";
+import { isRequestId } from "./message-text.ts";
 import {
   diagramProblem,
   isArray,
@@ -13,6 +14,7 @@ import {
 } from "./plan.ts";
 import { parseRefText } from "./refs.ts";
 import type {
+  AgentRequest,
   Anchor,
   CarriedComment,
   CarriedConcern,
@@ -38,6 +40,8 @@ import type {
   ServerEvent,
   StateMap,
   StateTransition,
+  Suggestion,
+  SuggestionKey,
   SyntaxIssue,
 } from "./types.ts";
 
@@ -759,6 +763,7 @@ type EventFields =
   | "seq"
   | "type"
   | "comment"
+  | "request"
   | "id"
   | "commentId"
   | "reply"
@@ -778,6 +783,31 @@ type EventFields =
   | "issues"
   | "blocked"
   | "failure";
+
+/** A request as the server names it; the versions it already has are only counted, not read. */
+export function parseRequest(v: unknown): AgentRequest | null {
+  if (!isFields<"id" | "kind" | "target" | "message" | "picked" | "options">(v)) return null;
+  const { id, kind, target, message, picked, options } = v;
+  if (!isRequestId(id) || kind !== "rewrite" || typeof message !== "string") return null;
+  if (!isFields<"commit">(target) || typeof target.commit !== "number") return null;
+  const have: { [K in SuggestionKey]?: Suggestion } = {};
+  if (isFields<SuggestionKey>(options)) {
+    for (const key of ["shorter", "plainer", "why"] as const) {
+      const option = options[key];
+      if (!isFields<"message" | "failed">(option)) continue;
+      if (typeof option.message === "string") have[key] = { message: option.message };
+      else if (typeof option.failed === "string") have[key] = { failed: option.failed };
+    }
+  }
+  return {
+    id,
+    kind,
+    target: { commit: target.commit },
+    message,
+    picked: picked === true,
+    options: have,
+  };
+}
 
 export function parseEvent(v: unknown): ServerEvent | string {
   if (!isFields<EventFields>(v)) return "not an object";
@@ -835,6 +865,10 @@ export function parseEvent(v: unknown): ServerEvent | string {
         return "malformed coverage event";
       }
       return { seq, type: v.type, tip: v.tip, takenAt: v.takenAt };
+    case "request": {
+      const request = parseRequest(v.request);
+      return request === null ? "malformed request event" : { seq, type: v.type, request };
+    }
     case "submitted":
       return { seq, type: v.type };
     case "ended":

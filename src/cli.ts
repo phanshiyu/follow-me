@@ -53,6 +53,7 @@ import {
   fetchCarried,
   fetchComments,
   fetchReport,
+  fetchRequests,
   fetchUnanswered,
   fetchWaitingDrawings,
   findServer,
@@ -69,6 +70,7 @@ import {
   postHandoff,
   postPickup,
   postReply,
+  postSuggestion,
   probeHealth,
   readServerRecord,
   registerWith,
@@ -117,6 +119,7 @@ import {
   threadsOf,
   wakingAgent,
 } from "./listen.ts";
+import { isSuggestionKey, SUGGESTION_KEYS } from "./message-text.ts";
 import { naiveDraft } from "./naive.ts";
 import {
   isCommentId,
@@ -221,6 +224,8 @@ Other commands:
                                             answer under a comment on the page; the diagram is
                                             Mermaid source, the map JSON tying its states to
                                             tip lines. --interim says the rest is still to come
+  suggest <requestId> --as <version> [file] answer a rewrite of a commit message the reader asked
+                                            for with one version, from the file or stdin
   explain [--commit <n>] [--unit <id>] [--lines <a-b>] --body <text> [--diagram <file>]
                                             start a thread on the page without being asked
   show <h_…|c_…|k_…|path:a[-b][@n|@base]|name>
@@ -1696,6 +1701,17 @@ function then(step: string): string {
   return wakingAgent() === null ? `${step}; ${STILL_WORKING}` : step;
 }
 
+/** The step that names the oldest rewrite still waiting for a version, or null. */
+async function rewriteStep(session: Session, open: Open): Promise<string | null> {
+  for (const request of await fetchRequests(open.port, open.summary)) {
+    const missing = SUGGESTION_KEYS.filter((key) => request.options[key] === undefined);
+    if (missing.length === 0) continue;
+    const send = command(session, `suggest ${request.id}`);
+    return during(`${request.id} waits for ${missing.join(", ")}: ${send}, then ${again(session)}`);
+  }
+  return null;
+}
+
 /** The step that names the oldest drawing request the agent has not answered, or null. */
 async function drawingStep(session: Session, open: Open): Promise<string | null> {
   const [first] = await fetchWaitingDrawings(open.port, open.summary);
@@ -1813,6 +1829,7 @@ async function showNews(
     const listening = wakingAgent() === null ? " to keep listening" : "";
     next(
       blockedStep(session, version, cwd) ??
+        (await rewriteStep(session, open)) ??
         (await drawingStep(session, open)) ??
         (await testsStep(session, open)) ??
         during(`${again(session)}${listening}`),
@@ -1856,6 +1873,7 @@ async function showNews(
   const answer = 'reply <id> --body "<markdown>" [--diagram file]';
   next(
     blockedStep(session, version, cwd) ??
+      (await rewriteStep(session, open)) ??
       (await drawingStep(session, open)) ??
       (await testsStep(session, open)) ??
       (wakingAgent() === null
@@ -2459,6 +2477,48 @@ async function reply(cwd: string, args: Args): Promise<number> {
     next(then(`${perTestStep(session)}; then ${again(session)}`));
   } else next(then(again(session)));
   return 0;
+}
+
+const SUGGEST_USAGE = `usage: follow-me suggest <requestId> --as shorter|plainer|why [file]
+       follow-me suggest <requestId> --as <version> --fail <reason>
+  The file, or stdin, holds one message as it should read.`;
+
+async function textOf(cwd: string, file: string | undefined): Promise<string> {
+  if (file !== undefined && file !== "-") return readFileSync(resolve(cwd, file), "utf8");
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/**
+ * The version a `suggest` call sends. It is plain text, since a shell command holding JSON is one
+ * an agent's harness may stop to ask about.
+ */
+async function suggestion(cwd: string, file: string | undefined, args: Args): Promise<unknown> {
+  const as = args.values.get("as");
+  if (!isSuggestionKey(as)) throw new UsageError(SUGGEST_USAGE);
+  const fail = args.values.get("fail");
+  return { [as]: fail === undefined ? await textOf(cwd, file) : { failed: fail } };
+}
+
+async function suggest(cwd: string, args: Args): Promise<number> {
+  const [requestId, file, extra] = args.positionals;
+  if (requestId === undefined || extra !== undefined) throw new UsageError(SUGGEST_USAGE);
+  const options = await suggestion(cwd, file, args);
+  const session = await openSession(cwd, sessionOpts(args));
+  const open = await openOnServer(session, null);
+  if (open === null) return notOpen(session);
+  const { accepted, refused, missing } = await postSuggestion(
+    open.port,
+    open.summary,
+    requestId,
+    options,
+  );
+  for (const key of accepted) say(`sent ${key}`);
+  for (const [key, reason] of Object.entries(refused)) say(`refused ${key}: ${reason}`);
+  if (missing.length === 0) next(then(again(session)));
+  else next(`send ${missing.join(", ")} with ${command(session, `suggest ${requestId}`)}`);
+  return Object.keys(refused).length === 0 ? 0 : 1;
 }
 
 const REPLY_USAGE = `usage: follow-me reply <commentId> --body <text> [--diagram <file> [--map <file>]]
@@ -3084,6 +3144,8 @@ export async function main(argv: readonly string[], cwd: string): Promise<number
       case "hook":
         parseArgs(rest, {});
         return await hook();
+      case "suggest":
+        return await suggest(cwd, parseArgs(rest, { values: ["branch", "as", "fail"] }));
       case "reply": {
         const spec = { values: ["body", "diagram", "map", "branch"], flags: ["interim"] };
         return await reply(cwd, parseArgs(rest, spec));

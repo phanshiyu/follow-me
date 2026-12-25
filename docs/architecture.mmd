@@ -1,6 +1,6 @@
 %% follow-me Node contract (the CLI and review server). The page has its own: architecture-ui.mmd.
 %% Solid arrow = allowed dependency. -->|test| = test code only.
-%% 17 components and one placeholder. `npm run arch` lints this and the page contract.
+%% 18 components and one placeholder. `npm run arch` lints this and the page contract.
 %% The two contracts share only src/types.ts and src/text.ts.
 flowchart LR
   subgraph dev["Tooling and tests"]
@@ -22,6 +22,7 @@ flowchart LR
   end
   subgraph state["Review state"]
     live["live: keep each hosted review's draft view current, off the server's thread"]
+    messages["messages: one review's kept commit messages and the rewrites asked of the agent"]
     session["session: .follow-me/ layout, plan files, review wire formats"]
   end
   subgraph evidence-layer["Evidence"]
@@ -38,7 +39,7 @@ flowchart LR
     types["types: domain types, no logic"]
   end
 
-  %% server reaches the working tree only through live, and git only through session, live and finish.
+  %% server reaches the working tree only through live and finish, and git only through session, live and finish.
   %% finish runs in the server on the reader's press; it moves the branch only after every check.
   %% live asks git about the tree with queries that run no filter or hook; worktree only reads files.
   %% live holds the main-thread side (live.ts) and its worker (live-worker.ts).
@@ -58,12 +59,14 @@ flowchart LR
   %% map finish: src/finish.ts
   %% map session: src/session.ts, src/comments.ts
   %% map live: src/live.ts, src/live-worker.ts
+  %% map messages: src/messages.ts
   %% map worktree: src/worktree.ts
   %% packages live: node:path, node:url, node:worker_threads
   %% packages worktree: node:crypto, node:fs
   %% map evidence: src/coverage.ts, src/definition.ts, src/refs.ts
   %% map git: src/git.ts
-  %% map domain: src/diff.ts, src/linediff.ts, src/draft.ts, src/draft-plan.ts, src/shown.ts, src/plan.ts, src/evolve.ts, src/naive.ts, src/plain.ts
+  %% packages messages: node:crypto
+  %% map domain: src/diff.ts, src/linediff.ts, src/draft.ts, src/draft-plan.ts, src/shown.ts, src/plan.ts, src/evolve.ts, src/naive.ts, src/plain.ts, src/message-text.ts
   %% map links: src/links.ts
   %% map types: src/types.ts
   %% map text: src/text.ts
@@ -99,6 +102,7 @@ flowchart LR
   tooling --> types
   server --> agent
   server --> live
+  server --> messages
   server --> finish
   server --> session
   server --> evidence
@@ -120,6 +124,9 @@ flowchart LR
   agent --> domain
   agent --> types
   agent --> text
+  messages --> session
+  messages --> domain
+  messages --> types
   live --> worktree
   live --> session
   live --> domain

@@ -40,6 +40,7 @@ import type {
   DraftSnapshot,
   FinishRequest,
   FinishStatus,
+  PlanFile,
   PlanVersion,
   RepoPath,
   Sha,
@@ -64,12 +65,17 @@ export type Finishing = {
   /** The draft as one read of the tree found it, after the press. */
   readonly snapshot: DraftSnapshot;
   readonly request: FinishRequest;
+  /** The messages the reader changed on the page, by the commit's place in the plan. */
+  readonly messages: ReadonlyMap<number, string>;
 };
 
 export type FinishSteps = {
   say(step: string): void;
-  /** Puts the plan of the new commits on the page. */
-  show(version: PlanVersion, hash: string): Promise<void>;
+  /**
+   * Puts the plan of the new commits on the page; pages says which commit of the old one each of
+   * its commits is.
+   */
+  show(version: PlanVersion, hash: string, pages?: readonly number[]): Promise<void>;
 };
 
 export type Finished = Extract<FinishStatus, { state: "done" }>;
@@ -266,13 +272,26 @@ async function asShown(frozen: FrozenPlan, head: Sha, commit: Sha, choice: Choic
 
 type Next = { readonly made: DraftPlan; readonly plan: ValidPlan };
 
+/** The plan file with the reader's messages; pages says which shown commit each of its own is. */
+function said(
+  file: PlanFile,
+  pages: readonly number[],
+  messages: ReadonlyMap<number, string>,
+): PlanFile {
+  const commits = file.commits.map((commit, i) => {
+    const message = messages.get(pages[i] ?? i);
+    return message === undefined ? commit : { ...commit, message };
+  });
+  return { ...file, commits };
+}
+
 /** The plan of the new commit, refused unless each of its commits holds what the page shows. */
 async function nextPlan(
   frozen: FrozenPlan,
   baseRef: string,
   commit: Sha,
   choice: Choice,
-  loose: FinishRequest["loose"],
+  { request: { loose }, messages }: Finishing,
 ): Promise<Next> {
   const { root, plan, diff } = frozen;
   const next = await loadDiff(root, baseRef, commit);
@@ -282,11 +301,12 @@ async function nextPlan(
   const drafted = { plan, diff, next, rows: choice.snapshot.rows };
   const into = loose !== null && "into" in loose ? loose.into : undefined;
   const message = loose !== null && "message" in loose ? loose.message.trim() : null;
-  const made = draftPlan(drafted, {
+  const laid = draftPlan(drafted, {
     unplaced: message ?? "Not in a commit yet",
     dropEmpty: true,
     ...(into === undefined ? {} : { into }),
   });
+  const made = { ...laid, file: said(laid.file, laid.pages, messages) };
   if (message === null && made.pages.includes(plan.commits.length)) {
     throw new FinishRefusedError("some changes are in no commit yet: choose where they go");
   }
@@ -381,10 +401,13 @@ async function afterCommit<T>(holds: string, name: string, rest: () => Promise<T
 }
 
 export async function finishDraft(input: Finishing, on: FinishSteps): Promise<Finished> {
-  const { dir, version, request } = input;
+  const { dir, version } = input;
   on.say("Checking the draft");
   const session = await openSessionAt(dir);
-  if (session.plans().at(-1)?.version !== version) {
+  const newest = session.plans().at(-1);
+  if (newest !== undefined && newest.version !== version) {
+    // A plan for this tip that never reached the page, as when a swap failed: show it now.
+    if (newest.file.tip === session.anchor.tip) await on.show(newest.version, newest.hash);
     throw new FinishRefusedError("a newer plan is open; look again, then finish");
   }
   await ableGit(session.root);
@@ -404,7 +427,9 @@ export async function finishDraft(input: Finishing, on: FinishSteps): Promise<Fi
     version: shown,
   });
 
-  on.say(`Committing on ${branch}`);
+  // Nothing in the files changed and only messages did: the split is rewritten, the branch is not.
+  const wording = choice.paths.length + choice.removed.length === 0 && input.messages.size > 0;
+  on.say(wording ? "Rewriting the messages" : `Committing on ${branch}`);
   const sign = (await signing(root, "config")).on;
   const { paths, removed, modes } = choice;
   const commit =
@@ -419,6 +444,25 @@ export async function finishDraft(input: Finishing, on: FinishSteps): Promise<Fi
           sign,
         });
   await asShown(frozen, head, commit, choice);
+  if (commit === diff.tip && input.messages.size > 0) {
+    const pages = frozen.plan.commits.map((c) => c.index);
+    const file = said(frozen.plan.file, pages, input.messages);
+    const verdict = validatePlan(diff, serializePlanFile(file), { frozen: true });
+    if (!verdict.ok) {
+      throw new FinishRefusedError(`the commits could not be made: ${verdict.issues[0]?.kind}`);
+    }
+    const next = verdict.plan;
+    await checkStill(root, branch, head);
+    on.say("Moving the page to the new messages");
+    const nextVersion = session.freeze(next);
+    session.writeDraft(serializePlanFile(next.file));
+    markRunning(session, nextVersion, next.hash, "split");
+    await on.show(nextVersion, next.hash, pages);
+    on.say(`Writing ${target.name}`);
+    const writing = { session, plan: next, version: nextVersion, target, issues: known };
+    await afterCommit(`${branch} needed no commit`, target.name, () => split(writing));
+    return { ...done(null, next.commits.length, nextVersion), messagesOnly: true };
+  }
   if (commit === diff.tip) {
     // Nothing new to commit, as after a split that could not be written.
     on.say(`Writing ${target.name}`);
@@ -429,7 +473,7 @@ export async function finishDraft(input: Finishing, on: FinishSteps): Promise<Fi
   }
 
   const { baseRef } = session.anchor;
-  let next = await nextPlan(frozen, baseRef, commit, choice, request.loose);
+  let next = await nextPlan(frozen, baseRef, commit, choice, input);
   const issues = await parsed(next.plan, known);
   let made = head;
   if (commit === head) await checkStill(root, branch, head);
@@ -440,13 +484,13 @@ export async function finishDraft(input: Finishing, on: FinishSteps): Promise<Fi
   return afterCommit(holds, target.name, async () => {
     // A hook may have reworded the commit, and the plan is for the one the branch has.
     const tip = commit === head ? head : made;
-    if (tip !== commit) next = await nextPlan(frozen, baseRef, tip, choice, request.loose);
+    if (tip !== commit) next = await nextPlan(frozen, baseRef, tip, choice, input);
     on.say("Moving the page to the new commits");
     const nextVersion = session.freeze(next.plan);
     const moved = await extractSession(root, { branch, base: baseRef });
     moved.writeDraft(serializePlanFile(next.made.file));
     markRunning(moved, nextVersion, next.plan.hash, "split");
-    await on.show(nextVersion, next.plan.hash);
+    await on.show(nextVersion, next.plan.hash, next.made.pages);
 
     on.say(`Writing ${target.name}`);
     const writing = { session: moved, plan: next.plan, version: nextVersion, target, issues };
@@ -482,6 +526,8 @@ export async function finishSplit(
     markRunning(session, latest.version, plan.hash, "split");
     await split({ session, plan, version: latest.version, target, issues });
   });
+  // Two plans for one tip differ in their words alone, so this split writes messages only.
+  const before = session.plans().at(-2);
   return {
     state: "done",
     branch,
@@ -489,5 +535,6 @@ export async function finishSplit(
     split: target.name,
     commits: plan.commits.length,
     version: latest.version,
+    ...(before?.file.tip === latest.file.tip ? { messagesOnly: true as const } : {}),
   };
 }

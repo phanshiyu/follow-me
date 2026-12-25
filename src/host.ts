@@ -19,10 +19,12 @@ import {
   parseComment,
   parseEvent,
   parseEventBatch,
+  parseRequest,
 } from "./comments.ts";
 import { plannedRows } from "./draft-plan.ts";
 import { carryComments } from "./evolve.ts";
 import { LinkedPathError } from "./links.ts";
+import { isSuggestionKey, SUGGESTION_KEYS } from "./message-text.ts";
 import { plainNumber, plainText } from "./plain.ts";
 import { isPlanVersion, serializePlanFile, validatePlan } from "./plan.ts";
 import {
@@ -53,6 +55,7 @@ import {
 } from "./session.ts";
 import { planHunkRows } from "./shown.ts";
 import type {
+  AgentRequest,
   CarriedComment,
   Comment,
   CommentId,
@@ -60,6 +63,8 @@ import type {
   PlanVersion,
   ServerEvent,
   ServerRecord,
+  Suggested,
+  SuggestionKey,
 } from "./types.ts";
 
 const RECORD = "server.json";
@@ -260,6 +265,12 @@ async function loadHosted(
     }
     const stored = current(session, asked);
     const { version } = stored;
+    // A finish that changed only messages, or an `apply` with no server, leaves one of these.
+    const latest = session.plans().at(-1);
+    const newer =
+      latest !== undefined && latest.version > version && latest.file.tip === stored.file.tip
+        ? { version: latest.version, hash: latest.hash }
+        : null;
     // Each mode has its own slot, so a walk can follow the author's review of the same plan.
     const reviewed = mode === "walk" ? session.walkReviews() : session.reviews();
     if (reviewed.some((r) => r.version === version)) {
@@ -310,6 +321,7 @@ async function loadHosted(
       held ??
       (lockToken === null ? session.lock(command) : session.adoptLock(lockToken, command)).release;
     return {
+      newer,
       repo: session.root,
       reviewsDir,
       release,
@@ -672,6 +684,40 @@ export async function postReply(
   const id = isFields(body) ? body["id"] : undefined;
   if (typeof id !== "string") throw new RegistrationError("the server answered without a reply id");
   return id;
+}
+
+/** The agent's versions of a rewrite; the server answers which it took and which it refused. */
+export async function postSuggestion(
+  port: number,
+  summary: HostedSummary,
+  requestId: string,
+  options: unknown,
+): Promise<Suggested> {
+  const path = `${summary.url}api/requests/${encodeURIComponent(requestId)}/options`;
+  const body = await call(port, "POST", path, options);
+  if (!isFields(body)) {
+    throw new RegistrationError("the server answered a suggestion with no result");
+  }
+  const keys = (v: unknown): SuggestionKey[] => (Array.isArray(v) ? v.filter(isSuggestionKey) : []);
+  const refused: Partial<Record<SuggestionKey, string>> = {};
+  const said = body["refused"];
+  if (isFields(said)) {
+    for (const key of SUGGESTION_KEYS) {
+      const reason = said[key];
+      if (typeof reason === "string") refused[key] = reason;
+    }
+  }
+  return { accepted: keys(body["accepted"]), refused, missing: keys(body["missing"]) };
+}
+
+/** Rewrites asked for and not yet answered in full, oldest first. */
+export async function fetchRequests(
+  port: number,
+  summary: HostedSummary,
+): Promise<readonly AgentRequest[]> {
+  const body = await call(port, "GET", `${summary.url}api/requests`);
+  const found = isFields(body) ? body["requests"] : [];
+  return Array.isArray(found) ? found.flatMap((v: unknown) => parseRequest(v) ?? []) : [];
 }
 
 /** Posts a comment the agent starts and returns its id; the server mints id and time. */
