@@ -55,6 +55,10 @@ import type {
   FileCoverage,
   FileRows,
   LockToken,
+  MessageCommit,
+  MessageEdit,
+  Move,
+  Moves,
   PlanFile,
   PlanVersion,
   ProjectedCommit,
@@ -941,6 +945,94 @@ function readRows(path: string, schema: string): SavedDraft | null {
     found.set(path, { path, nextId, rows });
   }
   return { files: found };
+}
+
+const MAX_EDITS = 500;
+const MAX_MOVES = 200;
+
+/** What messages.json holds: the edits, and the plan version whose commits they are numbered by. */
+export type KeptMessages = {
+  readonly version: PlanVersion;
+  /** That version's commits, to follow the edits from should the server start on a later one. */
+  readonly commits: readonly MessageCommit[];
+  readonly edits: readonly MessageEdit[];
+  readonly moved: Moves;
+};
+
+const messagesPath = (dir: string): string => join(dir, "messages.json");
+
+const isPlace = (v: unknown): v is number | null =>
+  v === null || (typeof v === "number" && Number.isInteger(v) && v >= 0);
+
+const texts = (v: unknown): string[] | null =>
+  isArray(v) ? v.filter((item) => typeof item === "string") : null;
+
+function parseMessageCommit(v: unknown): MessageCommit | null {
+  if (!isFields<"message" | "units" | "files">(v)) return null;
+  const { message } = v;
+  const [units, files] = [texts(v.units), texts(v.files)];
+  if (typeof message !== "string" || units === null || files === null) return null;
+  return { message, units, files };
+}
+
+function parseEdit(v: unknown): MessageEdit | null {
+  if (!isFields<"commit" | "was" | "now" | "files">(v)) return null;
+  const { commit, was, now } = v;
+  const files = texts(v.files);
+  if (!isPlace(commit) || typeof was !== "string" || typeof now !== "string") return null;
+  return files === null ? null : { commit, was, now, files };
+}
+
+function parseMove(v: unknown): Move | null {
+  if (!isFields<"to" | "files">(v)) return null;
+  const { to } = v;
+  const files = texts(v.files);
+  return isPlace(to) && files !== null ? { to, files } : null;
+}
+
+function parseMoves(v: unknown): Moves | null {
+  if (typeof v !== "object" || v === null) return null;
+  const entries = Object.entries(v);
+  if (entries.length > MAX_MOVES) return null;
+  const moves: Record<string, readonly Move[]> = {};
+  for (const [version, commits] of entries) {
+    if (!isArray(commits)) return null;
+    const read = commits.map(parseMove);
+    if (read.includes(null)) return null;
+    moves[version] = read.filter((m) => m !== null);
+  }
+  return moves;
+}
+
+/**
+ * The commit messages the reader changed and has not committed, or null before there were any. The
+ * review server writes this file and nothing else does, so it outlasts a plan swap, a finished
+ * review and a restart.
+ */
+export function readMessages(dir: string): KeptMessages | null {
+  const raw = readJson(messagesPath(dir));
+  if (raw === undefined) return null;
+  const broken = new SessionFileError(`${messagesPath(dir)} is not a list of edited messages`);
+  if (!isFields<"schema" | "version" | "commits" | "edits" | "moved">(raw)) throw broken;
+  const { schema, version, commits, edits, moved } = raw;
+  if (schema !== "follow-me/messages@1" || !isPlanVersion(version)) throw broken;
+  if (!isArray(commits) || !isArray(edits) || edits.length > MAX_EDITS) throw broken;
+  const moves = parseMoves(moved);
+  const read = commits.map(parseMessageCommit);
+  const kept = edits.map(parseEdit);
+  if (moves === null || read.includes(null) || kept.includes(null)) {
+    throw broken;
+  }
+  return {
+    version,
+    commits: read.filter((c) => c !== null),
+    edits: kept.filter((e) => e !== null),
+    moved: moves,
+  };
+}
+
+export function writeMessages(dir: string, kept: KeptMessages): void {
+  writeJson(messagesPath(dir), { schema: "follow-me/messages@1", ...kept });
 }
 
 export function readSavedDraft(dir: string, version: PlanVersion): SavedDraft | null {

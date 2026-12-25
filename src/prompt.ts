@@ -3,6 +3,7 @@ import { tipStartOf } from "./diff.ts";
 import { anchorOn, concernOn, type Evolution } from "./evolve.ts";
 import { asText } from "./text.ts";
 import type {
+  AgentRequest,
   Anchor,
   Candidate,
   CarriedConcern,
@@ -1426,6 +1427,23 @@ export function drawingLine(c: Comment, ctx: Context | null): string {
 }
 
 /**
+ * What a rewrite asks of the agent, with the command that answers it and the message as it stands,
+ * which the agent may not have in front of it.
+ */
+export function rewriteLines({ id, target, message }: AgentRequest): string[] {
+  return [
+    `Reviewer asked you to rewrite the message of commit ${target.commit + 1} (${id}). Answer this first.`,
+    `  Send each version as soon as it is ready, one call each: shorter, plainer, then why (leads with why).`,
+    `  follow-me suggest ${id} --as shorter <<'EOF'`,
+    `  <title, a blank line, the body>`,
+    `  EOF`,
+    `  When a version cannot be written: --as why --fail "<reason>".`,
+    `  Message now:`,
+    ...message.split("\n").map((line) => `    ${line}`),
+  ];
+}
+
+/**
  * A new comment carries its short quote, since the agent has not seen it; everything else is one
  * line naming its id, because the agent already has the comment it refers to.
  */
@@ -1445,6 +1463,8 @@ function renderEvent(event: ServerEvent, ctx: Context | null): string[] {
       return said(`- ${event.comment.id} edited`, event.comment.body);
     case "comment-deleted":
       return [`- ${event.id} deleted`];
+    case "request":
+      return rewriteLines(event.request);
     case "reply":
       return said(`- ${event.commentId} ${event.reply.author} replied`, event.reply.body);
     case "concern": {

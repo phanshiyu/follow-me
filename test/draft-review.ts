@@ -47,6 +47,8 @@ export type ReviewOptions = {
   readonly commits?: readonly (readonly string[])[];
   /** The unit refs each commit takes, for a plan that splits a file's lines. */
   readonly units?: (diff: Diff) => readonly (readonly string[])[];
+  /** What each commit of the plan says, when `commit 1` and so on will not do. */
+  readonly messages?: readonly string[];
   /** Share another review's server: its FOLLOW_ME_HOME. */
   readonly state?: string;
   readonly env?: Readonly<Record<string, string>>;
@@ -178,7 +180,7 @@ export async function review(
     [...diff.units.values()].filter((u) => paths.includes(u.path)).map((u) => u.id),
   );
   const commits = (options.units?.(diff) ?? byPath).map((units, i) => ({
-    message: `commit ${i + 1}`,
+    message: options.messages?.[i] ?? `commit ${i + 1}`,
     units,
   }));
   writeFileSync(

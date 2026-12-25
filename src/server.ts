@@ -20,6 +20,8 @@ import { carryConcerns, carrySession, tipLineAt } from "./evolve.ts";
 import { FinishRefusedError, finishDraft, finishSplit } from "./finish.ts";
 import { refuseStateLinks } from "./links.ts";
 import { liveDrafts } from "./live.ts";
+import { reworded } from "./message-text.ts";
+import { MessageRefusedError, messageBook } from "./messages.ts";
 import { isConcernId, isOfferId, isPlanVersion } from "./plan.ts";
 import { type Earlier, type ReportItem, renderReport, reportItems } from "./prompt.ts";
 import {
@@ -51,6 +53,8 @@ import type {
   FinishStatus,
   HostedSummary,
   LockToken,
+  MessageCommit,
+  Messages,
   OfferId,
   PlacedOffer,
   PlanVersion,
@@ -59,6 +63,7 @@ import type {
   Reply,
   ReplyId,
   RepoPath,
+  RequestId,
   Review,
   ReviewDraft,
   ReviewMode,
@@ -109,6 +114,8 @@ export type Loaded = {
    * null when the review began on this version. A swap passes its own instead.
    */
   readonly earlier: Earlier | null;
+  /** A later plan of the same commits, which a restored session moves on to; null if there is none. */
+  readonly newer?: { readonly version: PlanVersion; readonly hash: string } | null;
 };
 
 /**
@@ -256,8 +263,11 @@ function parseFinishRequest(raw: unknown): FinishRequest | null {
   const include = parsePaths(raw["include"]);
   const leaveOut = parsePaths(raw["leaveOut"]);
   const loose = parseLoose(raw["loose"]);
+  // A page from before messages could be changed sends none, and has seen none.
+  const { messages = 0 } = raw;
   if (typeof content !== "number" || include === null || leaveOut === null) return null;
-  return loose === undefined ? null : { content, include, leaveOut, loose };
+  if (typeof messages !== "number") return null;
+  return loose === undefined ? null : { content, messages, include, leaveOut, loose };
 }
 
 function draftPath(reviewsDir: string, version: PlanVersion): string {
@@ -769,6 +779,7 @@ function hostSession(
   graceMs: number,
   handoffMs: number,
   draftNow: () => DraftState | null,
+  draftMoved: (version: PlanVersion) => void,
 ) {
   const openedAt = Date.now();
   let view = viewOf(registration, loaded, draft);
@@ -932,6 +943,40 @@ function hostSession(
     return writes;
   };
 
+  const messageWatchers = new Set<(messages: Messages) => void>();
+  const tellMessages = (): void => {
+    activeAt = Date.now();
+    for (const watcher of [...messageWatchers]) watcher(messagesNow());
+  };
+  /** The planned commits, each with the message the plan has, which edits are held against. */
+  const planned = (): MessageCommit[] => {
+    const commits: readonly DraftCommit[] = draftNow()?.commits ?? view.loaded.state.commits;
+    const paths = new Map<UnitId, string>(view.loaded.state.units.map((u) => [u.id, u.path]));
+    for (const file of draftNow()?.files ?? []) {
+      for (const unit of file.units) paths.set(unit.id, file.path);
+    }
+    // A draft's extra commit, for lines in none yet, has no message of its own to change.
+    return commits.slice(0, view.loaded.state.commits.length).map(({ message, refs }) => ({
+      message,
+      units: refs.flatMap((ref) =>
+        ref.select.kind === "lines"
+          ? ref.select.changes.map((n) => `${ref.unit}:${n}`)
+          : [ref.unit],
+      ),
+      files: [...new Set(refs.flatMap((ref) => paths.get(ref.unit) ?? []))],
+    }));
+  };
+  const book = messageBook(registration.dir, loaded.state.version, planned(), tellMessages);
+  const messagesNow = (): Messages => book.view(planned());
+  /** Refused on someone else's branch, where there is nothing of the reader's to reword. */
+  const ownBranch = (): void => {
+    open();
+    if (view.registration.mode !== "split") {
+      throw new HttpError(409, "only a review of your own branch has messages to change");
+    }
+    if (finishing) throw new HttpError(409, "the draft is being committed; try again shortly");
+  };
+
   /** The plan as the page shows it now: the draft's units and commits over the plan's. */
   const shown = () => {
     const draft = draftNow();
@@ -945,7 +990,8 @@ function hostSession(
       ),
     );
     const idsOf = (unit: UnitId) => drafted.get(unit) ?? view.loaded.rows?.get(unit);
-    const commits: readonly DraftCommit[] = draft?.commits ?? view.loaded.state.commits;
+    const said: readonly DraftCommit[] = draft?.commits ?? view.loaded.state.commits;
+    const commits = reworded(said, messagesNow().edits);
     return { draft, units, idsOf, commits };
   };
 
@@ -1208,8 +1254,44 @@ function hostSession(
       checks: checksOf(),
       agent: presence,
       pickedUp: [...picked],
+      messages: messagesNow(),
     }),
     agent: (): AgentPresence => presence,
+    messages: messagesNow,
+    /** Calls `watcher` with the messages now and on every change, until the returned stop. */
+    watchMessages: (watcher: (messages: Messages) => void): (() => void) => {
+      messageWatchers.add(watcher);
+      watcher(messagesNow());
+      return () => messageWatchers.delete(watcher);
+    },
+    editMessage: (raw: unknown): Messages => {
+      ownBranch();
+      return book.edit(planned(), raw);
+    },
+    /** The reader asks the agent to try something: today, three versions of one message. */
+    ask: (raw: unknown): RequestId => {
+      ownBranch();
+      const body = isRecord(raw) ? raw : {};
+      if (body["kind"] !== "rewrite") throw new HttpError(400, 'expected { kind: "rewrite" }');
+      const { request, fresh } = book.ask(planned(), body["commit"], body["version"]);
+      if (fresh) emit({ type: "request", request });
+      return request.id;
+    },
+    dropRequest: (id: string): void => {
+      ownBranch();
+      book.drop(id);
+    },
+    suggest: (id: string, raw: unknown) => {
+      ownBranch();
+      return book.suggest(id, raw);
+    },
+    /** What Commit writes: the kept message of each commit that has one, by its place. */
+    keptMessages: (): { rev: number; messages: ReadonlyMap<number, string> } => ({
+      rev: book.rev(),
+      messages: new Map(
+        messagesNow().edits.flatMap((e) => (e.commit === null ? [] : [[e.commit, e.now] as const])),
+      ),
+    }),
     finishing: (): boolean => finishing,
     finishStatus: (): FinishStatus | null => finished,
     /** Calls `watcher` with how the finish stands and on every change, until the returned stop. */
@@ -1273,6 +1355,7 @@ function hostSession(
         picked.add(said.id);
       }
       if (picked.size !== before) tellPicked();
+      book.pickUp(ids);
       return { pickedUp: [...picked] };
     },
     /** Events after `since`, now and as they happen, until unfollowed or the review ends. */
@@ -1541,7 +1624,7 @@ function hostSession(
      * said so far is carried onto the new diff and saved with the new draft at once, so a restart
      * keeps it; decisions, resolutions and exclusions go on applying to what they named.
      */
-    swap: async (version: PlanVersion, hash: string): Promise<void> => {
+    swap: async (version: PlanVersion, hash: string, pages?: readonly number[]): Promise<void> => {
       open();
       const { state } = view.loaded;
       if (version === state.version) {
@@ -1568,6 +1651,7 @@ function hostSession(
           view.comments.set(id, { ...comment, anchor: { kind: "hunk", ...to } });
         }
         const was = shown();
+        const said = planned();
         const earlier = followed(continued(view, next, was.units), was, next);
         if (hasWork()) await writeReview(review());
         else {
@@ -1595,6 +1679,9 @@ function hostSession(
           },
           earlier,
         );
+        // The draft was of the old plan, so it goes before anything is read against the new one.
+        draftMoved(version);
+        book.move(version, said, planned(), pages);
         const carrying =
           earlier.comments.length +
           earlier.concerns.length +
@@ -1699,7 +1786,9 @@ export function startServer(opts: HostOptions): Promise<Host> {
 
   const server: Server = createServer((req, res) => {
     route(req, res).catch((error: unknown) => {
-      if (error instanceof HttpError) return sendJson(res, error.status, { error: error.message });
+      if (error instanceof HttpError || error instanceof MessageRefusedError) {
+        return sendJson(res, error.status, { error: error.message });
+      }
       if (error instanceof RegistrationError) return sendJson(res, 409, { error: error.message });
       console.error(error);
       sendJson(res, 500, { error: "internal error" });
@@ -1735,11 +1824,11 @@ export function startServer(opts: HostOptions): Promise<Host> {
     (opts.restore ?? []).map((r) => [sessionIdOf(r.dir), r]),
   );
   const failed = new Map<SessionId, { registration: Registration; reason: string }>();
-  let restored: () => void = () => {};
-  const restoring = new Promise<void>((resolve) => {
-    restored = resolve;
+  let allRestored: () => void = () => {};
+  const restored = new Promise<void>((resolve) => {
+    allRestored = resolve;
   });
-  if (waiting.size === 0) restored();
+  if (waiting.size === 0) allRestored();
 
   const keep = (): void => {
     if (stopped) return;
@@ -1751,7 +1840,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
   const restore = (): void => {
     const all = [...waiting].map(async ([id, registration]) => {
       try {
-        await register(registration);
+        await register(registration, true);
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         console.error(`could not restore ${registration.dir}: ${reason}`);
@@ -1763,14 +1852,20 @@ export function startServer(opts: HostOptions): Promise<Host> {
     });
     void Promise.all(all).then(() => {
       keep();
-      restored();
+      allRestored();
       settle();
     });
   };
 
-  const register = async (registration: Registration): Promise<Registered> => {
+  /**
+   * Hosts a session. `restoring` is the restore of the server before this one, which moves the
+   * review on to a newer plan itself and so must not wait for the restores to be over.
+   */
+  const register = async (registration: Registration, restoring = false): Promise<Registered> => {
     if (stopped) throw new RegistrationError("the server is stopping");
     const id = sessionIdOf(registration.dir);
+    // Its restore may be on the way, or about to fail for the lock the caller is handing over.
+    if (!restoring && waiting.has(id)) await restored;
     const existing = registry.get(id) ?? (await pending.get(id));
     if (existing) {
       if (!sameRegistration(existing.registration, registration)) {
@@ -1782,19 +1877,43 @@ export function startServer(opts: HostOptions): Promise<Host> {
       return { summary: existing.summary(), done: existing.done };
     }
     clearTimeout(idleTimer);
-    const loading = opts.load(registration, null).then(async (loaded) =>
-      hostSession(
+    const open = async (asked: Registration) => {
+      const loaded = await opts.load(asked, null);
+      const session = hostSession(
         id,
         // The loader may show a newer plan than asked for, after a finish that was cut off.
-        { ...registration, version: loaded.state.version, hash: loaded.state.planHash },
+        { ...asked, version: loaded.state.version, hash: loaded.state.planHash },
         loaded,
         await loadDraft(loaded.reviewsDir, loaded.state.version),
         opts.load,
         opts.agentGraceMs ?? AGENT_GRACE_MS,
         opts.handoffMs ?? HANDOFF_MS,
         () => drafts.view(id),
-      ),
-    );
+        (version) => drafts.move(id, version),
+      );
+      return { session, newer: loaded.newer };
+    };
+    // A review the last server showed and could not open again, as when the CLI that asks holds
+    // its lock: it is opened under that lock first, so that what was decided on it goes along.
+    const left = failed.get(id)?.registration;
+    const older =
+      left !== undefined && left.mode === registration.mode && left.version < registration.version
+        ? { ...left, lockToken: registration.lockToken }
+        : null;
+    const loading = (async () => {
+      const { session, newer } =
+        older === null
+          ? await open(registration)
+          : await open(older).catch(() => open(registration));
+      // As any swap takes it. One that fails changes nothing, and that plan stays on the page.
+      const to = older === null ? (restoring ? newer : null) : registration;
+      if (to && to.version > session.registration.version) {
+        await session.swap(to.version, to.hash).catch((error: unknown) => {
+          console.error(`could not show plan v${to.version}: ${String(error)}`);
+        });
+      }
+      return session;
+    })();
     pending.set(id, loading);
     try {
       const session = await loading;
@@ -1818,9 +1937,8 @@ export function startServer(opts: HostOptions): Promise<Host> {
   /** How a finish of this session says where it is and moves its page. */
   const finishSteps = (session: HostedSession, say: (step: string) => void) => ({
     say,
-    show: async (next: PlanVersion, hash: string): Promise<void> => {
-      await session.swap(next, hash);
-      drafts.move(session.id, next);
+    show: async (next: PlanVersion, hash: string, pages?: readonly number[]): Promise<void> => {
+      await session.swap(next, hash, pages);
       keep();
     },
   });
@@ -1865,7 +1983,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
       return sendJson(res, 200, { app: HEALTH_APP, pid: process.pid, version: opts.version });
     }
     if (method === "GET" && path === "/api/sessions") {
-      await restoring;
+      await restored;
       return sendJson(res, 200, sessions());
     }
     if (method === "POST" && path === "/api/sessions") {
@@ -1889,7 +2007,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
       const why = failed.get(id)?.reason;
       // The page and its stream are told to come again; anything it sends waits for the session.
       const asks = method !== "GET" || rest === "/api/events";
-      if (waiting.has(id) && asks) await restoring;
+      if (waiting.has(id) && asks) await restored;
       else if (method === "GET" && (rest === "/" || rest === "/report")) {
         return sendHtml(res, 503, await startingPage(uiDir, why));
       } else return sendJson(res, 503, { state: "starting", error: why ?? "starting" });
@@ -1949,14 +2067,19 @@ export function startServer(opts: HostOptions): Promise<Host> {
           : () => {};
       const stopPickup = page ? session.watchPickup((ids) => frame("pickup", { ids })) : () => {};
       const stopFinish = page ? session.watchFinish((status) => frame("finish", status)) : () => {};
+      const stopMessages = page
+        ? session.watchMessages((messages) => frame("messages", messages))
+        : () => {};
       // The working draft is the page's alone, so no listener wakes on a save. Someone else's
       // branch has no draft: nothing watches or reads its working tree.
       const { dir, mode, version } = session.registration;
       const stopDraft =
         page && mode === "split"
-          ? drafts.watch({ id: session.id, dir, version }, (change) =>
-              frame("draft", { ...change, places: session.places() }),
-            )
+          ? drafts.watch({ id: session.id, dir, version }, (change) => {
+              frame("draft", { ...change, places: session.places() });
+              // A save can move which commit a kept message belongs to.
+              frame("messages", session.messages());
+            })
           : () => {};
       const unfollow = session.follow(
         since,
@@ -1968,6 +2091,7 @@ export function startServer(opts: HostOptions): Promise<Host> {
         stopPresence();
         stopPickup();
         stopFinish();
+        stopMessages();
         stopDraft();
         unfollow();
       });
@@ -2023,7 +2147,6 @@ export function startServer(opts: HostOptions): Promise<Host> {
         throw new HttpError(409, "the draft is being committed; try again shortly");
       }
       await session.swap(version, hash);
-      drafts.move(session.id, version);
       keep();
       return sendJson(res, 200, session.summary());
     }
@@ -2038,13 +2161,24 @@ export function startServer(opts: HostOptions): Promise<Host> {
         if (snapshot === null) {
           throw new FinishRefusedError("the working tree is still being written; try again");
         }
-        if (snapshot.draft.content !== request.content) {
+        // A page over a clean tree holds no draft to number, and asks with 0.
+        const clean = snapshot.draft.files.length + snapshot.draft.names.length === 0;
+        if (snapshot.draft.content !== request.content && !(clean && request.content === 0)) {
           throw new FinishRefusedError(
             "the draft changed after you looked; look again, then finish",
           );
         }
+        const kept = session.keptMessages();
+        if (kept.rev !== request.messages) {
+          throw new FinishRefusedError(
+            "a message changed after you looked; look again, then finish",
+          );
+        }
         const { dir, version } = session.registration;
-        return finishDraft({ dir, version, snapshot, request }, finishSteps(session, say));
+        return finishDraft(
+          { dir, version, snapshot, request, messages: kept.messages },
+          finishSteps(session, say),
+        );
       });
       return sendJson(res, 202, {});
     }
@@ -2054,6 +2188,23 @@ export function startServer(opts: HostOptions): Promise<Host> {
         return finishSplit(dir, version, finishSteps(session, say));
       });
       return sendJson(res, 202, {});
+    }
+    if (method === "POST" && rest === "/api/messages") {
+      return sendJson(res, 200, session.editMessage(await readJson(req)));
+    }
+    if (method === "GET" && rest === "/api/requests") {
+      return sendJson(res, 200, { requests: session.messages().requests });
+    }
+    if (method === "POST" && rest === "/api/requests") {
+      return sendJson(res, 201, { id: session.ask(await readJson(req)) });
+    }
+    const asked = /^\/api\/requests\/([^/]+)(\/options)?$/.exec(rest ?? "");
+    if (asked?.[1] !== undefined && asked[2] !== undefined && method === "POST") {
+      return sendJson(res, 200, session.suggest(asked[1], await readJson(req)));
+    }
+    if (asked?.[1] !== undefined && asked[2] === undefined && method === "DELETE") {
+      session.dropRequest(asked[1]);
+      return sendJson(res, 200, { dropped: asked[1] });
     }
     if (method === "POST" && rest === "/api/submit") {
       return sendJson(res, 200, session.submit());

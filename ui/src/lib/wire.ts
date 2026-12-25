@@ -11,6 +11,7 @@ import type {
   ConcernId,
   DraftState,
   FinishStatus,
+  Messages,
   OfferId,
   ProjectedCommit as PlanCommit,
   PlanVersion,
@@ -24,6 +25,7 @@ import type {
 
 export type {
   AgentPresence,
+  AgentRequest,
   Anchor,
   Candidate,
   CarriedComment as Carried,
@@ -43,9 +45,12 @@ export type {
   FinishRequest,
   FinishStatus,
   HunkLine,
+  Messages,
   OfferId,
   PlacedConcern,
+  PlacedEdit,
   PlacedOffer as Offer,
+  PlanVersion,
   PreviousVersion,
   Reply,
   RepoPath,
@@ -53,14 +58,22 @@ export type {
   ServerEvent,
   Severity,
   StateMap,
+  Suggestion,
+  SuggestionKey,
   TextHunk,
   Unit,
   UnitId,
   UnitRef,
 } from "../../../src/types.ts";
 
-/** A commit as shown. viewKey names what it changes, when a draft lies over the plan. */
-export type ProjectedCommit = PlanCommit & { readonly viewKey?: string };
+/**
+ * A commit as shown. viewKey names what it changes, when a draft lies over the plan; planned is
+ * what the plan says, when the reader has changed the message, so its place on the page holds.
+ */
+export type ProjectedCommit = PlanCommit & {
+  readonly viewKey?: string;
+  readonly planned?: string;
+};
 
 /**
  * Every comment reaches the agent as it is saved, so the page ignores any `pending` mark. shifted
@@ -100,6 +113,8 @@ export type State = {
   readonly dismissedOffers?: readonly OfferId[];
   /** Whether an agent is listening right now; absent from a server that does not say. */
   readonly agent?: AgentPresence;
+  /** Commit messages changed on the page, and the rewrites asked for. */
+  readonly messages?: Messages;
   /** Threads an agent has been handed and not answered; absent from a server that does not say. */
   readonly pickedUp?: readonly CommentId[];
   readonly excluded?: {

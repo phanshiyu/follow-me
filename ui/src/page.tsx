@@ -7,6 +7,7 @@ import { type CarriedPick, carryPick } from "./lib/draft.ts";
 import { createStore, memoBy, type Store, useSelect } from "./lib/external.ts";
 import type { Spot } from "./lib/history.ts";
 import { flash } from "./lib/jump.ts";
+import type { Layer } from "./lib/messages.ts";
 import { indexOpenAtStart } from "./lib/outline.ts";
 import { glideSettled, scrollSettled, scrollToMiddle } from "./lib/scroll.ts";
 import type { Pick } from "./lib/selection.ts";
@@ -32,6 +33,8 @@ export type PageData = {
   readonly boxes: ReadonlySet<string>;
   /** "3" for a commit, "3|src/a.ts" for one of its files. */
   readonly revealed: ReadonlySet<string>;
+  /** The message editors and sheets of versions open over commits, in the order opened. */
+  readonly layers: readonly Layer[];
 };
 
 /** What components do to the page. The same object for as long as the page lives. */
@@ -49,6 +52,7 @@ export type PageActions = {
   /** Closes again what reveal opened, as a walkthrough does when it ends. */
   conceal(commit: number, path: string): void;
   setCoverageOn(on: boolean): void;
+  setLayers(next: (layers: readonly Layer[]) => readonly Layer[]): void;
 };
 
 type Page = PageActions & {
@@ -355,6 +359,7 @@ function createPages(commits: () => readonly ProjectedCommit[]): Pages {
     indexOpen: indexOpenAtStart(loadSet("index"), window.innerWidth),
     coverageOn: !loadSet("coverage").has("off"),
     revealed: new Set(),
+    layers: [],
   });
   const set = (patch: Partial<PageData>) => store.set((data) => ({ ...data, ...patch }));
   const toggle = (key: string, on: boolean) => {
@@ -390,6 +395,11 @@ function createPages(commits: () => readonly ProjectedCommit[]): Pages {
     },
     setPick: (pick) => set(pick === null ? { pick, box: null } : { pick }),
     setBox: (kind, body) => set({ box: kind === null ? null : { kind, body: body ?? null } }),
+    setLayers: (next) =>
+      store.set((data) => {
+        const layers = next(data.layers);
+        return layers === data.layers ? data : { ...data, layers };
+      }),
     setOpenBox: (key, open) => {
       const next = new Set(store.get().boxes);
       if (open) next.add(key);

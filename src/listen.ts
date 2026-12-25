@@ -150,6 +150,7 @@ function writeCursor(dir: string, cursor: Cursor): void {
 /** The comment or reply id an event first carries, or null for events without one. */
 function saidId(event: ServerEvent): string | null {
   if (event.type === "comment") return event.comment.id;
+  if (event.type === "request") return event.request.id;
   return event.type === "reply" ? event.reply.id : null;
 }
 
@@ -175,6 +176,7 @@ function failedChecks(event: ServerEvent): boolean {
 /** The thread an event of the reviewer's belongs to, or null for one about no thread. */
 function threadOf(event: ServerEvent): string | null {
   if (event.type === "comment" || event.type === "comment-updated") return event.comment.id;
+  if (event.type === "request") return event.request.id;
   return event.type === "reply" ? event.commentId : null;
 }
 

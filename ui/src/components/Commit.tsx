@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { api } from "../lib/api.ts";
 import { asText } from "../lib/bytes.ts";
+import type { Shown } from "../lib/draft.ts";
 import {
   type Answers,
   changedSince,
@@ -22,19 +23,25 @@ import {
   previewOf,
   requestOf,
 } from "../lib/finish.ts";
+import { placeNow, storedWordings } from "../lib/messages.ts";
+import type { Messages } from "../lib/wire.ts";
 import { useActions, useReviewSelect } from "../store.tsx";
 import { WHY } from "./Draft.tsx";
 import { WriteButton } from "./Gate.tsx";
 
 /** In the header while the tree holds something no commit has. */
 export function CommitButton({ onOpen }: { onOpen: () => void }) {
-  const show = useReviewSelect(
-    (view) =>
-      view.shown.draft?.state === "live" &&
-      (view.shown.total > 0 || view.shown.draft.names.length > 0) &&
+  const show = useReviewSelect((view) => {
+    const { draft, total } = view.shown;
+    const files = draft !== null && (total > 0 || draft.names.length > 0);
+    const words = view.messages.edits.some((e) => e.commit !== null);
+    return (
+      draft?.state !== "paused" &&
+      (files || words) &&
       view.finish?.state !== "working" &&
-      !view.ended,
-  );
+      !view.ended
+    );
+  });
   if (!show) return null;
   return (
     <WriteButton
@@ -65,9 +72,15 @@ function Commits({ commits }: { commits: Preview["commits"] }) {
             <span className="block text-muted-foreground text-ui">
               {commit.emptied
                 ? "dropped, as the draft leaves nothing in it"
-                : commit.changed.length === 0
-                  ? "as you read it"
-                  : `fixes in ${commit.changed.map(asText).join(", ")}`}
+                : [
+                    ...(commit.reworded ? ["your new message"] : []),
+                    ...(commit.changed.length === 0
+                      ? []
+                      : [`fixes in ${commit.changed.map(asText).join(", ")}`]),
+                  ].join(", ") || "as you read it"}
+              {commit.unsaved ? (
+                <span className="text-amber-ink">; your unsaved words are not in it</span>
+              ) : null}
             </span>
           </span>
         </li>
@@ -198,6 +211,12 @@ function Named({ preview, answers, onAnswer }: Ask) {
   );
 }
 
+/** The commits an editor holds unsaved words for. */
+function unsavedFor(shown: Shown, messages: Messages): ReadonlySet<number> {
+  const count = shown.state.commits.length;
+  return new Set(storedWordings().flatMap((s) => placeNow(s.wording, messages, count) ?? []));
+}
+
 export function CommitDialog({
   open,
   onOpenChange,
@@ -206,6 +225,7 @@ export function CommitDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const shown = useReviewSelect((view) => (open ? view.shown : null));
+  const messages = useReviewSelect((view) => view.messages);
   const branch = useReviewSelect((view) => view.state.anchor.branch);
   const done = useReviewSelect((view) => view.finish?.state === "done");
   const { run } = useActions();
@@ -217,18 +237,28 @@ export function CommitDialog({
   const draft = shown?.draft ?? null;
   // The draft the reader opened this on, which is the only one they have looked at.
   const [opened, setOpened] = useState<typeof draft>(null);
+  const [said, setSaid] = useState<number | null>(null);
   useEffect(() => {
-    if (!open) setOpened(null);
+    if (!open) {
+      setOpened(null);
+      setSaid(null);
+      return;
+    }
     // A draft still being drawn has no number yet, and is waited for.
-    else if (opened === null && draft !== null && draft.content >= 0) setOpened(draft);
-  }, [open, draft, opened]);
+    if (opened === null && draft !== null && draft.content >= 0) setOpened(draft);
+    if (said === null) setSaid(messages.rev);
+  }, [open, draft, opened, said, messages.rev]);
   const stale = opened !== null && draft !== null && draft.content !== opened.content;
+  const rewordedSince = said !== null && said !== messages.rev;
   const changed = stale ? changedSince(opened, draft) : [];
-  const preview = shown === null ? null : previewOf(shown, answers.named);
+  const preview =
+    shown === null ? null : previewOf(shown, answers.named, messages, unsavedFor(shown, messages));
+  // A clean tree has no draft to number.
+  const content = draft === null ? 0 : (opened?.content ?? null);
   const request =
-    preview === null || opened === null || stale
+    preview === null || content === null || stale || rewordedSince
       ? null
-      : requestOf({ ...preview, content: opened.content }, answers);
+      : requestOf({ ...preview, content }, answers);
   const onAnswer = (next: Partial<Answers>) => setAnswers((now) => ({ ...now, ...next }));
   const commit = () => {
     if (request === null) return;
@@ -241,8 +271,17 @@ export function CommitDialog({
         <DialogHeader>
           <DialogTitle>Commit the draft</DialogTitle>
           <DialogDescription>
-            <span className="font-mono">{branch}</span> gets one new commit with the fixes. The
-            split branch gets these commits, with each fix inside its own:
+            {preview?.wordsOnly === true ? (
+              <>
+                No file changed, so <span className="font-mono">{branch}</span> gets no new commit.
+                Only the split branch is rewritten, with your new messages:
+              </>
+            ) : (
+              <>
+                <span className="font-mono">{branch}</span> gets one new commit with the fixes. The
+                split branch gets these commits, with each fix inside its own:
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         {preview === null ? (
@@ -264,9 +303,14 @@ export function CommitDialog({
             changed since you opened this. Look at it on the page, then commit.
           </p>
         ) : null}
+        {rewordedSince && !stale ? (
+          <p role="alert" className="border-border border-t pt-3 text-ui">
+            A message changed since you opened this. Close it, look at the page, then commit.
+          </p>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {stale ? "Look at the page" : "Not yet"}
+            {stale || rewordedSince ? "Look at the page" : "Not yet"}
           </Button>
           <WriteButton disabled={request === null} onClick={commit}>
             Commit

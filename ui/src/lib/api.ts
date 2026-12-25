@@ -3,7 +3,9 @@ import type { Coverage } from "./coverage.ts";
 import type {
   Candidate,
   FinishRequest,
+  Messages,
   NewComment,
+  PlanVersion,
   ReportItem,
   Severity,
   State,
@@ -85,6 +87,15 @@ export const api = {
     call<unknown>("POST", "/api/resolved", { comment: id, resolved }),
   /** Commits the draft as the page shows it; how it goes comes on the stream. */
   finish: (request: FinishRequest) => call<unknown>("POST", "/api/finish", request),
+  /** Keeps a commit's message, or with null takes the reader's edit back. */
+  message: (commit: number, was: string, message: string | null, version: PlanVersion) =>
+    call<Messages>("POST", "/api/messages", { commit, was, message, version }),
+  /** Forgets a kept message that no commit can take, named by its words. */
+  dropMessage: (words: string) =>
+    call<Messages>("POST", "/api/messages", { commit: null, was: words, message: null }),
+  rewrite: (commit: number, version: PlanVersion) =>
+    call<{ id: string }>("POST", "/api/requests", { kind: "rewrite", commit, version }),
+  dropRequest: (id: string) => call<unknown>("DELETE", `/api/requests/${encodeURIComponent(id)}`),
   /** Writes the split a finish could not, committing nothing. */
   split: () => call<unknown>("POST", "/api/split"),
   submit: (summary: string) =>

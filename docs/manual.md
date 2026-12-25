@@ -114,6 +114,12 @@ Ask your agent to post them. It reads `follow-me report --json` and uses `gh` or
 
 In Claude Code the agent runs `follow-me wait` in the background, which ends when you say something. Elsewhere the agent runs `follow-me` again and again, each call waiting up to 90 seconds (`--wait`, at most 300). [How each agent listens](harnesses.md#how-each-harness-listens).
 
+## Commit messages
+
+On your own branch, click a commit's title or body to edit it in place, or press `e`. **Rewrite** (`r`) asks your agent for three versions, shorter, plainer and leading with why. They arrive one at a time where the message is: ← → flips, Enter keeps the one shown, Esc drops them all, and `h` folds them away to read the code underneath. A rewrite keeps the trailers, a tracker key or conventional type in the title and issue references. A kept version of another length is shown in the old message's space until you ask for all of it or scroll past.
+
+A changed message is a draft like a saved line: `z` takes the last one back and `Shift+Z` puts it back, and nothing in git moves until **Commit**. If only messages changed, your branch gets no new commit; the split branch is rewritten with them. On someone else's branch there is nothing to reword, so neither is offered.
+
 ## Committing the draft
 
 While you review your own branch, the page follows the working tree. Each save shows in the commit it belongs to, marked as draft, and nothing is committed. **Commit**, in the header, turns that into commits:

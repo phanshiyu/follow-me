@@ -616,6 +616,8 @@ export type ServerEvent = { readonly seq: number } & (
   /** The reviewer pressed Submit: the review is done, though the page stays open. */
   | { readonly type: "submitted" }
   | { readonly type: "ended"; readonly review: string }
+  /** The reader asked the agent to try something; only its arrival is in the log. */
+  | { readonly type: "request"; readonly request: AgentRequest }
 );
 
 /** A file that does not parse in a commit of the plan. */
@@ -650,6 +652,75 @@ export type Checks = {
   | { readonly state: "running"; readonly pid: number; readonly started: string | null }
   | ({ readonly state: "done" } & CheckResult)
 );
+
+/** "q_" + 6 base32. */
+export type RequestId = Brand<string, "RequestId">;
+
+/** The versions a rewrite gives, in the order the page shows them. */
+export type SuggestionKey = "shorter" | "plainer" | "why";
+
+export type Suggestion = { readonly message: string } | { readonly failed: string };
+
+/** What became of the versions an agent sent. */
+export type Suggested = {
+  readonly accepted: readonly SuggestionKey[];
+  readonly refused: Readonly<Partial<Record<SuggestionKey, string>>>;
+  /** The versions still to come. */
+  readonly missing: readonly SuggestionKey[];
+};
+
+/**
+ * Something the reader asked the agent to try, by kind and target. A rewrite of one commit's
+ * message is the only kind; code actions will be further kinds with targets of their own.
+ */
+export type AgentRequest = {
+  readonly id: RequestId;
+  readonly kind: "rewrite";
+  readonly target: { readonly commit: number };
+  /** The message asked about, as it read when the reader asked. */
+  readonly message: string;
+  /** An agent has been handed it. */
+  readonly picked: boolean;
+  readonly options: { readonly [K in SuggestionKey]?: Suggestion };
+};
+
+/**
+ * A commit message the reader changed on the page, kept until Commit writes it. commit is its
+ * place in the plan version the page shows, or null when no commit of that plan can take it; files
+ * are those the commit held when it was written, one of which it never leaves.
+ */
+export type MessageEdit = {
+  readonly commit: number | null;
+  readonly files: readonly string[];
+  /** What the commit said when the reader changed it. */
+  readonly was: string;
+  readonly now: string;
+};
+
+/** An edit with what its commit says in the plan itself. */
+export type PlacedEdit = MessageEdit & { readonly planned: string | null };
+
+/** A commit as it is followed into a new plan: its words and the change lines it holds. */
+export type MessageCommit = {
+  readonly message: string;
+  readonly units: readonly string[];
+  readonly files: readonly string[];
+};
+
+/** Where a commit of an earlier plan version is now, and the files it must still hold one of. */
+export type Move = { readonly to: number | null; readonly files: readonly string[] };
+
+/** The commits of each earlier plan version, by their places there. */
+export type Moves = Readonly<Record<string, readonly Move[]>>;
+
+/** The page's whole view of edited messages and open requests; rev counts changes of edits. */
+export type Messages = {
+  readonly rev: number;
+  readonly version: PlanVersion;
+  readonly moved: Moves;
+  readonly edits: readonly PlacedEdit[];
+  readonly requests: readonly AgentRequest[];
+};
 
 /** Wire format of session.json. */
 export type SessionAnchor = {
@@ -852,6 +923,8 @@ export type DraftState = DraftView & {
 export type FinishRequest = {
   /** The draft content the reader looked at. */
   readonly content: number;
+  /** Messages.rev as the reader saw it, so a message changed since is refused. */
+  readonly messages: number;
   /** Files named only that are committed although their lines are not shown. */
   readonly include: readonly RepoPath[];
   /** Files named only that stay out of the commits. */
@@ -871,6 +944,8 @@ export type FinishStatus =
       readonly commits: number;
       /** The plan version the page shows for them. */
       readonly version: PlanVersion;
+      /** Only messages changed: the split was rewritten and the branch left alone. */
+      readonly messagesOnly?: true;
     }
   | {
       readonly state: "failed";
