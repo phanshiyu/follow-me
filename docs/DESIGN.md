@@ -350,7 +350,8 @@ figure, its stale files and the way to the next line not run are in ⋯. A step 
 says where it landed in the title's place. While the server is away a strip lies over the top of
 the page, pushing nothing down. On a phone the arrows take both rows and the spine only shows the
 place; past 20 commits it gives way to the count. On a phone what a finger presses in a thread is
-44px: its actions, its ⋯, a concern's severity and a kept concern's line.
+44px: its actions, its ⋯, a concern's severity and a kept concern's line, and every control of a
+commit message.
 
 The title page sets on the chapters' text column, under follow-me's mark where a chapter hangs its
 number: the branch, its size and what is open, the spine with marks, and Begin reading. The branch
@@ -913,6 +914,78 @@ checking that the merge request head is the tip (see `skills/follow-me/porting.m
 The page's hand-off sits on the same text column, with copy, report.json and the command beside it.
 Ending the review leaves it read only, titled as handed back. The page reads the report the moment
 the review ends, whichever page is showing, so it outlasts the server.
+
+## Commit messages
+
+On the reader's own branch a message is part of the draft. The reader edits it in place or asks the
+agent for three versions, and git sees neither until Commit.
+
+**Kept edits.** `.follow-me/<slug>/messages.json` (`follow-me/messages@1`) holds the plan version it
+is numbered by, and per edit `{ commit, was, now, files }`. The review server alone writes it, so it
+outlasts a plan swap, a finished review and a restart. `POST /api/messages` takes `was`, what the
+reader was looking at, and refuses another with 409. The server lays the kept messages over the plan
+and the draft wherever they are read, so the report, the agent and the page say the same.
+
+**Which commit.** Within a plan version an edit stays with its commit's number, which saves do not
+change. A write that names a commit by its number names the version too, and another is refused. Each
+new plan moves an edit once. A Commit knows which commit each new one is, renamed files and all. Any
+other plan is followed by `carried` in `message-text.ts`: the commit with the same code, else the
+same words over some of that code, else mostly the same code, else the one commit of its title on
+each side over the same files, since a changed context line renames a whole hunk. Words alone never
+place an edit, and each pair must be the other's one best, so a tie places nothing. It also never lands on a commit with
+none of the files it was written for, however many plans it has moved through. An edit with no commit
+is shown with its words until the reader discards it, and one the plan already says is dropped.
+
+**A plan the page never saw.** A finish killed before the page moved, or an `apply` with no server,
+leaves a newer plan of the same commits. The restored server loads the plan it was showing and swaps
+to the newest as it would have, so the open review goes with it. When the CLI that asks holds the
+session's lock, the restore is refused, so the old plan is opened under that lock first. When the finish had moved the
+branch, the newest plan is loaded as it is, and an edit whose words it newly says is dropped.
+
+**Words in the browser.** An open editor's text is stored in `localStorage` on every keystroke, with
+the plan version and commit number it is on, and so are the steps `z` takes back and `Shift+Z` puts
+back. Each tab's editors are its own, marked by a Web Lock the tab holds while it is open. A tab
+opened later takes over the words of tabs that have gone, and leaves those of open ones.
+
+**Drawn apart.** Editors and sheets of versions are drawn once, in the column the commits are in, and
+laid over their commit by position. A new plan only moves them, by the server's table of moves, so
+the caret, selection, focus and a half-composed character are never touched. An editor whose commit
+is gone stays where it was, says so, and can be copied from.
+
+**Commit.** `finish.ts` writes the kept messages into the next plan by the commit's place on the
+page, and `FinishRequest.messages` (the edits' revision) refuses a message changed since the dialog
+opened. With no file changed the branch gets no commit: the plan is frozen again with the new
+messages, the page swaps to it and only the split is rewritten. A clean tree sends the page no draft,
+so it asks with `content: 0`, which is accepted only when the tree is clean.
+
+**Requests.** A rewrite is an `AgentRequest`: an id, a `kind` and a `target`, so code actions can
+be further kinds. `POST /api/requests` puts a `request` event in the log, which wakes the listener,
+and the agent's line carries the message and the command. `follow-me suggest <id> --as shorter` sends
+one version as plain text, and `--fail` says why one cannot be written. It is plain text because
+Claude Code stops to ask about a command holding JSON.
+
+**What a version may be.** The server checks every version on its own: plain text, a title of at
+most 72 characters, a blank line, a body of at most 2,000, no code blocks, images or HTML, and not
+the message as it stands. It puts back the message's footer (git's trailers, a cherry-pick line, a
+breaking change note, lines that close an issue), the paragraph saying what it reverts, a tracker key
+or conventional type in front of the title, and any issue number or address the version dropped. Of
+the agent's own lines it cuts only those whose key git or a forge writes, so "Trade-off:" stays, and
+after "Fix:", "Ref:" or "Cc:" only a reference or a person. In the reader's own message a paragraph
+shaped as trailers throughout, with one key it knows, is a footer.
+
+Requests live in the server's memory, at most five: a restart, a cancel or a changed message drops
+one, and a late `suggest` is told so. The page learns of edits and requests from a named `messages`
+frame.
+
+**On the page.** The editor and the versions lie over the commit, out of the page's flow, so
+opening, arriving, flipping and dropping move nothing. The versions are as tall as the one shown, up
+to half the window, with tabs and buttons that stay put, and `h` folds them to the tab row to read
+the code underneath. On a phone they open folded until the first version arrives. A kept message of another length is held to the old one's height, with a way to
+show all of it, first on a phone's line, until the commit leaves the screen. A click on the words
+opens the editor with the cursor there.
+
+**Not there.** A walk of someone else's branch has no messages of the reader's to change, so the
+page offers neither and the server refuses both.
 
 ## The live working draft
 
