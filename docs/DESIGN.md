@@ -810,6 +810,57 @@ the commit. `scripts/measure-tokens.ts` drives a whole session on the fixture an
 branch and prints bytes and estimated tokens per step; `docs/token-budget.md` has the numbers before
 and after each cut and the blind check that the agent's work did not get worse.
 
+## Trailers of the original commits
+
+The split replaces the branch's commits, and their trailers would go with them. `loadDiff` logs the
+commits of `base..tip` beside the diff, at most the newest 1,000 and 20,000 characters of each
+message. A trailer is what `message-text.ts` reads as one, the same reading a rewrite on the page
+keeps. A `git revert`'s "This reverts commit …" is prose by that reading and is not carried. A
+branch with no trailer is only logged; nothing of it is compared.
+
+**Which commits still count.** `originals.ts` follows each commit's files through later renames and
+keeps only commits with code left in the diff: not one whose paths it no longer has, nor one whose
+every hunk a later commit reversed or removed exactly. Lines rewritten any other way, as by a
+formatter, still count, so no credit is dropped on a guess. A merge is read against its first
+parent.
+
+**What it reads, and no more.** Hunks can only take a credit away from a commit with trailers, so
+they are asked of those commits and of later ones that change a path they hold. The server reads
+this when it opens or swaps a plan, so there is a ceiling: a commit that changes files over 2 MB,
+before and after counted together, is not read, nor is any once 48 MB have been. git compares about
+100 MB a second when a file is rewritten whole, which keeps this under a second, and even counting
+the lines (`--numstat`) means comparing, so the sizes of the objects decide. A commit not read
+counts as having code, the same answer as for any doubt. Hunks are looked up by their text, so the
+work grows with their lines and not with the square of their number.
+
+**Read in one pass.** Every message is a stranger's text, and the server reads it on its own thread.
+A list of references is split at spaces and commas and each piece matched alone; a pattern that
+repeats another can take exponential time on a line ending in words, and did until 0.19.0.
+
+**Told to the planner.** `prompt.md` lists what those commits carried: a trailer on every one of them
+once, the rest with the commits that have them and their files, commits with the same trailers
+together. The section stops at about 6,000 characters, lists as many trailers of a long entry as fit,
+and says what it left out; a value cut at 300 characters says so, and its copy counts. It never
+sends the agent to the raw messages. After the branch moves it lists what the draft lacks, but not
+what the last plan had already dropped, which the reader may have taken out. The skill says each
+trailer goes on every new commit holding that original's code. The text is the branch's, so every
+piece is a quoted JSON string, with whatever does not show spelled out, and the section says it is
+data.
+
+**Named when missing.** `check` and `apply` warn of every original trailer that no new message holds
+as a trailer, with the commits it came from, and the Commit dialog lists the same from the messages
+it is about to write, after the questions the reader must answer. "Fixes #12" and "fixes: #12" are
+one, as is an address in another case. It is never a refusal: dropping one can be right. A plan made
+before this warns like any other. Both stop after the first few (20 printed, 50 on the page) and give
+the count.
+
+**Change-Id.** Gerrit takes commits with one Change-Id for one change, so it is never copied. The
+skill puts it on the one new commit with most of that original's code, which Gerrit then updates, and
+no commit gets two; the others get their own from its hook. `check` warns when two new commits share
+one and when one message has two.
+
+**The naive plan** knows which commit changed each file, so it carries the trailers itself.
+
 ## Reconnect
 
 A server can die under an open page and a listening agent. The page autosaves every comment, reply and
