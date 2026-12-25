@@ -34,6 +34,7 @@ test("the stack lists every commit with its full title and jumps to the one pick
   await page.getByRole("menuitem", { name: /Step 8/ }).click();
   await expect.element(page.getByRole("button", { name: /Commit 8 of 8 · Step 8/ })).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Next commit" })).toBeDisabled();
+  await expect.element(page.getByRole("heading", { name: "Step 8" })).toHaveFocus();
 });
 
 test("s opens the stack, and a viewed commit shows its tick there", async () => {
