@@ -75,7 +75,7 @@
     "lint-staged": "17.7.0",
     "lucide-react": "1.94.0",
     "marked": "18.4.2",
-    "mermaid": "12.4.1",
+    "mermaid": "13.0.0",
     "playwright": "1.66.1",
     "prismjs": "1.30.0",
     "radix-ui": "1.9.1",
