@@ -35,7 +35,7 @@ permissions:
 jobs:
   decide:
     name: Decide what to release
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       mode: ${{ steps.decide.outputs.mode }}
@@ -92,7 +92,7 @@ jobs:
     name: Run the gates and pack
     needs: decide
     if: needs.decide.outputs.mode != 'none'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     # Runs the repository's code and its dependencies, so it holds nothing but read access.
     permissions:
@@ -144,7 +144,7 @@ jobs:
     name: Commit, tag and push the release
     needs: [decide, build]
     if: needs.decide.outputs.mode == 'release'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
@@ -189,7 +189,7 @@ jobs:
     name: Publish to npm
     needs: [decide, build, push]
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.decide.outputs.mode == 'tag' || needs.push.result == 'success') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     # Must match the environment in the package's trusted publisher on npmjs.com.
     environment: prod
