@@ -283,6 +283,14 @@ diagram is never narrower than the code it explains. See "Drawings" for when the
 Mermaid is bundled with the page and loaded only when there is a diagram to draw. A diagram that
 does not render says so in one line, with Mermaid's error text and the source folded under it.
 
+A diagram may come from a stranger's branch, and Mermaid writes links and images into what it draws,
+so the page passes the SVG through DOMPurify once more (`lib/inertSvg.ts`), keeping what drawings
+are made of. No `<a>`, `<image>`, `<use>`, `<style>` or `<foreignObject>` is left, and no `href`. A
+value may call only colour, sum and transform functions, and `url()` only into the drawing. A style
+attribute may set only custom properties and the paint and text properties Mermaid writes. A link's
+words stay. Nothing in a drawing can load, navigate, run or restyle the page. A diagram cannot pick
+its own theme, since Mermaid's `auto` one needs a style sheet.
+
 ### Staying quick on a large branch
 
 A branch of 50 commits and 200 files is about 10,000 rows. These keep a press under 100 ms there,

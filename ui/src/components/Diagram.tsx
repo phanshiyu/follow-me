@@ -189,7 +189,7 @@ export function Diagram({
       <div
         ref={inline}
         className="mx-auto w-max [&_svg]:block"
-        // Mermaid renders under securityLevel "strict", which sanitises the SVG it returns.
+        // renderDiagram strips what could load, navigate or run.
         // biome-ignore lint/security/noDangerouslySetInnerHtml: see above
         dangerouslySetInnerHTML={{ __html: svg }}
       />

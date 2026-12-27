@@ -1,6 +1,8 @@
 // Mermaid is a large bundle, so it loads the first time a diagram is on the page. Diagrams take
 // the page's own colours and font, and are drawn again when the page turns light or dark.
 
+import { inertSvg } from "./inertSvg.ts";
+
 type Mermaid = typeof import("mermaid").default;
 
 export type Theme = "light" | "dark";
@@ -105,7 +107,7 @@ export function themeVariables(theme: Theme): Record<string, string> {
 
 /**
  * The diagram as SVG markup in the page's current theme, drawn under Mermaid's strict security
- * level. Each source is drawn once per theme.
+ * level and then passed through inertSvg. Each source is drawn once per theme.
  */
 export function renderDiagram(source: string, theme: Theme = currentTheme()): Promise<string> {
   const key = `${theme}\n${source}`;
@@ -125,6 +127,9 @@ export function renderDiagram(source: string, theme: Theme = currentTheme()): Pr
       mermaid.initialize({
         startOnLoad: false,
         securityLevel: "strict",
+        // A diagram takes the page's colours. Mermaid 13's "auto" theme would also need a style
+        // sheet, which inertSvg takes out.
+        secure: ["theme"],
         suppressErrorRendering: true,
         theme: "base",
         themeVariables: variables,
@@ -150,7 +155,7 @@ export function renderDiagram(source: string, theme: Theme = currentTheme()): Pr
     }
     count += 1;
     const { svg } = await mermaid.render(`follow-me-diagram-${count}`, source);
-    return svg;
+    return inertSvg(svg);
   });
   queue = next.catch(() => undefined);
   drawn.set(key, next);
