@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import "../index.css";
-import { placeholderHeight, themeVariables } from "../lib/mermaid.ts";
+import { placeholderHeight, renderDiagram, themeVariables } from "../lib/mermaid.ts";
 import { Diagram } from "./Diagram.tsx";
 
 const SOURCE = "flowchart LR\n  a[Request] --> b{take}\n  b --> c[Allowed]";
@@ -23,9 +23,10 @@ const chain = (n: number, way: "LR" | "TD") =>
 /** The size on screen of the drawing's smallest text, from its own font size and its scale. */
 function smallestTextPx(svg: SVGSVGElement): number {
   const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
-  const sizes = [...svg.querySelectorAll(".nodeLabel")].map((label) =>
+  const sizes = [...svg.querySelectorAll("g.node text")].map((label) =>
     Number.parseFloat(getComputedStyle(label).fontSize),
   );
+  if (sizes.length === 0) throw new Error("the drawing has no labels");
   return Math.min(...sizes) * scale;
 }
 
@@ -146,3 +147,8 @@ test("the placeholder stands taller for more edges, between 160 and 480px", () =
   expect(placeholderHeight(`flowchart LR\n${"  a --> b\n".repeat(5)}`)).toBe(300);
   expect(placeholderHeight(`flowchart LR\n${"  a --> b\n".repeat(20)}`)).toBe(480);
 });
+
+test("a diagram with more than 500 edges is not drawn", async () => {
+  const edges = Array.from({ length: 501 }, (_, i) => `  a${i} --> b${i}`).join("\n");
+  await expect(renderDiagram(`flowchart LR\n${edges}`)).rejects.toThrow(/501 edges/);
+}, 60_000);

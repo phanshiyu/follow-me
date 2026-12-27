@@ -51,22 +51,6 @@ function hexOf(token: string, fallback: string): string {
   return `#${[r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/**
- * What the page adds to Mermaid's own styles. No shadows, which nothing else on the page has; what
- * the agent says on an edge or a message is in its own voice, the serif's italic, while the names
- * in the boxes stay in Geist; and a message's words clear the lifelines they cross.
- */
-const themeCss = (card: string) => `
-  * { filter: none !important; }
-  .messageText { paint-order: stroke; stroke: ${card} !important; stroke-width: 6px !important; }
-  .edgeLabel, .edgeLabel *, .messageText {
-    font-family: "Newsreader Variable", Georgia, serif !important;
-    font-style: italic;
-    font-size: 15px !important;
-  }
-  .edgeLabel p { padding: 0 4px; }
-`;
-
 /** Messages from which a sequence diagram names its actors again at the foot. */
 const MIRROR_FROM = 12;
 
@@ -114,12 +98,14 @@ export function themeVariables(theme: Theme): Record<string, string> {
     actorTextColor: ink,
     signalColor: quiet,
     signalTextColor: ink,
+    // The size the page draws a class relation's ends at, so their room is measured at it.
+    classTerminalFontSize: "15px",
   };
 }
 
 /**
- * The diagram as SVG markup in the page's current theme, which Mermaid sanitises under its
- * strict security level. Each source is drawn once per theme.
+ * The diagram as SVG markup in the page's current theme, drawn under Mermaid's strict security
+ * level. Each source is drawn once per theme.
  */
 export function renderDiagram(source: string, theme: Theme = currentTheme()): Promise<string> {
   const key = `${theme}\n${source}`;
@@ -142,9 +128,23 @@ export function renderDiagram(source: string, theme: Theme = currentTheme()): Pr
         suppressErrorRendering: true,
         theme: "base",
         themeVariables: variables,
-        themeCSS: themeCss(variables["background"] ?? "transparent"),
+        // Straight runs with rounded corners, for states too, which Mermaid 13 draws as S-curves.
+        curve: "rounded",
+        // Mermaid 12's limit; 13 would draw ten times as many, from any branch.
+        maxEdges: 500,
         flowchart: { padding: 12 },
-        sequence: { rightAngles: true, mirrorActors },
+        // The sizes and row heights the page's diagrams have had, which Mermaid 13 would shrink
+        // or grow. Messages are measured in the face the page sets them in.
+        er: { entityPadding: 8 },
+        state: { nodeSpacing: 40 },
+        sequence: {
+          rightAngles: true,
+          mirrorActors,
+          actorFontSize: 16,
+          noteFontSize: 16,
+          messageFontSize: 15,
+          messageFontFamily: '"Newsreader Variable", Georgia, serif',
+        },
       });
       configured = wanted;
     }

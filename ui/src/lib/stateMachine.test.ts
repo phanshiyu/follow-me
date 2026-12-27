@@ -96,17 +96,40 @@ test("each mapped place jumps to the commit that shows it, or peeks when none do
 
 test("Mermaid's node for a state is found by its id, or by its label", () => {
   const nodes = [
-    { id: "d-1-state-root_start-0", text: "" },
-    { id: "d-1-state-Idle-1", text: "Idle" },
-    { id: "d-1-state-Idle_2-3", text: "Idle again" },
-    { id: "d-1-state-RetryWait-5", text: "Retry wait" },
-    { id: "d-1-edge0", text: "" },
+    { id: "root_start", text: "" },
+    { id: "Idle", text: "Idle" },
+    { id: "Idle_2", text: "Idle again" },
+    { id: "RetryWait", text: "Retry wait" },
   ];
-  const found = stateNodes("d-1", nodes, ["Idle", "Retry wait", "RetryWait", "Gone"]);
+  const found = stateNodes(nodes, ["Idle", "Retry wait", "RetryWait", "Gone"]);
   expect([...found]).toEqual([
-    ["Idle", "d-1-state-Idle-1"],
-    ["Retry wait", "d-1-state-RetryWait-5"],
-    ["RetryWait", "d-1-state-RetryWait-5"],
+    ["Idle", "Idle"],
+    ["Retry wait", "RetryWait"],
+    ["RetryWait", "RetryWait"],
+  ]);
+});
+
+test("a label Mermaid broke into lines still finds its state and its move", () => {
+  // As the text of a wrapped label reads: the lines run together.
+  const nodes = [
+    { id: "w", text: "Waiting for theagent" },
+    { id: "s1", text: "Login" },
+    { id: "s2", text: "Log in" },
+  ];
+  expect([...stateNodes(nodes, ["Log in", "Login", "Waiting for the agent"])]).toEqual([
+    ["Log in", "s2"],
+    ["Login", "s1"],
+    ["Waiting for the agent", "w"],
+  ]);
+  const drawn = (id: string, label: string) => ({ id, from: "A", to: "B", label });
+  const move = (event: string) => ({ from: "A", to: "B", event });
+  const found = edgesOfMap(
+    [move("cancelled by the reader"), move("timed out after 30 seconds")],
+    [drawn("edge0", "timed out after 30seconds"), drawn("edge1", "cancelled bythe reader")],
+  );
+  expect([...found].sort()).toEqual([
+    [0, "edge1"],
+    [1, "edge0"],
   ]);
 });
 

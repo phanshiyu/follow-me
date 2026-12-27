@@ -1538,9 +1538,47 @@ details[open] > summary::before {
 }
 
 /*
- * A state machine's states, marked from the test run over their mapped lines. Mermaid's own style
- * sheet targets its nodes through the SVG's id, so the outlines and badges carry their colours as
- * inline styles (see StateMachine.tsx); here are only the focus ring and the HTML badges.
+ * What the page adds to Mermaid's drawing. What the agent says on an edge or a message is in its
+ * own voice, the serif's italic, while the names in the boxes stay in Geist. An edge's words sit on
+ * a patch of card with no border, and a message's words clear the lifelines they cross.
+ */
+svg.mermaid {
+  /* An entity's rows a shade darker than the card, turn about, and its hollow ends hollow. */
+  --mermaid-rowOdd: hsl(from var(--muted) h s calc(l - 5));
+  --mermaid-rowEven: hsl(from var(--muted) h s calc(l - 10));
+  --mermaid-erMarkerFill: var(--card);
+}
+svg.mermaid .edgeLabel text,
+svg.mermaid .edgeTerminals text,
+svg.mermaid .messageText {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 15px;
+}
+/* The words of a sequence's alt or loop, which Mermaid 13 would set as messages. */
+svg.mermaid .labelText,
+svg.mermaid .loopText,
+svg.mermaid .sectionTitle {
+  font-family: var(--font-sans);
+  font-size: 16px;
+}
+svg.mermaid .edgeLabel rect {
+  stroke: none;
+}
+/* A class relation's words have a patch of their own. */
+svg.mermaid-class .edgeLabel rect {
+  fill: var(--muted);
+}
+svg.mermaid .messageText {
+  paint-order: stroke;
+  stroke: var(--card);
+  stroke-width: 6px;
+}
+
+/*
+ * A state machine's states, marked from the test run over their mapped lines. The outlines and
+ * badges are set over Mermaid's own paint as inline styles (see StateMachine.tsx); here are only the
+ * focus ring and the HTML badges.
  */
 [data-pick] {
   cursor: pointer;

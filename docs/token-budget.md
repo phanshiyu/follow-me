@@ -63,6 +63,7 @@ final build are in the last table.
 | o. no test runs on someone else's branch | | | | | skill 13008 to 13183 (+175 bytes, read once) for why and when; a reviewer-mode launch drops its coverage `next:` line. Sizes by `wc -c`; the other steps were not re-measured |
 | p. rewrite requests | | | | | skill 13169 to 13334 (+165, read once): one sentence for answering a rewrite first with `follow-me suggest`. A request's own lines (about 450 bytes plus the message) print only when the reviewer asks, which the measured session never does |
 | q. original trailers | | | | | skill +255 bytes, read once, for which new commit carries which trailer. prompt.md gains a section only when the branch has trailers: 466 bytes on a 3-commit branch with a ticket each, 1006 on 50 commits with a shared co-author and 9 tickets, 4299 on 50 commits with a ticket each, 6037 on 200, where the budget stops it. Measured by hand on throwaway branches; the script's fixture has no trailers |
+| r. what a diagram label holds | | | | | skill 13588 to 13656 (+68 bytes, read once): one sentence naming the markup Mermaid 13 draws in a label. Sizes by `wc -c`; the other steps were not re-measured |
 
 ## Before and after, per step
 

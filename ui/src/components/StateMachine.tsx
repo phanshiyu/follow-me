@@ -145,21 +145,27 @@ function tooltip(name: string, mark: StateMark): string {
   return `${name}: ${describeStateMark(mark)}${reached}`;
 }
 
+/** The states Mermaid drew, with the id it gave each and its words. Notes are nodes too. */
+function nodesOf(svg: SVGSVGElement) {
+  return [...svg.querySelectorAll("g.node[data-id]:not(.statediagram-note)")].flatMap((g) =>
+    g instanceof SVGGElement
+      ? [{ id: g.getAttribute("data-id") ?? "", text: g.textContent ?? "", element: g }]
+      : [],
+  );
+}
+
 /**
  * Makes each mapped state Mermaid drew a button with its coverage outline and badge. Mermaid's
  * strict mode drops click callbacks, so this works on the SVG after it renders, and is safe to run
  * again on the same SVG when the marks change.
  */
 function decorateStates(svg: SVGSVGElement, marks: ReadonlyMap<string, StateMark>): void {
-  const nodes = [...svg.querySelectorAll("g.node[id]")].map((g) => ({
-    id: g.id,
-    text: g.textContent ?? "",
-  }));
+  const nodes = nodesOf(svg);
   const done = new Set<string>();
-  for (const [name, id] of stateNodes(svg.id, nodes, [...marks.keys()])) {
-    const node = svg.querySelector(`#${CSS.escape(id)}`);
+  for (const [name, id] of stateNodes(nodes, [...marks.keys()])) {
+    const node = nodes.find((n) => n.id === id)?.element;
     const mark = marks.get(name);
-    if (!(node instanceof SVGGElement) || mark === undefined || done.has(id)) continue;
+    if (node === undefined || mark === undefined || done.has(id)) continue;
     done.add(id);
     node.setAttribute("data-pick", name);
     node.setAttribute("data-mark", mark.kind);
@@ -184,18 +190,23 @@ function distance(x: number, y: number, box: DOMRect): number {
   return Math.hypot(dx, dy);
 }
 
+/** The line of the transition Mermaid numbered `id`, without its arrowhead. */
+function linePath(svg: SVGSVGElement, id: string): SVGPathElement | null {
+  const path = svg.querySelector(`g.transition[data-id="${CSS.escape(id)}"] > path:not(.marker)`);
+  return path instanceof SVGPathElement ? path : null;
+}
+
+const labelOf = (svg: SVGSVGElement, id: string): Element | null =>
+  svg.querySelector(`g.edgeLabel[data-id="${CSS.escape(id)}"]`);
+
 /**
  * Every edge Mermaid drew, with the mapped states nearest its two ends on screen and its label.
- * Mermaid's stateDiagram-v2 (12.x) ids an edge's path `<svg id>-edge<n>` and gives its label
- * `data-id="edge<n>"`; its ends lie on the boxes of the states it joins.
+ * Mermaid numbers transitions `edge<n>`, on the line's group and on its label's; a line's ends lie
+ * on the boxes of the states it joins.
  */
 function drawnEdges(svg: SVGSVGElement, names: readonly string[]): DrawnEdge[] {
-  const nodes = [...svg.querySelectorAll("g.node[id]")].map((g) => ({
-    id: g.id,
-    text: g.textContent ?? "",
-    box: g.getBoundingClientRect(),
-  }));
-  const nameOf = new Map([...stateNodes(svg.id, nodes, names)].map(([name, id]) => [id, name]));
+  const nodes = nodesOf(svg).map((n) => ({ ...n, box: n.element.getBoundingClientRect() }));
+  const nameOf = new Map([...stateNodes(nodes, names)].map(([name, id]) => [id, name]));
   const nearest = (x: number, y: number): string | null => {
     let best: { id: string; d: number } | null = null;
     for (const node of nodes) {
@@ -204,25 +215,22 @@ function drawnEdges(svg: SVGSVGElement, names: readonly string[]): DrawnEdge[] {
     }
     return best === null ? null : (nameOf.get(best.id) ?? null);
   };
-  const prefix = `${svg.id}-`;
-  return [...svg.querySelectorAll("path[id]")].flatMap((path): DrawnEdge[] => {
-    if (!(path instanceof SVGPathElement) || !/^edge\d+$/.test(path.id.slice(prefix.length))) {
-      return [];
-    }
+  return [...svg.querySelectorAll("g.transition[data-id]")].flatMap((group): DrawnEdge[] => {
+    const id = group.getAttribute("data-id") ?? "";
+    const path = /^edge\d+$/.test(id) ? linePath(svg, id) : null;
+    if (path === null) return [];
     const ctm = path.getScreenCTM();
     const length = path.getTotalLength();
     if (ctm === null || length === 0) return [];
     const at = (l: number) => new DOMPoint(path.getPointAtLength(l).x, path.getPointAtLength(l).y);
     const start = at(0).matrixTransform(ctm);
     const end = at(length).matrixTransform(ctm);
-    const key = path.id.slice(prefix.length);
-    const label = svg.querySelector(`.edgeLabel [data-id="${CSS.escape(key)}"]`);
     return [
       {
-        id: path.id,
+        id,
         from: nearest(start.x, start.y),
         to: nearest(end.x, end.y),
-        label: label?.textContent?.trim() ?? "",
+        label: labelOf(svg, id)?.textContent?.trim() ?? "",
       },
     ];
   });
@@ -280,11 +288,9 @@ function decorateEdges(
   const ids = edgesOfMap(transitions, drawnEdges(svg, Object.keys(map.states)));
   for (const { index, name, mark } of edges) {
     const id = ids.get(index);
-    const path = id === undefined ? null : svg.querySelector(`#${CSS.escape(id)}`);
-    if (id === undefined || !(path instanceof SVGPathElement)) continue;
-    const label = svg.querySelector(
-      `.edgeLabel [data-id="${CSS.escape(id.slice(svg.id.length + 1))}"]`,
-    );
+    const path = id === undefined ? null : linePath(svg, id);
+    if (id === undefined || path === null) continue;
+    const label = labelOf(svg, id);
     restyle(path, EDGE_LINE[mark.kind]);
     if (outlined.has(index)) {
       path.before(

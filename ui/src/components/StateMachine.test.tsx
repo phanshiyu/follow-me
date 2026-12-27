@@ -210,6 +210,42 @@ test("the table links every state and move to its code", async () => {
     .toBeInViewport();
 }, 60_000);
 
+test("labels long enough to wrap keep their state's mark and their own moves", async () => {
+  const lines = [
+    "stateDiagram-v2",
+    '  state "Waiting for the agent to reply to the question" as W',
+    "  W --> Done: the request times out after 30 seconds",
+    "  W --> Done: the request is cancelled by the reader",
+  ];
+  const move = (event: string, line: number) => ({
+    from: "Waiting for the agent to reply to the question",
+    to: "Done",
+    event,
+    at: [loc("src/lib.js", line)],
+  });
+  // The map lists the moves in the other order from the diagram.
+  const map: StateMap = JSON.parse(
+    JSON.stringify({
+      states: {
+        "Waiting for the agent to reply to the question": [loc("src/lib.js", 1)],
+        Done: [loc("src/lib.js", 3)],
+      },
+      transitions: [
+        move("the request is cancelled by the reader", 5),
+        move("the request times out after 30 seconds", 3),
+      ],
+    }),
+  );
+  await withMachine("per-test", { map, diagram: lines.join("\n") });
+  await expect.element(state("Waiting for the agent to reply to the question")).toBeInTheDocument();
+  const pickOf = (words: string) =>
+    [...card().element().querySelectorAll("g.edgeLabel")]
+      .find((label) => label.textContent?.replace(/\s/g, "").includes(words))
+      ?.getAttribute("data-pick");
+  expect(pickOf("cancelledbythereader")).toBe("edge:0");
+  expect(pickOf("timesoutafter30seconds")).toBe("edge:1");
+}, 60_000);
+
 test("the lightbox keeps the marks, and a state clicked there jumps from the page", async () => {
   await withMachine();
   const before = readDiagram();
