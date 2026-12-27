@@ -20,7 +20,7 @@ env:
 jobs:
   check:
     name: check (Node ${{ matrix.node }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -60,7 +60,7 @@ jobs:
 
   dogfood:
     name: dogfood
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,7 +74,7 @@ jobs:
   # that fixes it. The full audit of main is .github/workflows/audit.yml (see docs/decisions.tsv).
   audit:
     name: Dependency audit
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +100,7 @@ jobs:
   # installs is the package alone. This job keeps it that way, or audited if one is added.
   package:
     name: Pack, install and audit what users get
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -137,7 +137,7 @@ jobs:
   # provenance. Nothing is installed, so no dependency's code runs in the job that judges them.
   deps:
     name: Changes to bundled libraries
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       changed: ${{ steps.report.outputs.changed }}
@@ -174,7 +174,7 @@ jobs:
     name: Comment the library changes
     needs: [deps]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       pull-requests: write
@@ -217,7 +217,7 @@ jobs:
     name: ci-ok
     if: always()
     needs: [check, dogfood, audit, package, deps, deps-comment]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Every job passed
