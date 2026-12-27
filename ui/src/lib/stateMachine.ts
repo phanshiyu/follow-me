@@ -130,29 +130,37 @@ export function candidatesOf(
   });
 }
 
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 /**
- * The SVG element id of each state Mermaid drew, by the name the map uses. Mermaid's
- * stateDiagram-v2 (12.x) ids its nodes `<svg id>-state-<state id>-<n>`; a map that names a state
- * by its label ("Retry wait" for `state "Retry wait" as RetryWait`) matches by the node's text.
- * A name that matches nothing is left out, and the table still reaches it.
+ * The id Mermaid gave each state it drew, by the name the map uses. A node carries the state's id
+ * in data-id; a map that names a state by its label ("Retry wait" for
+ * `state "Retry wait" as RetryWait`) matches by the node's text. A name that matches nothing is left
+ * out, and the table still reaches it.
  */
 export function stateNodes(
-  svgId: string,
   nodes: readonly { readonly id: string; readonly text: string }[],
   names: readonly string[],
 ): Map<string, string> {
   const found = new Map<string, string>();
   for (const name of names) {
-    const byId = new RegExp(`^${escapeRegExp(svgId)}-state-${escapeRegExp(name)}-\\d+$`);
-    const node =
-      nodes.find((n) => byId.test(n.id)) ??
-      nodes.find((n) => n.id.startsWith(`${svgId}-state-`) && n.text.trim() === name);
+    const node = nodes.find((n) => n.id === name) ?? nodes.find((n) => n.text.trim() === name);
+    if (node !== undefined) found.set(name, node.id);
+  }
+  // Only then by letters, and never on a state another name already has as written.
+  const taken = new Set(found.values());
+  for (const name of names) {
+    if (found.has(name)) continue;
+    const node = nodes.find((n) => !taken.has(n.id) && spelled(n.text) === spelled(name));
     if (node !== undefined) found.set(name, node.id);
   }
   return found;
 }
+
+/**
+ * A label's letters alone. Mermaid breaks a long label into lines with nothing between them, so
+ * the text it drew reads "after 30seconds". Two labels that differ only in their spaces read the
+ * same here, so a match as written is always tried first.
+ */
+const spelled = (text: string): string => text.replace(/\s+/g, "");
 
 export type EdgeMarkKind = "covered" | "uncovered" | "unknown";
 
@@ -300,18 +308,22 @@ export function edgesOfMap(
 ): Map<number, string> {
   const used = new Set<string>();
   const found = new Map<number, string>();
-  transitions.forEach((t, i) => {
-    const event = t.event?.trim() ?? "";
-    const pair = drawn.filter((e) => !used.has(e.id) && e.from === t.from && e.to === t.to);
-    const labelled = drawn.filter((e) => event !== "" && e.label.trim() === event);
-    const only = labelled.length === 1 ? labelled[0] : undefined;
-    const edge =
-      pair.find((e) => e.label.trim() === event) ??
-      pair[0] ??
-      (only !== undefined && !used.has(only.id) ? only : undefined);
-    if (edge === undefined) return;
-    used.add(edge.id);
-    found.set(i, edge.id);
-  });
+  type Fits = (edge: DrawnEdge, from: string, to: string, event: string) => boolean;
+  // Every transition gets its turn at a closer match before any takes a looser one.
+  const match = (fits: Fits, only = false) =>
+    transitions.forEach((t, i) => {
+      const event = t.event?.trim() ?? "";
+      const fitting = drawn.filter((e) => fits(e, t.from, t.to, event));
+      if (found.has(i) || (only && fitting.length !== 1)) return;
+      const edge = fitting.find((e) => !used.has(e.id));
+      if (edge === undefined) return;
+      used.add(edge.id);
+      found.set(i, edge.id);
+    });
+  const joins = (e: DrawnEdge, from: string, to: string) => e.from === from && e.to === to;
+  match((e, from, to, event) => joins(e, from, to) && e.label.trim() === event);
+  match((e, from, to, event) => joins(e, from, to) && spelled(e.label) === spelled(event));
+  match(joins);
+  match((e, _from, _to, event) => event !== "" && spelled(e.label) === spelled(event), true);
   return found;
 }

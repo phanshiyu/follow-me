@@ -130,17 +130,17 @@ test("versions arrive in place, flip without moving what is below, and one is ke
   const news = listening(t, r);
   await page.getByRole("status").getByText("listening").first().waitFor();
 
-  // The press shows the versions' places at once, before the agent has been told.
-  const answered = await page.evaluate(`new Promise((resolve) => {
-    const from = performance.now();
-    new MutationObserver((_, watch) => {
-      if (!document.querySelector("[data-message-choices]")) return;
-      watch.disconnect();
-      requestAnimationFrame(() => resolve(performance.now() - from));
-    }).observe(document.body, { childList: true, subtree: true });
-    document.querySelector('#commit-1 [data-message-action="rewrite"]').click();
-  })`);
-  assert.ok(Number(answered) < 100, `the press took ${answered} ms to show`);
+  // The press shows the versions' places at once: they are there while the server is still held
+  // back from answering it.
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+  await page.route("**/api/requests", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await commit(page, 1).getByRole("button", { name: "Rewrite" }).click();
+  // Far more than a press takes on a busy runner, and far less than a wait the reader would feel.
+  await page.getByRole("group", { name: "Versions of this message" }).waitFor({ timeout: 2_000 });
+  answer();
   const said = await news;
   const id = /\((q_[a-z2-7]{6})\)/.exec(said)?.[1];
   assert.ok(id, said);

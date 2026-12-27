@@ -2,7 +2,8 @@ import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import "../index.css";
-import { placeholderHeight, themeVariables } from "../lib/mermaid.ts";
+import { inertSvg } from "../lib/inertSvg.ts";
+import { placeholderHeight, renderDiagram, themeVariables } from "../lib/mermaid.ts";
 import { Diagram } from "./Diagram.tsx";
 
 const SOURCE = "flowchart LR\n  a[Request] --> b{take}\n  b --> c[Allowed]";
@@ -23,9 +24,10 @@ const chain = (n: number, way: "LR" | "TD") =>
 /** The size on screen of the drawing's smallest text, from its own font size and its scale. */
 function smallestTextPx(svg: SVGSVGElement): number {
   const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
-  const sizes = [...svg.querySelectorAll(".nodeLabel")].map((label) =>
+  const sizes = [...svg.querySelectorAll("g.node text")].map((label) =>
     Number.parseFloat(getComputedStyle(label).fontSize),
   );
+  if (sizes.length === 0) throw new Error("the drawing has no labels");
   return Math.min(...sizes) * scale;
 }
 
@@ -146,3 +148,74 @@ test("the placeholder stands taller for more edges, between 160 and 480px", () =
   expect(placeholderHeight(`flowchart LR\n${"  a --> b\n".repeat(5)}`)).toBe(300);
   expect(placeholderHeight(`flowchart LR\n${"  a --> b\n".repeat(20)}`)).toBe(480);
 });
+
+test("a diagram from a stranger's branch draws with no link and no image", async () => {
+  const { screen } = await drawn(
+    [
+      "flowchart LR",
+      '  a@{ img: "/probe.png", label: "a picture" }',
+      '  b["`[the docs](https://probe.invalid/words)`"]',
+      "  c[press me]",
+      '  click c href "https://probe.invalid/press"',
+      "  a --> b --> c",
+    ].join("\n"),
+  );
+  const svg = drawing(screen);
+  expect(svg?.querySelector("a, image")).toBeNull();
+  expect(svg?.outerHTML).not.toMatch(/href=|probe\.(png|invalid)/);
+  // A link's words stay.
+  expect(svg?.textContent).toContain("the docs");
+}, 60_000);
+
+/** The filter's answer to these parts inside a drawing. */
+const filtered = (...parts: string[]) =>
+  inertSvg(`<svg xmlns="http://www.w3.org/2000/svg">${parts.join("")}</svg>`);
+
+test("links, images, style sheets and borrowed parts are taken out of the SVG", () => {
+  const made = filtered(
+    '<a href="javascript:alert(1)"><text>words</text></a>',
+    '<image x="0"/>',
+    "<style>body { display: none }</style>",
+    '<use x="0"/>',
+    "<foreignObject><p>html</p></foreignObject>",
+    "<script>alert(1)</script>",
+    '<rect onload="alert(1)"/>',
+    '<filter><feImage href="https://probe.invalid/a"/></filter>',
+    '<filter><feImage xlink:href="https://probe.invalid/b"/></filter>',
+  );
+  expect(made).not.toMatch(/<a[ >]|<image|<style|<use|foreignObject|<script|onload|href|probe/i);
+  expect(made).toContain("words");
+});
+
+test("a style that reaches outside the drawing is taken out of the SVG", () => {
+  const made = filtered(
+    '<rect fill="url(https://probe.invalid/c.svg#a)"/>',
+    "<rect mask=\"image-set('https://probe.invalid/d' 1x)\"/>",
+    "<rect style=\"fill: image-set('https://probe.invalid/e' 1x)\"/>",
+    // A CSS escape that spells url( with a space before the parenthesis.
+    '<rect style="fill: ur\\6c (https://probe.invalid/f)"/>',
+    '<rect style="position: fixed; rx: 2px"/>',
+  );
+  expect(made).not.toMatch(/probe|image-set|position/);
+  expect(made).toContain("rx: 2px");
+});
+
+test("what a drawing is made of stays in the SVG", () => {
+  const parts = [
+    '<rect fill="url(#gradient)" transform="translate(1,2)"></rect>',
+    '<rect style="--_nt:color(from var(--_mb) srgb calc(1 + -0.5*r) 0 0);fill:var(--_nt)"></rect>',
+    '<text data-id="m:run()">run(a)</text>',
+    '<g role="img"></g>',
+  ];
+  for (const part of parts) expect(filtered(part)).toContain(part);
+});
+
+test("a diagram cannot bring its own theme, and draws in the page's colours", async () => {
+  const svg = await renderDiagram('%%{init: {"theme": "auto"}}%%\nflowchart LR\n  a --> b');
+  expect(svg).toContain(`--_mb:var(--mermaid-mainBkg,${themeVariables("light")["mainBkg"]})`);
+}, 60_000);
+
+test("a diagram with more than 500 edges is not drawn", async () => {
+  const edges = Array.from({ length: 501 }, (_, i) => `  a${i} --> b${i}`).join("\n");
+  await expect(renderDiagram(`flowchart LR\n${edges}`)).rejects.toThrow(/501 edges/);
+}, 60_000);

@@ -32,7 +32,7 @@ export function inlineScale(drawing: Drawing, width: number): number {
 /** The smallest text in the drawing, in its own units: what limits how small it may be shown. */
 function smallestText(svg: SVGSVGElement): number {
   let smallest = Number.POSITIVE_INFINITY;
-  for (const el of svg.querySelectorAll("text, tspan, foreignObject *")) {
+  for (const el of svg.querySelectorAll("text, tspan")) {
     const own = [...el.childNodes].some(
       (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "",
     );
