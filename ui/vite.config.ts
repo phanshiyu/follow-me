@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
+import { thirdPartyNotices } from "./dev/notices.ts";
 import { stubs } from "./dev/stub.ts";
 
 /** The follow-me server `npm run ui:dev` talks to: `FOLLOW_ME_URL=http://127.0.0.1:<port>`. */
@@ -19,6 +20,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    thirdPartyNotices(),
     {
       name: "follow-me-stubs",
       configureServer: (server) => void server.middlewares.use(stubs(target)),
@@ -31,7 +33,11 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: "logic", include: ["src/**/*.test.ts"], environment: "node" },
+        test: {
+          name: "logic",
+          include: ["src/**/*.test.ts", "dev/**/*.test.ts"],
+          environment: "node",
+        },
       },
       {
         extends: true,
