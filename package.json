@@ -58,7 +58,7 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json && npm run ui:build && mkdir -p dist/ui && cp -R ui/dist dist/ui/dist"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/geist-mono": "5.3.1",
     "@fontsource-variable/newsreader": "5.3.1",
