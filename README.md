@@ -60,4 +60,4 @@ follow-me treats that branch as untrusted. It follows no links out of the reposi
 - [Design](docs/DESIGN.md)
 - [Contributing](CONTRIBUTING.md) and [security](SECURITY.md)
 
-The idea of splitting your own changes comes from [spark-joy](https://github.com/Dansyuqri/spark-joy). Built with [pstack](https://github.com/alexanderop/pstack). MIT licensed.
+The idea of splitting your own changes comes from [spark-joy](https://github.com/Dansyuqri/spark-joy). Built with [pstack](https://github.com/alexanderop/pstack). MIT licensed. The page is built from other people's code and fonts, whose licences are in [the package's third-party notices](https://unpkg.com/@shiyuphan/follow-me/THIRD-PARTY-NOTICES.txt).

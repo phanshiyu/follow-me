@@ -6,3 +6,4 @@ node_modules/
 dist/
 .follow-me-verify/
 ui/.vitest/
+THIRD-PARTY-NOTICES.txt

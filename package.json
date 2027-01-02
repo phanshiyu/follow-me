@@ -29,7 +29,8 @@
   },
   "files": [
     "dist",
-    "skills"
+    "skills",
+    "THIRD-PARTY-NOTICES.txt"
   ],
   "publishConfig": {
     "access": "public"
@@ -55,7 +56,7 @@
     "arch": "driftwall lint . --contract docs/architecture.mmd --strict && driftwall lint . --contract docs/architecture-ui.mmd --strict",
     "check": "npm run arch && npm run lint && npm run typecheck && npm test && npm run ui:test",
     "prepublishOnly": "npm run check && npm run build",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && npm run ui:build && mkdir -p dist/ui && cp -R ui/dist dist/ui/dist"
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && npm run ui:build && mkdir -p dist/ui && cp -R ui/dist dist/ui/dist && cp ui/dist/THIRD-PARTY-NOTICES.txt ."
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
